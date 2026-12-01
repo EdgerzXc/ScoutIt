@@ -922,19 +922,19 @@ export default function BottomNav() {
 
             <div className="theme-sheet-options">
               {[
-                { key: "dark", label: "Dark Mode", desc: "Cosmic default", dotClass: "bg-surface border-on-surface/20" },
-                { key: "light", label: "Light / White Lens", desc: "Clean corporate preview", dotClass: "bg-surface-bright border-on-surface/20" },
-                { key: "high-contrast", label: "High Contrast", desc: "Maximum readability", dotClass: "bg-gold-accent border-gold-accent/40" },
-              ].map(({ key, label, desc, dotClass }) => (
+                { key: "dark", label: "Dark Mode", dotClass: "bg-surface border-on-surface/20" },
+                { key: "light", label: "Light / White Lens", dotClass: "bg-surface-bright border-on-surface/20" },
+                { key: "high-contrast", label: "High Contrast", dotClass: "bg-gold-accent border-gold-accent/40" },
+              ].map(({ key, label, dotClass }) => (
                 <button
                   key={key}
                   className={`theme-option ${currentMode === key ? "active" : ""}`}
                   onClick={() => changeMode(key)}
+                  aria-pressed={currentMode === key}
                 >
                   <div className={`w-5 h-5 rounded-full border-[1.5px] ${dotClass}`} />
                   <div className="theme-text">
                     <div className="theme-label">{label}</div>
-                    <div className="theme-desc">{desc}</div>
                   </div>
                   {currentMode === key && <span className="theme-check">✓</span>}
                 </button>
@@ -948,8 +948,7 @@ export default function BottomNav() {
               aria-pressed={lite}
             >
               <div className="flex-1">
-                <div className="theme-label">Lite Mode {lite ? "· On" : "· Off"}</div>
-                <div className="theme-desc">Turn off animations for a faster, smoother experience on older phones.</div>
+                <div className="theme-label">Lite Mode <span className="text-text-secondary font-normal">· Turns off animations</span></div>
               </div>
               <span className={`shrink-0 w-10 h-[22px] rounded-full border relative transition-colors ${lite ? "bg-gold-accent border-gold-accent" : "bg-on-surface/10 border-on-surface/20"}`} aria-hidden="true">
                 <span className={`absolute top-[2px] left-[2px] w-4 h-4 rounded-full bg-background transition-transform duration-200 ease-out ${lite ? "translate-x-[18px]" : ""}`} />
@@ -963,8 +962,7 @@ export default function BottomNav() {
               aria-pressed={simple}
             >
               <div className="flex-1">
-                <div className="theme-label">Simple Mode {simple ? "· On" : "· Off"}</div>
-                <div className="theme-desc">Fewer words. Nothing is removed.</div>
+                <div className="theme-label">Simple Mode <span className="text-text-secondary font-normal">· Shorter copy</span></div>
               </div>
               <span className={`shrink-0 w-10 h-[22px] rounded-full border relative transition-colors ${simple ? "bg-gold-accent border-gold-accent" : "bg-on-surface/10 border-on-surface/20"}`} aria-hidden="true">
                 <span className={`absolute top-[2px] left-[2px] w-4 h-4 rounded-full bg-background transition-transform duration-200 ease-out ${simple ? "translate-x-[18px]" : ""}`} />

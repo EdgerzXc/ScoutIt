@@ -6,34 +6,36 @@ test("Crust deep links to a truthful professional dossier", async ({ page }) => 
   const response = await gotoAndSettle(page, "/layer/crust?category=research");
 
   expect(response.status()).toBeLessThan(400);
-  const researchTab = page.getByRole("tab", { name: /Site Research/i });
+  const researchTab = page.getByRole("tab", { name: "Research" });
   await expect(researchTab).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tabpanel")).toContainText("Site researchers");
-  await expect(page.getByRole("tabpanel")).toContainText("What ScoutIt has checked");
-  await expect(page.getByRole("tabpanel")).toContainText("ScoutIt does not turn research into legal");
-  await expect(page.getByRole("link", { name: /Browse researcher profiles/i })).toHaveAttribute("href", "/researchers");
+  const panel = page.getByRole("tabpanel");
+  await expect(panel.getByRole("link", { name: "Browse researchers" })).toHaveAttribute("href", "/researchers");
+  await expect(panel.getByText(/ScoutIt does not turn research into legal/)).toBeHidden();
+  await panel.getByText("What ScoutIt checks", { exact: true }).click();
+  await expect(panel.getByText(/ScoutIt does not turn research into legal/)).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 test("Crust category tabs support arrow, Home, End, and browser history", async ({ page }) => {
   await gotoAndSettle(page, "/layer/crust?category=photography");
-  const photography = page.getByRole("tab", { name: /Space Photography/i });
+  const photography = page.getByRole("tab", { name: "Photography" });
   await expect(photography).toHaveAttribute("aria-selected", "true");
   await photography.focus();
   await page.keyboard.press("ArrowRight");
 
-  const research = page.getByRole("tab", { name: /Site Research/i });
+  const research = page.getByRole("tab", { name: "Research" });
   await expect(research).toBeFocused();
   await expect(research).toHaveAttribute("aria-selected", "true");
   await expect(page).toHaveURL(/category=research/);
 
   await page.keyboard.press("End");
-  await expect(page.getByRole("tab", { name: /Space & Concept Design|Event Design/i })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Design" })).toHaveAttribute("aria-selected", "true");
   await page.goBack();
   await expect(research).toHaveAttribute("aria-selected", "true");
 
   await page.keyboard.press("Home");
-  await expect(page.getByRole("tab", { name: /Verified Advisors/i })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Brokers" })).toHaveAttribute("aria-selected", "true");
 });
 
 test("Crust remains readable and contained from compact phone to desktop", async ({ page }) => {

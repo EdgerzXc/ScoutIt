@@ -59,7 +59,7 @@
 .tab {
   position: relative;
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 16px;
+  grid-template-columns: minmax(0, 1fr) 16px;
   align-items: center;
   gap: 10px;
   min-height: 54px;
@@ -71,7 +71,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: color 320ms ease-out, border-color 320ms ease-out, background 320ms ease-out, transform 320ms ease-out;
+  transition: color 160ms ease-out, border-color 160ms ease-out, background 160ms ease-out, transform 160ms ease-out;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -92,21 +92,14 @@
 
 .tab:focus-visible,
 .primaryAction:focus-visible,
-.secondaryAction:focus-visible {
+.secondaryAction:focus-visible,
+.checks summary:focus-visible {
   outline: 2px solid var(--accent-bright);
   outline-offset: 3px;
 }
 
-.tabIndex {
-  color: var(--text-secondary);
-}
-
 .tabArrow {
   color: var(--accent-muted);
-}
-
-.tabIndex,
-.tabArrow {
   font-family: var(--font-mono);
   font-size: 12px;
 }
@@ -119,7 +112,6 @@
   text-transform: uppercase;
 }
 
-.tab[aria-selected="true"] .tabIndex,
 .tab[aria-selected="true"] .tabArrow {
   color: var(--accent);
 }
@@ -183,19 +175,12 @@
   box-shadow: var(--shadow-md);
 }
 
-.eyebrow,
 .sectionLabel,
-.status,
-.rosterLabel {
+.status {
   font-family: var(--font-mono);
   font-size: 12px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-}
-
-.eyebrow {
-  margin: 2px 0 8px;
-  color: var(--accent);
 }
 
 .title {
@@ -238,7 +223,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
-  margin: clamp(24px, 4vw, 38px) 0;
+  margin: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -257,34 +242,29 @@
   color: var(--accent);
 }
 
-.dossierSection p,
-.boundary p {
+.dossierSection p {
   margin: 0;
   color: var(--text-primary);
   font-size: 14px;
   line-height: 1.65;
 }
 
-.rosterNote p {
-  margin: 0;
+.dossierSection p + p {
+  margin-top: 10px;
+}
+
+.checks {
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.checks summary {
+  min-height: 44px;
+  padding: 14px 0;
   color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 1.65;
-}
-
-.boundary {
-  display: grid;
-  grid-template-columns: minmax(160px, 0.28fr) minmax(0, 1fr);
-  gap: 20px;
-  padding: clamp(18px, 3vw, 28px);
-  border: 1px solid rgba(var(--accent-rgb), 0.17);
-  border-radius: var(--radius-lg);
-  background: rgba(var(--accent-rgb), 0.035);
-}
-
-.boundary .sectionLabel {
-  margin: 0;
-  color: var(--accent);
+  font: 12px var(--font-mono);
+  text-transform: uppercase;
+  cursor: pointer;
 }
 
 .actions {
@@ -308,7 +288,7 @@
   letter-spacing: 0.1em;
   text-decoration: none;
   text-transform: uppercase;
-  transition: transform 320ms ease-out, color 320ms ease-out, border-color 320ms ease-out, background 320ms ease-out;
+  transition: transform 160ms ease-out, color 160ms ease-out, border-color 160ms ease-out, background 160ms ease-out;
 }
 
 .primaryAction {
@@ -339,25 +319,6 @@
   }
 }
 
-.rosterNote {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-  margin-top: 22px;
-  padding-top: 20px;
-  border-top: 1px solid var(--border);
-}
-
-.rosterLabel {
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.rosterNote p {
-  color: var(--text-secondary);
-}
-
 @media (max-width: 900px) {
   .experience {
     grid-template-columns: 1fr;
@@ -386,7 +347,7 @@
   }
 
   .tab {
-    flex: 0 0 min(230px, 72vw);
+    flex: 0 0 auto;
     scroll-snap-align: start;
     touch-action: pan-x pan-y;
     user-select: none;
@@ -423,16 +384,6 @@
 
   .title {
     font-size: clamp(28px, 10vw, 40px);
-  }
-
-  .boundary,
-  .rosterNote {
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
-
-  .rosterLabel {
-    white-space: normal;
   }
 
   .actions {

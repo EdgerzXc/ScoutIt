@@ -358,7 +358,6 @@ export default function OnboardingPage() {
     <div className="flex flex-col animate-[fadeIn_0.5s_ease-out]">
       <span className="text-gold-accent font-label-caps text-[12px] tracking-widest uppercase mb-4">Phase 01 // Secure access</span>
       <h1 className="font-headline-editorial text-4xl md:text-5xl text-on-surface mb-2">Sign in or create an account</h1>
-      <p className="text-text-secondary font-body-md mb-8">Authenticate first. New email accounts must be confirmed before private profile setup.</p>
       <aside className="mb-6 rounded-lg border border-gold-accent/30 bg-gold-accent/5 p-4" aria-label="Invited human-testing notice">
         <p className="font-label-caps text-[12px] uppercase tracking-widest text-gold-accent">Invited human-testing pilot</p>
         <p className="mt-2 text-sm leading-6 text-text-secondary">
@@ -389,24 +388,19 @@ export default function OnboardingPage() {
         </label>
       </div>
 
-      {authIntent === "signup" && (
-        <div className="mb-4 rounded border border-gold-accent/30 bg-gold-accent/5 p-4">
-          <p className="font-label-caps text-[12px] tracking-widest text-gold-accent uppercase mb-2">Create a new account</p>
-          <p className="text-sm text-text-secondary leading-relaxed">A new ScoutIt account will be created for <strong className="text-on-surface break-all">{formData.email}</strong>.</p>
-          <p className="text-xs text-text-muted leading-relaxed mt-3">Email confirmation is required before private profile setup. Confirm that this address is correct; the link can expire and account access cannot continue until it is verified.</p>
-        </div>
+      {authIntent === "signup" && !emailConfirmationSent && (
+        <p className="mb-4 text-sm text-text-secondary">You’ll need to confirm this email before setting up your profile.</p>
       )}
 
       {emailConfirmationSent && (
         <div className="mb-4 rounded border border-success/40 bg-success/5 p-4" role="status">
           <p className="font-label-caps text-[12px] tracking-widest text-success uppercase mb-2">Confirm your email</p>
-          <p className="text-sm text-text-secondary">We sent a confirmation link to <strong className="text-on-surface break-all">{formData.email}</strong>. Open it, then return here to finish your profile.</p>
-          <p className="text-xs text-text-muted leading-relaxed mt-3">If your link expired, request a fresh one. If this is the wrong address, change it before creating another account.</p>
+          <p className="text-sm text-text-secondary">Open the link sent to <strong className="text-on-surface break-all">{formData.email}</strong>, then finish your profile here.</p>
           <div className="flex flex-wrap gap-3 mt-4">
             <button type="button" className="min-h-11 px-4 rounded border border-success/40 text-success text-xs font-bold disabled:opacity-50" disabled={confirmationBusy || !captchaToken} onClick={handleResendConfirmation}>
               {confirmationBusy ? "Sending…" : "Resend confirmation email"}
             </button>
-            {!captchaToken && <p className="text-xs text-text-muted leading-relaxed mt-3">Waiting on the bot check above. The resend unlocks once it passes.</p>}
+            {!captchaToken && <p className="text-xs text-text-muted leading-relaxed mt-3">Complete the security check to resend.</p>}
             <button type="button" className="min-h-11 px-4 rounded border border-surface-variant text-on-surface text-xs font-bold" onClick={handleDifferentEmail}>
               Use a different email
             </button>
@@ -518,9 +512,7 @@ export default function OnboardingPage() {
     const mode = formData.primaryMode;
     return (
       <div className="flex flex-col animate-[fadeIn_0.5s_ease-out]">
-        <span className="text-gold-accent font-label-caps text-[12px] tracking-widest uppercase mb-4">Phase 04 // Calibration</span>
-        <h1 className="font-headline-editorial text-4xl md:text-5xl text-on-surface mb-2">One last thing</h1>
-        <p className="text-text-secondary font-body-md mb-8">Set up the workspace you chose.</p>
+        <h1 className="font-headline-editorial text-4xl md:text-5xl text-on-surface mb-8">Finish setup</h1>
         <div className="bg-surface-alt border border-surface-variant rounded-lg p-6 md:p-8 mb-8">
           {mode === "buyer" && <><h2 className="font-working-title text-xl text-on-surface mb-2">Where are you scouting?</h2><p className="text-text-secondary text-sm mb-6">Optional and private. This helps personalize your discovery feed.</p><input className="bg-surface border border-surface-variant rounded px-4 py-3 text-on-surface focus:outline-none focus:border-gold-accent w-full" maxLength={160} placeholder="e.g. BGC, Makati, Siargao" value={formData.locationFocus} onChange={(event) => setFormData({ ...formData, locationFocus: event.target.value })} /></>}
           {mode === "owner" && <><h2 className="font-working-title text-xl text-on-surface mb-2">Ready to list a property?</h2><p className="text-text-secondary text-sm">You can open the listing builder immediately after your account setup succeeds, or explore the dashboard first.</p></>}

@@ -46,21 +46,24 @@ export function PilotPaymentNotice() {
   const isPilotZeroPaywall = phase === MONETIZATION_PHASES.PILOT_ZERO_PAYWALL;
 
   return (
-    <aside className="mx-4 sm:mx-auto mb-10 max-w-2xl rounded-2xl border border-gold-accent/30 bg-surface-alt/70 p-4 sm:p-5 text-center backdrop-blur-xl shadow-[0_0_25px_rgba(var(--accent-rgb),0.07)]" aria-label="Human-testing payment status">
+    <aside className="mx-4 sm:mx-auto mb-6 max-w-2xl rounded-2xl border border-gold-accent/30 bg-surface-alt/70 p-4 sm:p-5 text-center backdrop-blur-xl shadow-[0_0_25px_rgba(var(--accent-rgb),0.07)]" aria-label="Human-testing payment status">
+      <p className="font-working-title text-base sm:text-lg font-semibold text-text-primary">
+        Paid plans are paused during the pilot.
+      </p>
+      <p className="mt-1 text-xs sm:text-sm leading-relaxed text-text-secondary">
+        Listings, cloud storage, and Connects are free during testing.
+      </p>
       {isPilotZeroPaywall && (
         <div
           data-testid="pioneer-access-badge"
-          className="mb-3 inline-flex items-center gap-2 rounded-full border border-gold-accent/40 bg-gold-accent/15 px-3.5 py-1 font-mono text-[12px] font-bold uppercase tracking-[0.12em] text-gold-accent shadow-[0_0_12px_rgba(var(--accent-rgb),0.2)]"
+          className="mt-3 inline-flex items-center gap-2 rounded-full border border-gold-accent/40 bg-gold-accent/15 px-3.5 py-1 font-mono text-[12px] font-bold uppercase tracking-[0.12em] text-gold-accent shadow-[0_0_12px_rgba(var(--accent-rgb),0.2)]"
         >
           <span className="text-xs">◈</span>
           <span>{PIONEER_ACCESS_BADGE_TEXT}</span>
         </div>
       )}
-      <p className="font-working-title text-base sm:text-lg font-semibold text-text-primary">
-        Lock in <span className="text-gold-accent font-bold">Pioneer Member</span> rates forever · Only 20 slots per role
-      </p>
-      <p className="mt-2 text-xs sm:text-sm leading-relaxed text-text-secondary max-w-lg mx-auto">
-        Plan concepts and prices are visible for evaluation. All active listings, cloud storage &amp; Connects are 100% free during the launch pilot. Payments and upgrades are inactive during human testing.
+      <p className="mt-2 text-xs sm:text-sm leading-relaxed text-text-secondary">
+        Pioneer Members keep their rates. 20 slots per role.
       </p>
     </aside>
   );

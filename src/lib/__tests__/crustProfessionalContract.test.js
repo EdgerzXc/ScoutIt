@@ -16,7 +16,7 @@ describe("F-007 Crust professional-category contract", () => {
     for (const key of CRUST_SERVICE_KEYS) {
       const service = CRUST_SERVICE_DATA[key];
       expect(service.navLabel).toBeTruthy();
-      expect(service.summary.length).toBeGreaterThan(80);
+      expect(service.summary).toMatch(/^[^.]+\.$/);
       expect(service.purpose.length).toBeGreaterThan(100);
       expect(service.evidence.length).toBeGreaterThan(100);
       expect(service.engage.length).toBeGreaterThan(100);

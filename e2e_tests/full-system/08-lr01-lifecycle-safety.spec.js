@@ -5,8 +5,9 @@ test.describe('LR-01 public safety surfaces', () => {
   test('off-market inventory is not available to anonymous visitors', async ({ page }) => {
     await gotoAndSettle(page, '/off-market');
     await expectRealContent(page);
-    await expect(page.getByText(/Sign in with an entitled account/i)).toBeVisible();
-    await expect(page.getByText(/CONTACT DISABLED/i)).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Sign in to view private listings' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Request contact/i })).toHaveCount(0);
+    await expect(page.getByText('Owner hasn’t opened contact.')).toHaveCount(0);
   });
 });
 
@@ -51,6 +52,15 @@ test.describe('LR-01 mobile owner controls', () => {
 
     await gotoAndSettle(page, '/dashboard');
     await expect(page.getByText('LR-01 Mobile Property')).toBeVisible({ timeout: 25000 });
+    await expect(page.getByRole('heading', { name: 'Listing updates' })).toBeVisible();
+    await page.getByRole('button', { name: 'Paste an update' }).click();
+    await expect(page.getByRole('button', { name: 'Review changes' })).toBeDisabled();
+    await page.getByRole('textbox', { name: 'Listing update' }).fill('Unit 1201 is vacant.');
+    await expect(page.getByRole('button', { name: 'Review changes' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Upload PDF', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Choose PDF' })).toBeVisible();
+    await page.getByRole('button', { name: 'Edit a field' }).click();
+    await expect(page.getByRole('textbox', { name: 'Find a listing or field' })).toBeVisible();
     const dangerToggle = page.getByRole('button', { name: /OPEN DANGER ZONE/i });
     await expect(dangerToggle).toBeVisible();
     await expect(page.getByRole('button', { name: /PERMANENTLY REMOVE LISTING/i })).toHaveCount(0);

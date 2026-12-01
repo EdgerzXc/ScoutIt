@@ -34,6 +34,7 @@ import { loadPublicCatalog } from "../../lib/cms/publicCatalog";
 
 export default function IntelPage() {
   const router = useRouter();
+  const [mobileView, setMobileView] = useState("briefings");
   const [filter, setFilter] = useState("All Dispatches");
   // Intel has NO text search by design. You browse Intel; you query on
   // Discover. What replaces it here is the radar: a centre and a radius.
@@ -57,10 +58,13 @@ export default function IntelPage() {
   const handleSelectCity = (city) => {
     setSelectedCity(city);
     if (city) {
+      setMobileView("briefings");
       setTimeout(() => {
         const gridElem = document.getElementById("intel-dispatches-grid");
         if (gridElem) {
-          gridElem.scrollIntoView({ behavior: "smooth", block: "start" });
+          const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          if (window.matchMedia("(max-width: 768px)").matches) gridElem.focus({ preventScroll: true });
+          gridElem.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
         }
       }, 100);
     }
@@ -199,21 +203,22 @@ export default function IntelPage() {
         <MeshHero
           tag="Editorial Briefings"
           title="Intel"
-          subtitle="Tracing architectural shifts, spatial design, and development dispatches."
+          subtitle="Market briefings, local guides, and development updates."
         >
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <Link href="/property" className="inline-flex items-center gap-3 no-underline border border-surface-variant px-5 py-3 rounded-sm font-mono text-xs uppercase tracking-[0.1em] text-text-secondary hover:text-gold-accent hover:border-gold-accent transition-colors active:scale-[0.98]">
-              <span className="text-text-muted">Intel</span>
-              <span className="text-gold-accent">→</span>
               <span className="text-gold-accent">Space Directory</span>
             </Link>
             <Link href="/stratosphere" className="inline-flex items-center gap-3 no-underline border border-surface-variant px-5 py-3 rounded-sm font-mono text-xs uppercase tracking-[0.1em] text-text-secondary hover:text-gold-accent hover:border-gold-accent transition-colors active:scale-[0.98]">
-              <span className="text-text-muted">Intel</span>
-              <span className="text-gold-accent">→</span>
-              <span className="text-gold-accent">Stratosphere Workspace</span>
+              <span className="text-gold-accent">Stratosphere</span>
             </Link>
           </div>
         </MeshHero>
+
+        <div className="intel-view-switch mx-auto gap-2 px-4" role="group" aria-label="Intel view">
+          <button type="button" aria-pressed={mobileView === "briefings"} aria-controls="intel-briefings" onClick={() => setMobileView("briefings")}>Briefings</button>
+          <button type="button" aria-pressed={mobileView === "map"} aria-controls="intel-map" onClick={() => setMobileView("map")}>Map</button>
+        </div>
 
         {cmsUnavailable && (
           <div
@@ -229,7 +234,7 @@ export default function IntelPage() {
         <OSINTFlashTicker />
 
         {/* Enriched Full-Width 3D Spatial Radar Map Terminal */}
-        <section className="spatial-intel-map-hero my-6 px-6 max-w-[1400px] mx-auto">
+        <section id="intel-map" aria-label="Intel map" className="spatial-intel-map-hero my-6 px-6 max-w-[1400px] mx-auto" data-mobile-active={mobileView === "map"}>
           {/* `fallback`, not `placeholder` — InViewport has no `placeholder`
               prop, so the skeleton silently never rendered and readers
               saw an empty box while maplibre loaded. */}
@@ -253,7 +258,7 @@ export default function IntelPage() {
                 <div className="relative z-10 flex flex-col items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-gold-accent motion-safe:animate-ping" aria-hidden="true" />
                   <span className="font-mono text-xs tracking-widest uppercase text-text-muted">
-                    INITIALIZING SPATIAL RADAR // TELEMETRY LOCK
+                    Loading map…
                   </span>
                 </div>
               </div>
@@ -310,7 +315,7 @@ export default function IntelPage() {
               ) : (
                 <>
                   <span className="intel-radar-idle">
-                    Drop a radar to see only what is near one place.
+                    Browse briefings near a location.
                   </span>
                   <button
                     type="button"
@@ -322,7 +327,7 @@ export default function IntelPage() {
                     Drop a radar
                   </button>
                   <Link href="/property" className="intel-radar-search-link">
-                    Need to search spaces? Open Space Directory
+                    Search spaces
                   </Link>
                 </>
               )}
@@ -330,19 +335,20 @@ export default function IntelPage() {
           </div>
         </section>
 
+        <div id="intel-briefings" data-mobile-active={mobileView === "briefings"}>
         {/* Active Location Filter Banner */}
         {selectedCity ? (
           <div className="location-filter-active max-w-[1400px] mx-auto px-6 mb-4">
-            <div className="flex items-center justify-between bg-gold-accent/10 border border-gold-accent/40 rounded-xs px-4 py-2.5 font-mono text-xs text-gold-accent">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-gold-accent/10 border border-gold-accent/40 rounded-xs px-4 py-2.5 font-mono text-xs text-gold-accent">
               <span className="flex items-center gap-2">
-                <span>📍 FILTERED BY MAP LOCATION:</span>
+                <span>Area</span>
                 <strong className="text-text-primary uppercase font-bold">{selectedCity}</strong>
               </span>
               <button
                 onClick={() => setSelectedCity(null)}
-                className="hover:bg-gold-accent/20 text-[12px] uppercase cursor-pointer border border-gold-accent/40 px-3 py-1 rounded-xs transition-colors"
+                className="min-h-11 hover:bg-gold-accent/20 text-[12px] uppercase cursor-pointer border border-gold-accent/40 px-3 py-1 rounded-xs transition-colors"
               >
-                ✕ Clear Location Filter
+                Clear area
               </button>
             </div>
           </div>
@@ -454,7 +460,7 @@ export default function IntelPage() {
 
         {/* Filter Section. There is deliberately no search box here — Intel
             is browsed, Discover is queried. */}
-        <section className="controls-section" id="intel-dispatches-grid">
+        <section className="controls-section" id="intel-dispatches-grid" tabIndex={-1} aria-label="Briefing sectors">
           <div className="filter-tabs-wrapper">
             {categories.map(cat => (
               <button
@@ -528,11 +534,12 @@ export default function IntelPage() {
             ) : (
               <div className="articles-empty-state" style={{ gridColumn: "1 / -1", textAlign: "center", padding: "60px 20px" }}>
                 <h3 style={{ fontFamily: "var(--font-display)", color: "var(--text-primary)", fontSize: "22px", letterSpacing: "-0.01em" }}>No Briefings Found</h3>
-                <p style={{ color: "var(--text-secondary)", fontSize: "12px", marginTop: "8px" }}>Try refining your search terms or selecting a different sector filter.</p>
+                <p style={{ color: "var(--text-secondary)", fontSize: "12px", marginTop: "8px" }}>Change the sector or map area.</p>
               </div>
             )}
           </div>
         </section>
+        </div>
       </main>
       <Footer />
 
@@ -1127,7 +1134,44 @@ export default function IntelPage() {
              not re-added by someone chasing the collapse bug again. */
         }
 
+        .intel-view-switch {
+          display: none;
+        }
+
+        .intel-view-switch button {
+          min-height: 44px;
+          min-width: 0;
+          border: 1px solid var(--border);
+          border-radius: var(--radius-md);
+          background: var(--surface);
+          color: var(--text-primary);
+          font: 12px var(--font-mono);
+          text-transform: uppercase;
+          cursor: pointer;
+        }
+
+        .intel-view-switch button[aria-pressed="true"] {
+          border-color: var(--accent);
+          background: var(--accent-dim);
+          color: var(--accent);
+        }
+
+        .intel-view-switch button:focus-visible {
+          outline: 2px solid var(--accent-bright);
+          outline-offset: 2px;
+        }
+
         @media (max-width: 768px) {
+          .intel-view-switch {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+
+          #intel-map[data-mobile-active="false"],
+          #intel-briefings[data-mobile-active="false"] {
+            display: none;
+          }
+
           .articles-grid {
             grid-template-columns: 1fr;
             gap: 20px;

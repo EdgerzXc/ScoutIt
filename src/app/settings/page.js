@@ -264,7 +264,7 @@ export default function SettingsPage() {
           setActiveSection(currentId);
           const navEl = navItemRefs.current[currentId];
           const container = navContainerRef.current;
-          if (navEl && container) {
+          if (navEl && container?.clientWidth) {
             const targetLeft = navEl.offsetLeft - (container.clientWidth - navEl.clientWidth) / 2;
             container.scrollTo({
               left: Math.max(0, targetLeft),
@@ -312,13 +312,29 @@ export default function SettingsPage() {
     e.preventDefault();
     const target = document.getElementById(id);
     if (target) {
-      target.scrollIntoView({ behavior: "smooth" });
+      e.currentTarget.closest("details")?.removeAttribute("open");
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
       setActiveSection(id);
       if (typeof window !== "undefined") {
         window.history.replaceState(null, "", `#${id}`);
       }
     }
   };
+
+  const sectionLinks = (trackDesktop) => SETTINGS_SECTIONS.map((section) => (
+    <a
+      key={section.id}
+      href={section.href}
+      ref={trackDesktop ? (el) => { navItemRefs.current[section.id] = el; } : undefined}
+      aria-current={activeSection === section.id ? "location" : undefined}
+      className={activeSection === section.id ? styles.navLinkActive : ""}
+      onClick={(e) => handleNavClick(e, section.id)}
+    >
+      {section.label}
+    </a>
+  ));
 
   const setField = (field, value) => setPublicProfile(p => ({ ...p, [field]: value }));
 
@@ -569,36 +585,18 @@ export default function SettingsPage() {
 
       <main className={styles.content}>
         <div className={styles.intro}>
-          <span className={styles.eyebrow}>Account Controls</span>
           <h1 className={styles.title}>Settings</h1>
-          <p>Manage your account details, public profile, privacy, alerts, and security in one place.</p>
         </div>
 
-        <div className={styles.navWrapper}>
-          <nav
-            ref={navContainerRef}
-            className={styles.settingsNav}
-            aria-label="Settings sections"
-          >
-            {SETTINGS_SECTIONS.map((section) => (
-              <a
-                key={section.id}
-                href={section.href}
-                ref={(el) => {
-                  navItemRefs.current[section.id] = el;
-                }}
-                className={activeSection === section.id ? styles.navLinkActive : ""}
-                onClick={(e) => handleNavClick(e, section.id)}
-              >
-                {section.label}
-              </a>
-            ))}
-          </nav>
-          <div className={styles.fadingGoldLine} aria-hidden="true" />
-          <div className={styles.dragAffordanceHint} aria-hidden="true">
-            <span>‹</span> Drag horizontally <span>›</span>
+        <nav className={styles.navWrapper} aria-label="Settings sections">
+          <div ref={navContainerRef} className={styles.settingsNav}>
+            {sectionLinks(true)}
           </div>
-        </div>
+          <details className={styles.jumpNav}>
+            <summary>Jump to section</summary>
+            <div className={styles.jumpLinks}>{sectionLinks(false)}</div>
+          </details>
+        </nav>
 
         {/* ── Section 1: Account ── */}
         <section id="account" className={styles.settingsSection} tabIndex="-1">

@@ -78,11 +78,13 @@ export default function ProfessionalDirectory({ category, initialRecords = [], i
   const [specialty, setSpecialty] = useState("");
   const [location, setLocation] = useState("");
   const [sort, setSort] = useState("name");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [isRoleActive, setIsRoleActive] = useState(false);
   const [isSignedIn, setIsSignedIn] = useState(false);
   const facets = useMemo(() => directoryFacets(initialRecords), [initialRecords]);
   const records = useMemo(() => filterAndSortProfessionals(initialRecords, { query, specialty, location, sort }), [initialRecords, query, specialty, location, sort]);
   const hasFilters = Boolean(query || specialty || location);
+  const refinementCount = Number(Boolean(specialty)) + Number(Boolean(location)) + Number(sort !== "name");
 
   useEffect(() => {
     let active = true;
@@ -154,24 +156,6 @@ export default function ProfessionalDirectory({ category, initialRecords = [], i
             <h1 id="directory-title">{config.title}</h1>
             <p>{config.description}</p>
           </div>
-          <aside className={styles.protocolRow} aria-label="Evidence protocol">
-            <ShieldCheck size={16} aria-hidden="true" />
-            <strong>Named signals only</strong>
-            <InfoTip tipId="evidenceProtocol" label="About the evidence protocol" />
-            {isRoleActive ? (
-              <Link href={ctaConfig.editHref} className={styles.portalLink} title={ctaConfig.editTitle}>
-                {ctaConfig.editLabel}
-              </Link>
-            ) : (
-              <Link
-                href={isSignedIn ? "/settings#account" : "/onboarding?next=%2Fsettings%23account"}
-                className={styles.portalLink}
-                title={ctaConfig.joinTitle}
-              >
-                {ctaConfig.joinLabel}
-              </Link>
-            )}
-          </aside>
         </section>
 
         <section className={styles.directory} aria-label={`${config.title} directory`}>
@@ -179,9 +163,12 @@ export default function ProfessionalDirectory({ category, initialRecords = [], i
             <label className={styles.search}>
               <Search size={17} aria-hidden="true" />
               <span className="sr-only">Search professionals</span>
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="SEARCH NAME, PLACE, OR SPECIALTY" />
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, place, or specialty" />
             </label>
-            <div className={styles.selects}>
+            <button type="button" className={styles.filterToggle} aria-expanded={filtersOpen} aria-controls="professional-filters" onClick={() => setFiltersOpen((open) => !open)}>
+              <SlidersHorizontal size={14} aria-hidden="true" /> Filters{refinementCount > 0 ? ` (${refinementCount})` : ""}
+            </button>
+            <div id="professional-filters" className={styles.selects} data-open={filtersOpen}>
               <SlidersHorizontal size={15} aria-hidden="true" />
               <label><span className="sr-only">Specialty</span><select value={specialty} onChange={(event) => setSpecialty(event.target.value)}><option value="">All specialties</option>{facets.specialties.map((item) => <option key={item}>{item}</option>)}</select></label>
               <label><span className="sr-only">Location</span><select value={location} onChange={(event) => setLocation(event.target.value)}><option value="">All locations</option>{facets.locations.map((item) => <option key={item}>{item}</option>)}</select></label>
@@ -190,13 +177,31 @@ export default function ProfessionalDirectory({ category, initialRecords = [], i
             </div>
           </div>
 
-          <div className={styles.resultMeta} aria-live="polite">
-            <span>{records.length.toString().padStart(2, "0")} public profile{records.length === 1 ? "" : "s"}</span>
-            <span>Your saves stay private <InfoTip tipId="privateSaves" label="About private saves" /></span>
+          <div className={styles.resultMeta}>
+            <span aria-live="polite">{records.length} public profile{records.length === 1 ? "" : "s"}</span>
+            <aside className={styles.protocolRow} aria-label="Directory information">
+              <ShieldCheck size={16} aria-hidden="true" />
+              <strong>Profile checks</strong>
+              <InfoTip tipId="evidenceProtocol" label="About the evidence protocol" />
+              <span className={styles.privateSaves}>Private saves <InfoTip tipId="privateSaves" label="About private saves" /></span>
+              {isRoleActive ? (
+                <Link href={ctaConfig.editHref} className={styles.portalLink} title={ctaConfig.editTitle}>
+                  {ctaConfig.editLabel}
+                </Link>
+              ) : (
+                <Link
+                  href={isSignedIn ? "/settings#account" : "/onboarding?next=%2Fsettings%23account"}
+                  className={styles.portalLink}
+                  title={ctaConfig.joinTitle}
+                >
+                  {ctaConfig.joinLabel}
+                </Link>
+              )}
+            </aside>
           </div>
 
           {initialError ? (
-            <div className={styles.state} role="alert"><h2>Directory signal unavailable</h2><p>{initialError}</p></div>
+            <div className={styles.state} role="alert"><h2>Directory unavailable</h2><p>{initialError}</p></div>
           ) : records.length > 0 ? (
             <div className={styles.grid}>{records.map((record) => <ProfessionalCard key={record.key} record={record} actionLabel={config.actionLabel} forSlug={forSlug} forTitle={forTitle} />)}</div>
           ) : (

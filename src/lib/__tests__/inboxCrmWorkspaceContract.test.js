@@ -49,7 +49,8 @@ describe("A-047 ScoutIt Inbox and CRM workspace curation", () => {
     expect(inbox).toContain("useReducedMotion");
     expect(workspaceBar).toContain("duration-300");
     expect(crm).toContain("ScoutIt CRM");
-    expect(inbox).toContain("ScoutIt deal rooms");
+    expect(inbox).toContain('aria-label="Inbox view"');
+    expect(inbox).toContain('aria-label="History filter"');
   });
 
   it("defaults a phone to Agenda unless an explicit calendar view was requested", () => {
@@ -63,7 +64,7 @@ describe("A-047 ScoutIt Inbox and CRM workspace curation", () => {
 describe("A-050 CRM typography hierarchy", () => {
   it("uses Sans for readable content and Mono only for compact system labels", () => {
     expect(crm).toContain("font-headline-editorial text-3xl font-semibold");
-    expect(crm).toContain("Keep relationships, viewings, and next actions in one place.");
+    expect(crm).toContain("Deal pipeline");
     expect(crm).toContain("font-body text-2xl font-semibold tracking-tight");
     expect(crm).toContain("font-body text-base leading-snug");
     expect(crm).not.toContain("text-[12px]");

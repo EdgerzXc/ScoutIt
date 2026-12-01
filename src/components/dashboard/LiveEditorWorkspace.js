@@ -431,7 +431,7 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
   }, [onClose]);
 
   // ── MOBILE HARDWARE / GESTURE BACK BUTTON (UNDO LATEST ACTION) ──
-  // 1. If viewing Live Dossier (Preview), back reverts to Spec Sheet (Editor)
+  // 1. On mobile, Back from Preview returns to Edit.
   useEffect(() => {
     if (mobileTab === "preview") {
       return registerMobileBackAction(() => {
@@ -528,29 +528,31 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
         <div className="relative flex items-center bg-surface-alt border border-surface-variant rounded-full p-1 flex-1 max-w-xs mx-auto shadow-md">
           {/* Sliding indicator pill */}
           <div 
-            className={`absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-full transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none bg-gold-accent/20 border border-gold-accent/50 ${
+            className={`absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-full transition-transform duration-200 ease-out motion-reduce:transition-none bg-gold-accent/20 border border-gold-accent/50 ${
               mobileTab === 'preview' ? 'translate-x-[calc(100%+8px)]' : 'translate-x-0'
             }`}
           />
           <button 
             type="button"
             onClick={() => switchMobileTab('editor')}
+            aria-pressed={mobileTab === 'editor'}
             className={`relative z-10 flex-1 min-h-[44px] py-2 text-xs font-label-caps tracking-wider uppercase text-center active:scale-95 transition touch-manipulation flex items-center justify-center gap-1.5 ${
               mobileTab === 'editor' ? 'text-gold-accent font-bold' : 'text-text-secondary hover:text-on-surface'
             }`}
           >
             <FileEdit size={13} className="shrink-0 text-gold-accent" aria-hidden="true" />
-            <span>Spec Sheet</span>
+            <span>Edit</span>
           </button>
           <button 
             type="button"
             onClick={() => switchMobileTab('preview')}
+            aria-pressed={mobileTab === 'preview'}
             className={`relative z-10 flex-1 min-h-[44px] py-2 text-xs font-label-caps tracking-wider uppercase text-center active:scale-95 transition touch-manipulation flex items-center justify-center gap-1.5 ${
               mobileTab === 'preview' ? 'text-gold-accent font-bold' : 'text-text-secondary hover:text-on-surface'
             }`}
           >
             <Eye size={13} className="shrink-0 text-gold-accent" aria-hidden="true" />
-            <span>Live Dossier</span>
+            <span>Preview</span>
           </button>
         </div>
         
@@ -637,7 +639,7 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
             )
           )}
           <span className="font-label-caps text-[12px] tracking-widest text-gold-accent uppercase">
-            {isEditing ? "Edit Dossier" : "New Property Draft"}
+            {isEditing ? "Edit listing" : "New listing"}
           </span>
         </div>
       </div>
@@ -658,7 +660,7 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
           {/* Step 1: Core Identity */}
           {step === 1 && (
             <section className="flex flex-col gap-6 motion-safe:animate-[fadeIn_0.3s_ease]">
-              <h3 className="font-headline-editorial text-3xl text-gold-accent border-b border-surface-variant pb-2">Basic Property Information</h3>
+              <h3 className="font-headline-editorial text-3xl text-gold-accent border-b border-surface-variant pb-2 text-balance">Property basics</h3>
               <p className="text-on-surface-muted text-sm max-w-xl">Fill out the bare minimum details to list your property. Don&apos;t worry if you don&apos;t know everything; our Deep Intelligence Vault will securely collect the rest later.</p>
               
               <div className="flex flex-col gap-2">
@@ -751,8 +753,8 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
             <section className="flex flex-col gap-6 motion-safe:animate-[fadeIn_0.3s_ease]">
               <div className="border-b border-surface-variant pb-4 mb-2 flex justify-between items-end">
                 <div>
-                  <h3 className="font-headline-editorial text-3xl text-gold-accent">Public Listing Intel</h3>
-                  <p className="text-sm text-text-secondary mt-1">Complete at least 70% of these details to publish your listing to the directory.</p>
+                  <h3 className="font-headline-editorial text-3xl text-gold-accent text-balance">Listing details</h3>
+                  <p className="text-sm text-text-secondary mt-1">Complete at least 70% to publish.</p>
                 </div>
                 <div className="flex flex-col items-end">
                   <span className={`text-xl font-headline-editorial ${completionPercentage >= 70 ? 'text-success' : 'text-gold-accent'}`}>{completionPercentage}%</span>
@@ -866,9 +868,7 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
                   >
                     Publish to Directory
                   </button>
-                  {completionPercentage >= 70 ? (
-                    <span className="text-[12px] text-success font-medium">Ready to publish! Fill more to boost visibility.</span>
-                  ) : (
+                  {completionPercentage < 70 && (
                     <span className="text-[12px] text-error font-medium">Reach 70% to publish ({completionPercentage}%)</span>
                   )}
                 </div>
@@ -904,7 +904,7 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
           >
             ← Back to Editor
           </button>
-          <span className="flex-1 text-center font-bold">LIVE PREVIEW / DRAFT DOSSIER</span>
+          <span className="flex-1 text-center font-bold">Listing preview</span>
           <span className="md:hidden text-xs font-mono opacity-80">{completionPercentage}%</span>
         </div>
         <div className="mt-4 md:mt-10 opacity-95 md:scale-[0.98] origin-top transition pointer-events-auto">

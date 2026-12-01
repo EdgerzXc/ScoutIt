@@ -64,9 +64,11 @@ test.describe('Logged out', () => {
 test.describe('Owner with zero listings (safe mock)', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('dashboard shows the empty state and opens the creation wizard', async ({ page }) => {
+  test('dashboard shows the empty state and opens the creation wizard', async ({ page, isMobile }) => {
+    if (isMobile) await page.setViewportSize({ width: 360, height: 800 });
     const errors = trackErrors(page);
     await signInAsMock(page, MOCK_OWNER_EMPTY);
+    await page.route('**/api/dashboard/inventory*', (route) => route.fulfill({ json: { properties: [] } }));
     await gotoAndSettle(page, '/dashboard');
     await expectRealContent(page);
 
@@ -78,20 +80,27 @@ test.describe('Owner with zero listings (safe mock)', () => {
     await expect(startBtn).toBeVisible({ timeout: 25000 });
     await startBtn.click();
 
-    // The creation-mode chooser must appear. Current copy is "How would you
-    // like to add this property?"; the manual route is "I'll build it myself".
     await expect(
-      page.getByRole('heading', { name: /How would you like to add this property/i })
+      page.getByRole('heading', { name: 'Add a property' })
     ).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('button', { name: /Upload a PDF/ })).toContainText('draft for review');
 
     // Preserve the old Live Canvas regression coverage inside the safe suite:
     // open the editor and prove the preview reacts, then STOP before saving.
-    await page.getByRole('heading', { name: /build it myself/i }).click();
-    await expect(page.getByRole('heading', { name: /Basic Property Information/i })).toBeVisible();
-    await expect(page.getByText(/LIVE PREVIEW \/ DRAFT (MODE|DOSSIER)/i).first()).toBeVisible();
+    await page.getByRole('button', { name: /Enter details/i }).click();
+    await expect(page.getByRole('heading', { name: 'Property basics' })).toBeVisible();
 
     const titleInput = page.getByPlaceholder('e.g. Premium High-Rise Office in BGC Core');
     await titleInput.fill('E2E Live Preview');
+    if (isMobile) {
+      const preview = page.getByRole('button', { name: 'Preview', exact: true });
+      await preview.click();
+      await expect(preview).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByText('Listing preview', { exact: true })).toBeInViewport();
+      await page.getByRole('button', { name: 'Edit', exact: true }).click();
+      await expect(titleInput).toHaveValue('E2E Live Preview');
+    }
+    await expect(page.getByText('Listing preview', { exact: true })).toBeVisible();
     await expect(page.locator('.hero-title').first()).toHaveText('E2E Live Preview');
 
     expect(errors, errors.join('\n')).toEqual([]);
@@ -161,7 +170,7 @@ test('owner CSV retries a lost response and opens both saved drafts', async ({ p
   });
   await gotoAndSettle(page, '/dashboard?role=owner');
   await page.getByRole('button', { name: /Add Property/i }).first().click();
-  await page.getByRole('button', { name: /More ways to add/i }).click();
+  await page.getByRole('button', { name: /More options/i }).click();
   await page.getByRole('button', { name: /Spreadsheet \(CSV\)/i }).click();
   await page.locator('#csv-upload').setInputFiles({
     name: 'portfolio.csv',
@@ -181,6 +190,17 @@ test('owner CSV retries a lost response and opens both saved drafts', async ({ p
 test.describe('Settings information architecture', () => {
   test.use({ viewport: { width: 360, height: 800 } });
 
+  test('Settings jump menu closes and focuses the chosen section', async ({ page }) => {
+    await signInAsMock(page, MASTER_DEV_READONLY);
+    await gotoAndSettle(page, '/settings');
+    const menu = page.getByRole('navigation', { name: 'Settings sections' });
+    await menu.getByText('Jump to section', { exact: true }).click();
+    await menu.getByRole('link', { name: 'Privacy' }).click();
+    await expect(page).toHaveURL(/\/settings#privacy$/);
+    await expect(page.locator('#privacy')).toBeFocused();
+    await expect(menu.getByRole('link', { name: 'Privacy' })).toBeHidden();
+  });
+
   test('sections remain directly reachable at 360px without JavaScript', async ({ browser, baseURL }) => {
     const context = await browser.newContext({
       baseURL,
@@ -192,6 +212,7 @@ test.describe('Settings information architecture', () => {
       await page.goto('/settings', { waitUntil: 'domcontentloaded' });
       const sectionNav = page.getByRole('navigation', { name: 'Settings sections' });
       await expect(sectionNav).toBeVisible();
+      await sectionNav.getByText('Jump to section', { exact: true }).click();
       await expect(sectionNav.getByRole('link')).toHaveCount(7);
 
       await sectionNav.getByRole('link', { name: 'Privacy' }).click();
@@ -205,10 +226,9 @@ test.describe('Settings information architecture', () => {
       const dimensions = await page.evaluate(() => ({
         viewport: window.innerWidth,
         document: document.documentElement.scrollWidth,
-        nav: document.querySelector('[aria-label="Settings sections"]')?.scrollWidth || 0,
       }));
       expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport);
-      expect(dimensions.nav).toBeGreaterThan(dimensions.viewport / 2);
+      expect((await sectionNav.boundingBox()).width).toBeGreaterThan(dimensions.viewport / 2);
     } finally {
       await context.close();
     }
@@ -231,6 +251,12 @@ test.describe('Settings information architecture', () => {
     await page.getByRole('button', { name: 'Help & Display', exact: true }).click();
     await expect(page.getByText('Help & Display', { exact: true }).last()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Close Help & Display' })).toBeVisible();
+    const liteMode = page.getByRole('button', { name: /Lite Mode · Turns off animations/i });
+    const simpleMode = page.getByRole('button', { name: /Simple Mode · Shorter copy/i });
+    await liteMode.click();
+    await expect(liteMode).toHaveAttribute('aria-pressed', 'true');
+    await simpleMode.click();
+    await expect(simpleMode).toHaveAttribute('aria-pressed', 'true');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
     expect(errors, errors.join('\n')).toEqual([]);
   });
@@ -325,6 +351,25 @@ test.describe('Settings information architecture', () => {
     await expect(page.getByRole('dialog', { name: /owner workspace/i })).toBeVisible();
     await page.getByRole('button', { name: 'Dismiss guide' }).click();
   });
+});
+
+test('a pending broker request shows its timing and delegation terms before acceptance', async ({ page }) => {
+  await signInAsMock(page, MOCK_OWNER_EMPTY);
+  const request = {
+    id: 'pending-broker-e2e',
+    propertyTitle: 'Connect request fixture',
+    status: 'pending',
+    myRole: 'owner',
+    otherPartyRole: 'Broker',
+    connectsSpent: 1,
+    pendingClockResetAt: new Date().toISOString(),
+  };
+  await page.route('**/api/deals', (route) => route.fulfill({ json: { deals: [request] } }));
+  await gotoAndSettle(page, `/dashboard/inbox?dealId=${request.id}`);
+  await expect(page.getByRole('button', { name: 'Accept request' })).toBeVisible();
+  await expect(page.getByText(/Moves to the archive in/)).toBeVisible();
+  await expect(page.getByText(/Their spent Connect is not returned/)).toHaveCount(1);
+  await expect(page.getByText(/remove this broker/i)).toBeVisible();
 });
 
 test.describe('Calendar viewing lifecycle (fully mocked)', () => {
@@ -545,7 +590,7 @@ test.describe('master-dev (isolated local preview)', () => {
 
     const startedAt = Date.now();
     await page.goto('/dashboard/crm');
-    await expect(page.getByRole('heading', { name: 'Deal Intelligence' }))
+    await expect(page.getByRole('heading', { name: 'Deal pipeline' }))
       .toBeVisible({ timeout: 6000 });
     const visibleAfter = Date.now() - startedAt;
 
@@ -601,12 +646,11 @@ test.describe('master-dev (isolated local preview)', () => {
     await page.route('**/api/crm/contacts**', (route) => route.fulfill({ status: 200, json: { contacts: [] } }));
     await gotoAndSettle(page, '/dashboard/crm');
     await expectRealContent(page);
-    await expect(page.getByRole('heading', { name: 'Deal Intelligence' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('heading', { name: 'Deal pipeline' })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText('No priced listings in your active pipeline yet', { exact: true })).toBeVisible({ timeout: 20_000 });
     const type = await page.evaluate(() => {
       const styleFor = (selector) => getComputedStyle(document.querySelector(selector));
       const heading = styleFor('h1');
-      const subtitle = styleFor('h1 + p');
       const label = styleFor('[class*="text-label-caps"]');
       const helper = [...document.querySelectorAll('div')]
         .find((element) => element.textContent.trim() === 'No priced listings in your active pipeline yet');
@@ -615,8 +659,7 @@ test.describe('master-dev (isolated local preview)', () => {
       return {
         headingFamily: heading.fontFamily,
         headingWeight: Number(heading.fontWeight),
-        subtitleFamily: subtitle.fontFamily,
-        subtitleSize: Number.parseFloat(subtitle.fontSize),
+        helperFamily: helperStyle.fontFamily,
         labelFamily: label.fontFamily,
         labelSize: Number.parseFloat(label.fontSize),
         helperSize: Number.parseFloat(helperStyle.fontSize),
@@ -625,18 +668,22 @@ test.describe('master-dev (isolated local preview)', () => {
       };
     });
     expect(type.headingFamily).toMatch(/Geist/i);
-    expect(type.subtitleFamily).toMatch(/Geist/i);
+    expect(type.helperFamily).toMatch(/Geist/i);
     expect(type.headingWeight).toBeGreaterThanOrEqual(600);
-    expect(type.subtitleSize).toBeGreaterThanOrEqual(16);
     expect(type.helperSize).toBeGreaterThanOrEqual(16);
     expect(type.labelFamily).toMatch(/Geist Mono/i);
-    expect(type.labelFamily).not.toBe(type.subtitleFamily);
+    expect(type.labelFamily).not.toBe(type.helperFamily);
     expect(type.labelSize).toBeGreaterThanOrEqual(12);
     expect(type.searchPaddingLeft).toBeGreaterThanOrEqual(44);
     expect(type.searchRadius).toBeGreaterThanOrEqual(9999);
 
+    const work = page.getByRole('button', { name: 'Pipeline', exact: true });
+    const metrics = page.getByRole('region', { name: 'Pipeline metrics' });
+    if (page.viewportSize().width >= 768) {
+      expect((await metrics.boundingBox()).y).toBeLessThan((await work.boundingBox()).y);
+    }
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole('heading', { name: 'Deal Intelligence' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Deal pipeline' })).toBeVisible();
     const hasPageOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     expect(hasPageOverflow).toBe(false);
     expect(errors, errors.join('\n')).toEqual([]);

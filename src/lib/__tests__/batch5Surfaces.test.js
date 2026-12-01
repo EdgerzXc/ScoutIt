@@ -51,7 +51,7 @@ describe("A-146 — every surface offers a door", () => {
 
   it("the resend button explains its own disabled state", () => {
     const src = read("src/app/onboarding/page.js");
-    expect(src).toContain("Waiting on the bot check above");
+    expect(src).toContain("Complete the security check to resend");
   });
 });
 

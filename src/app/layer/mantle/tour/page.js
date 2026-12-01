@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import AtmosphereBackground from "@/components/ui/AtmosphereBackground";
-import PlatformTheaterPlayer, { TOUR_CLIPS } from "@/components/tour/PlatformTheaterPlayer";
+import PlatformTheaterPlayer from "@/components/tour/PlatformTheaterPlayer";
 import {
   Compass,
   Database,
@@ -18,7 +18,6 @@ import {
   ShieldCheck,
   CheckCircle2,
   ArrowRight,
-  Sparkles,
   GitBranch,
 } from "lucide-react";
 
@@ -213,19 +212,15 @@ export default function PlatformTourPage() {
       <AtmosphereBackground variant="default" />
 
       {/* Global Kicker Header */}
-      <header className="relative z-20 border-b border-border-solid bg-surface/80 backdrop-blur-xl px-4 py-3 sm:px-8 sm:py-4">
+      <header className="relative z-20 border-b border-surface-variant bg-surface/80 backdrop-blur-xl px-4 py-3 sm:px-8 sm:py-4">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <Link
               href="/layer/mantle"
-              className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-wider text-accent hover:text-accent-bright transition-colors"
+              className="inline-flex min-h-11 items-center gap-1 font-mono text-[12px] uppercase tracking-wider text-accent hover:text-accent-bright transition-colors"
             >
-              ← Layer 05 · Mantle
+              ← Mantle
             </Link>
-            <span className="text-text-muted">/</span>
-            <span className="font-mono text-[12px] uppercase tracking-wider text-text-secondary">
-              Tour & Guidebook
-            </span>
           </div>
 
           <div className="flex items-center gap-4">
@@ -238,50 +233,27 @@ export default function PlatformTourPage() {
             </Link>
             <Link
               href="/dashboard"
-              className="px-3.5 py-1.5 rounded-full border border-accent text-accent hover:bg-accent hover:text-background font-mono text-[12px] uppercase font-bold tracking-wider transition-all duration-200"
+              className="inline-flex min-h-11 items-center px-3.5 rounded-full border border-gold-accent/55 text-gold-accent hover:bg-gold-accent hover:text-background font-mono text-[12px] uppercase font-bold tracking-wider transition-colors duration-200"
             >
-              Enter Workspace
+              Workspace
             </Link>
           </div>
         </div>
       </header>
 
-      {/* Hero Header Act */}
-      <main className="relative z-10 flex-1 max-w-6xl mx-auto px-4 py-8 sm:px-6 sm:py-12 w-full">
-        <div className="text-center max-w-3xl mx-auto mb-10">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border-solid bg-surface/60 backdrop-blur-md mb-4 text-[12px] font-mono tracking-wider text-accent uppercase">
-            <Sparkles size={14} className="text-accent-bright" />
-            <span>LAYER 05 · SYSTEM BRIEFING & OPERATING ARCHITECTURE</span>
-          </div>
-          <h1 className="font-display text-3xl sm:text-4xl md:text-5xl text-on-surface font-semibold tracking-tight leading-tight mb-4">
-            The features <span className="text-accent">are</span> the promotion.
-          </h1>
-          <p className="text-text-secondary text-sm sm:text-base leading-relaxed">
-            ScoutIt eliminates marketing hype by demonstrating real, unvarnished capabilities. Inspect our
-            3D Spatial Radar, Dual-CMS publishing pipeline, RESA VIA attribution, and zero-bloat CRM engine.
-          </p>
-        </div>
-
-        {/* ACT 0: THE OBSIDIAN THEATER */}
-        <section className="mb-16" aria-label="Platform Theater Player">
+      <main className="relative z-10 flex-1 max-w-6xl mx-auto px-4 py-5 sm:px-6 sm:py-8 w-full">
+        <h1 className="mb-4 font-display text-3xl font-semibold tracking-tight text-on-surface text-balance sm:mb-6 sm:text-5xl">
+          Platform tour
+        </h1>
+        <section className="mb-8 sm:mb-12" aria-label="Platform video">
           <PlatformTheaterPlayer initialClipId={activeCapId} />
         </section>
 
         {/* ACT 1: THE 5 SOVEREIGN CAPABILITIES */}
-        <section className="mb-16 pt-4 border-t border-border-solid" aria-label="Sovereign Capabilities">
-          <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4">
-            <div>
-              <div className="font-mono text-[12px] tracking-wider text-accent uppercase font-bold mb-1">
-                ACT 01 // CORE SYSTEM CAPABILITIES
-              </div>
-              <h2 className="font-display text-2xl sm:text-3xl text-on-surface font-semibold tracking-tight">
-                Inspect how the platform operates under the hood.
-              </h2>
-            </div>
-            <div className="font-mono text-[12px] text-text-muted">
-              SELECT CAPABILITY TO INSPECT ARCHITECTURE
-            </div>
-          </div>
+        <section className="mb-8 pt-4 border-t border-border-solid sm:mb-12" aria-labelledby="tour-capabilities">
+          <h2 id="tour-capabilities" className="mb-4 font-display text-2xl font-semibold tracking-tight text-on-surface sm:text-3xl">
+            How it works
+          </h2>
 
           {/* Scrub Bar / Tab Selector */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 mb-6">
@@ -293,6 +265,7 @@ export default function PlatformTourPage() {
                   key={cap.id}
                   type="button"
                   onClick={() => setActiveCapId(cap.id)}
+                  aria-pressed={isSelected}
                   className={`p-3 rounded-xl border text-left transition-all duration-200 flex flex-col justify-between min-h-[90px] ${
                     isSelected
                       ? "bg-surface border-accent shadow-[0_0_16px_rgba(var(--accent-rgb),0.15)]"
@@ -380,20 +353,10 @@ export default function PlatformTourPage() {
         </section>
 
         {/* ACT 2: ROLE-SPECIFIC OPERATING LENSES */}
-        <section className="mb-16 pt-4 border-t border-border-solid" aria-label="Role Lenses">
-          <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4">
-            <div>
-              <div className="font-mono text-[12px] tracking-wider text-accent uppercase font-bold mb-1">
-                ACT 02 // ROLE-SPECIFIC OPERATING LENSES
-              </div>
-              <h2 className="font-display text-2xl sm:text-3xl text-on-surface font-semibold tracking-tight">
-                Designed for how you actually work.
-              </h2>
-            </div>
-            <div className="font-mono text-[12px] text-text-muted">
-              CHOOSE A WORKSPACE PERSPECTIVE
-            </div>
-          </div>
+        <section className="mb-8 pt-4 border-t border-border-solid sm:mb-12" aria-labelledby="tour-workspaces">
+          <h2 id="tour-workspaces" className="mb-4 font-display text-2xl font-semibold tracking-tight text-on-surface sm:text-3xl">
+            Workspaces by role
+          </h2>
 
           {/* Role Pill Switcher */}
           <div className="flex flex-wrap gap-2 mb-6">
@@ -405,6 +368,7 @@ export default function PlatformTourPage() {
                   key={role.id}
                   type="button"
                   onClick={() => setActiveRoleId(role.id)}
+                  aria-pressed={isSelected}
                   className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full border font-mono text-[12px] tracking-wider uppercase transition-all duration-150 ${
                     isSelected
                       ? "bg-accent-bright text-background border-accent font-bold shadow-[0_0_16px_rgba(var(--accent-rgb),0.3)]"
@@ -460,20 +424,10 @@ export default function PlatformTourPage() {
         </section>
 
         {/* ACT 3: THE TRANSMISSION ARCHIVE (VERSION LEDGER) */}
-        <section className="pt-4 border-t border-border-solid" aria-label="Version Transmissions">
-          <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4">
-            <div>
-              <div className="font-mono text-[12px] tracking-wider text-accent uppercase font-bold mb-1">
-                ACT 03 // TECHNICAL VERSION LEDGER
-              </div>
-              <h2 className="font-display text-2xl sm:text-3xl text-on-surface font-semibold tracking-tight">
-                Platform Transmissions & Evolutionary Releases.
-              </h2>
-            </div>
-            <div className="font-mono text-[12px] text-text-muted">
-              CHRONOLOGICAL CODE & FEATURE DEPLOYMENTS
-            </div>
-          </div>
+        <section className="pt-4 border-t border-border-solid" aria-labelledby="tour-history">
+          <h2 id="tour-history" className="mb-4 font-display text-2xl font-semibold tracking-tight text-on-surface sm:text-3xl">
+            Version history
+          </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {TRANSMISSIONS.map((item) => (

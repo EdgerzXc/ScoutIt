@@ -143,17 +143,14 @@ export default function CrustLayer() {
         <LayerHeader
           layerNum="04"
           layerName="Crust"
-          title="The Service Ecosystem"
-          description="The people around a space decision."
-          missionText="Advisors, photographers, researchers, event designers."
+          title="Find a professional"
+          missionText="Brokers, photographers, researchers, and designers."
           missionTipId="crustMission"
-          ctaText="Review the advisor roster →"
-          ctaHref="/brokers"
         />
 
         <section className={styles.experience} aria-labelledby="crust-professional-heading">
           <aside className={styles.sidebar}>
-            <p className={styles.sidebarLabel} id="crust-professional-heading">Choose a professional lens</p>
+            <p className={styles.sidebarLabel} id="crust-professional-heading">Professionals</p>
             <div
               ref={tabListRef}
               className={styles.tabList}
@@ -166,7 +163,7 @@ export default function CrustLayer() {
               onPointerLeave={onDragEnd}
               onPointerCancel={onDragEnd}
             >
-              {CRUST_SERVICE_KEYS.map((key, index) => {
+              {CRUST_SERVICE_KEYS.map((key) => {
                 const category = CRUST_SERVICE_DATA[key];
                 const selected = activeCategory === key;
                 return (
@@ -183,7 +180,6 @@ export default function CrustLayer() {
                     onClick={() => handleTabClick(key)}
                     onKeyDown={(event) => onTabKeyDown(event, key)}
                   >
-                    <span className={styles.tabIndex}>{String(index + 1).padStart(2, "0")}</span>
                     <span className={styles.tabName}>{category.navLabel}</span>
                     <span className={styles.tabArrow} aria-hidden="true">→</span>
                   </button>
@@ -205,7 +201,6 @@ export default function CrustLayer() {
                   <Icon size={25} strokeWidth={1.4} />
                 </div>
                 <div>
-                  <p className={styles.eyebrow}>{service.eyebrow}</p>
                   <h2 className={styles.title}>{service.title}</h2>
                   <p className={styles.summary}>{service.summary}</p>
                 </div>
@@ -213,26 +208,6 @@ export default function CrustLayer() {
                   {service.status}
                 </span>
               </header>
-
-              <div className={styles.dossierGrid}>
-                <section className={styles.dossierSection}>
-                  <span className={styles.sectionLabel}>What they do</span>
-                  <p>{service.purpose}</p>
-                </section>
-                <section className={styles.dossierSection}>
-                  <span className={styles.sectionLabel}>What ScoutIt has checked</span>
-                  <p>{service.evidence}</p>
-                </section>
-                <section className={styles.dossierSection}>
-                  <span className={styles.sectionLabel}>When to engage</span>
-                  <p>{service.engage}</p>
-                </section>
-              </div>
-
-              <section className={styles.boundary} aria-label="ScoutIt role boundary">
-                <span className={styles.sectionLabel}>ScoutIt’s boundary</span>
-                <p>{service.boundary}</p>
-              </section>
 
               <div className={styles.actions}>
                 <Link className={styles.primaryAction} href={service.href}>
@@ -256,10 +231,25 @@ export default function CrustLayer() {
                 )}
               </div>
 
-              <div className={styles.rosterNote}>
-                <span className={styles.rosterLabel}>Roster truth</span>
-                <p>{service.rosterNote}</p>
-              </div>
+              <details key={activeCategory} className={styles.checks}>
+                <summary>What ScoutIt checks</summary>
+                <div className={styles.dossierGrid}>
+                  <section className={styles.dossierSection}>
+                    <span className={styles.sectionLabel}>Verification</span>
+                    <p>{service.evidence}</p>
+                  </section>
+                  <section className={styles.dossierSection}>
+                    <span className={styles.sectionLabel}>When to engage</span>
+                    <p>{service.purpose}</p>
+                    <p>{service.engage}</p>
+                  </section>
+                  <section className={styles.dossierSection}>
+                    <span className={styles.sectionLabel}>Roster and limits</span>
+                    <p>{service.boundary}</p>
+                    <p>{service.rosterNote}</p>
+                  </section>
+                </div>
+              </details>
             </div>
           </div>
         </section>

@@ -201,7 +201,8 @@ describe("A-333: Unified Workspace Lens Persistence & Non-Cluttered Domain Filte
     );
 
     // UnifiedOverviewMode ("All") includes embedded Master CRM deal feed & lens filter pills
-    expect(overviewSrc).toContain("MASTER CRM · UNIFIED DEAL FEED");
+    expect(overviewSrc).toContain('aria-label="Filter unified deals by lens"');
+    expect(overviewSrc.indexOf("Inquiries, pitches &amp; bookings")).toBeLessThan(overviewSrc.indexOf("Owner Inventory"));
     expect(overviewSrc).toContain("FOR YOUR OWNER LENS");
     expect(overviewSrc).toContain("FOR YOUR BROKER LENS");
     expect(overviewSrc).toContain("YOUR SEEKER INQUIRY");

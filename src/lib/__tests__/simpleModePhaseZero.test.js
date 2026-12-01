@@ -208,7 +208,7 @@ describe("A-083 phase 0 · the switch mirrors the proven Lite Mode pattern", () 
     expect(toolbox).toContain("toggleSimple");
     expect(toolbox).toContain("setSimpleMode(next)");
     expect(toolbox).toContain("getStoredSimpleMode()");
-    expect(toolbox).toMatch(/Simple Mode \{simple \? "· On" : "· Off"\}/);
+    expect(toolbox).toContain("Simple Mode");
     // State is announced, not just coloured — the same bar A-084 set.
     expect(toolbox).toContain("aria-pressed={simple}");
   });

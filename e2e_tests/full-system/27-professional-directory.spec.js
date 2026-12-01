@@ -15,13 +15,33 @@ for (const [path, heading] of directories) {
     expect(response.status()).toBeLessThan(400);
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
     await expect(page.getByText("Scanning verified directory roster…")).toHaveCount(0);
-    await expect(page.getByText("Named signals only")).toBeVisible();
-    await expect(page.getByPlaceholder("SEARCH NAME, PLACE, OR SPECIALTY")).toBeVisible();
+    await expect(page.getByText("Profile checks")).toBeVisible();
+    await expect(page.getByPlaceholder("Name, place, or specialty")).toBeVisible();
     await expect(page.getByText(/Your saves stay private|Private saves/i)).toBeVisible();
     await expect(page.getByText("What We Verify")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 }
+
+test("professional directory filters stay compact on a phone and preserve sort", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await gotoAndSettle(page, "/researchers");
+  const filters = page.getByRole("button", { name: /^Filters/ });
+  const sort = page.getByRole("combobox", { name: "Sort" });
+  await expect(filters).toBeInViewport();
+  await expect(sort).toBeHidden();
+  await expect.poll(async () => {
+    if (await filters.getAttribute("aria-expanded") !== "true") await filters.click();
+    return filters.getAttribute("aria-expanded");
+  }, { timeout: 15000 }).toBe("true");
+  await sort.selectOption("credential");
+  await expect(filters).toHaveText("Filters (1)");
+  await filters.click();
+  await expect(sort).toBeHidden();
+  await filters.click();
+  await expect(sort).toHaveValue("credential");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
 
 test("professional cards expose stable profile and private-interest actions without nesting controls", async ({ page }) => {
   await gotoAndSettle(page, "/brokers");

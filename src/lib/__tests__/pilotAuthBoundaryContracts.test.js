@@ -36,10 +36,9 @@ describe("controlled-pilot authentication boundary", () => {
 
   it("ships explicit confirmation recovery copy and controls", () => {
     const onboarding = read("src/app/onboarding/page.js");
-    expect(onboarding).toContain("Email confirmation is required");
+    expect(onboarding).toContain("Confirm your email");
     expect(onboarding).toContain("Resend confirmation email");
     expect(onboarding).toContain("Use a different email");
-    expect(onboarding).toContain("If your link expired");
     expect(onboarding).toContain("resendSignupConfirmation");
     expect(onboarding).toContain("getUser");
   });

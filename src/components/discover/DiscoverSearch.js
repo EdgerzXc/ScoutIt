@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Search, X, MapPin, ArrowRight, SlidersHorizontal } from "lucide-react";
+import { Search, X, MapPin, ArrowRight } from "lucide-react";
 
 import SpatialIntelMap from "@/components/intel/SpatialIntelMap";
 import SampleIntelDisclosure from "@/components/intel/SampleIntelDisclosure";
@@ -57,7 +57,7 @@ function normalizeArticle(raw) {
   };
 }
 
-export default function DiscoverSearch() {
+export default function DiscoverSearch({ spacesHref = "/property" }) {
   const searchParams = useSearchParams();
   const initialQuery = searchParams ? (searchParams.get("search") || searchParams.get("q") || "") : "";
   const [query, setQuery] = useState(initialQuery);
@@ -158,14 +158,10 @@ export default function DiscoverSearch() {
   return (
     <section className="dsc" aria-labelledby="dsc-title">
       <header className="dsc-head">
-        <p className="dsc-kicker">
-          <SlidersHorizontal size={12} aria-hidden="true" />
-          Search
-        </p>
-        <h2 id="dsc-title" className="dsc-title">
-          Find what changed, and&nbsp;
-          <span className="dsc-title-accent">where</span>.
-        </h2>
+        <h2 id="dsc-title" className="dsc-title">Search briefings</h2>
+        <Link className="dsc-spaces-link" href={spacesHref}>
+          Browse spaces <ArrowRight size={14} aria-hidden="true" />
+        </Link>
       </header>
 
       {/* ── The query bar ── */}

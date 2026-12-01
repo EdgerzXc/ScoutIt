@@ -17,6 +17,7 @@ function CalendarInner() {
   const heldRoles = getHeldRoles(currentUser);
   const isPipeline = isPipelineRole(heldRoles);
   const activeMode = isPipeline ? "owner" : "buyer";
+  const canHostViewings = heldRoles.some((role) => ["owner", "broker", "salesperson", "operator"].includes(role));
 
   return (
     <DashboardLayout>
@@ -27,7 +28,7 @@ function CalendarInner() {
           and availability editor clear the fixed bottom nav. */}
       <div className="flex flex-col w-full bg-background p-4 sm:p-6 pb-36 sm:pb-12">
         <div className="max-w-6xl mx-auto w-full flex flex-col flex-1 min-h-0">
-          <div className="mb-4 flex items-center gap-3.5">
+          <div className="mb-4 flex flex-wrap items-center gap-3.5">
             <Link
               href="/dashboard"
               className="min-h-11 min-w-11 inline-flex items-center justify-center p-2 border border-surface-variant rounded-full text-text-secondary hover:text-on-surface hover:border-gold-accent/50 transition shrink-0"
@@ -36,16 +37,13 @@ function CalendarInner() {
             >
               <ArrowLeft size={20} />
             </Link>
-            <div>
-              <span className="font-mono text-[12px] font-bold uppercase tracking-[0.12em] text-gold-accent block">
-                ScoutIt schedule
-              </span>
-              <h1 className="font-headline-editorial text-3xl text-on-surface sm:text-4xl leading-tight">Viewings &amp; Calendar</h1>
-            </div>
+            <h1 className="font-headline-editorial text-3xl text-on-surface sm:text-4xl leading-tight">Calendar</h1>
+            {canHostViewings && (
+              <a href="#calendar-availability" className="ml-auto min-h-11 inline-flex items-center rounded-md border border-surface-variant bg-surface px-3 font-mono text-xs uppercase text-gold-accent focus-visible:outline-2 focus-visible:outline-gold-accent">
+                Availability
+              </a>
+            )}
           </div>
-          <p className="text-sm sm:text-base text-text-secondary -mt-1 mb-4">
-            Live property viewings, personal events, and host availability in one place.
-          </p>
           <WorkspaceCommandBar active="calendar" mode={activeMode} className="mb-5 w-full md:max-w-xl" />
           {/* Give the calendar surface real height to render month/week grids. */}
           <div className="flex flex-col min-h-[560px]">

@@ -68,3 +68,30 @@ test('intel hub lists briefings and opens an article', async ({ page }) => {
 
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('mobile Intel retains the map radius between views', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Mobile-only view switcher');
+  await page.setViewportSize({ width: 320, height: 740 });
+  await gotoAndSettle(page, '/intel');
+
+  const switcher = page.getByRole('group', { name: 'Intel view' });
+  const map = page.getByRole('region', { name: 'Intel map' });
+  const sectors = page.getByRole('region', { name: 'Briefing sectors' });
+  const briefings = switcher.getByRole('button', { name: 'Briefings' });
+  await expect(briefings).toHaveAttribute('aria-pressed', 'true');
+  await expect(sectors).toBeVisible();
+  await expect(map).toBeHidden();
+
+  await switcher.getByRole('button', { name: 'Map' }).click();
+  await expect(sectors).toBeHidden();
+  await map.getByRole('button', { name: 'Drop a radar' }).click();
+  const radius = map.getByRole('slider');
+  await radius.fill('20');
+  await briefings.click();
+  await expect(sectors).toBeVisible();
+  await switcher.getByRole('button', { name: 'Map' }).click();
+  await expect(radius).toHaveValue('20');
+  await map.getByRole('button', { name: 'Clear radar' }).click();
+  await expect(radius).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});

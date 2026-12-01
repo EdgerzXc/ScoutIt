@@ -80,11 +80,33 @@ test.describe('End-to-End User Journeys — Production Readiness', () => {
     await expectDesignDNA(page);
 
     await expect(page.locator('text=PIONEER ACCESS // FREE FOR LAUNCH').first()).toBeVisible();
-    await expect(page.locator('text=RESTRICTED OFF-MARKET VAULT').first()).toBeVisible();
-    await expect(page.locator('text=Sign in with an entitled account').first()).toBeVisible();
-    await expect(page.locator('link:has-text("VIEW UNIVERSE PLAN"), a:has-text("VIEW UNIVERSE PLAN")').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Off-market spaces' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sign in to view private listings' })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Universe plan/i })).toHaveAttribute('href', '/pricing/seeker');
 
     expect(errors).toEqual([]);
+  });
+
+  test('Platform tour puts the video first and keeps technical topics and version history reachable', async ({ page }) => {
+    await page.goto('/platform-tour');
+    await expect(page.getByRole('heading', { name: 'Platform tour', exact: true })).toBeVisible();
+    const player = page.getByRole('region', { name: 'Platform video' });
+    const watch = player.getByRole('button', { name: /Watch platform video/i });
+    await expect(watch).toBeInViewport();
+    await expect(watch).toHaveCSS('background-color', 'rgb(232, 174, 60)');
+    const video = player.locator('video');
+    await expect(async () => {
+      if (await watch.isVisible()) await watch.click({ timeout: 1000 });
+      await expect(video).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10000 });
+    await player.getByRole('button', { name: 'Close video' }).click();
+    const topic = player.getByRole('button', { name: /Dual-CMS Publishing/i });
+    await topic.click();
+    await expect(topic).toHaveAttribute('aria-pressed', 'true');
+    await expect(player.getByRole('heading', { name: /Dual-CMS Publishing/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'How it works' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Version history' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize().width);
   });
 
   test('Property Page & Claim Panel Journey: verifies statutory disclosure and quota messaging', async ({ page }) => {

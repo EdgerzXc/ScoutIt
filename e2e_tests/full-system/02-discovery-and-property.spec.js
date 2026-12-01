@@ -5,6 +5,14 @@ import { test, expect } from '@playwright/test';
 import { trackErrors, expectRealContent, gotoAndSettle, openYourMove } from './helpers';
 
 test.describe('Discovery engine', () => {
+  test('Discover separates briefing search from browsing spaces', async ({ page }) => {
+    await gotoAndSettle(page, '/discover?type=Commercial');
+    const search = page.getByRole('region', { name: 'Search briefings' });
+    await expect(search.getByRole('searchbox', { name: 'Search intel' })).toBeVisible();
+    await search.getByRole('link', { name: 'Browse spaces' }).click();
+    await expect(page).toHaveURL(/\/property\?type=Commercial/);
+  });
+
   test('discover page renders and switches categories', async ({ page }) => {
     const errors = trackErrors(page);
     await gotoAndSettle(page, '/discover');
@@ -218,9 +226,13 @@ test('Board sync keeps unlinked spaces on the device and removes account saves b
 
   await page.reload();
   await expect(page.getByRole('button', { name: 'Sync 1 to Account', exact: true })).toBeVisible();
+  const storage = page.getByRole('combobox', { name: 'Saved to' });
+  await storage.selectOption('cloud');
   await expect(page.getByRole('link', { name: 'Linked space', exact: true })).toHaveAttribute('href', '/property/linked-space');
+  await expect(page.getByRole('link', { name: 'Device-only space', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Remove Linked space from board' }).click();
   await expect.poll(() => removedId).toBe(propertyId);
   await expect(page.getByRole('link', { name: 'Linked space', exact: true })).toHaveCount(0);
+  await storage.selectOption('offline');
   await expect(page.getByRole('link', { name: 'Device-only space', exact: true })).toBeVisible();
 });

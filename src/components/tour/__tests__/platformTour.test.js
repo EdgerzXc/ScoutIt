@@ -24,31 +24,31 @@ describe("A-201 Platform Tour & Guidebook 101 Architecture", () => {
   });
 
   it("ensures PlatformTheaterPlayer renders HUD telemetry and obsidian stage", () => {
-    expect(PLAYER_SOURCE).toContain("[LAYER 05 // MANTLE]");
+    expect(PLAYER_SOURCE).toContain("{activeClip.telemetry}");
     expect(PLAYER_SOURCE).toContain("aspect-video");
     expect(PLAYER_SOURCE).toContain("border-accent");
     expect(PLAYER_SOURCE).toContain("allowFullScreen");
-    expect(PLAYER_SOURCE).toContain("MODULAR TECHNICAL CLIPS");
+    expect(PLAYER_SOURCE).toContain("Technical topics");
   });
 
   it("verifies the 4 progressive acts in /layer/mantle/tour/page.js", () => {
     // Act 0: Theater
     expect(TOUR_PAGE_SOURCE).toContain("<PlatformTheaterPlayer");
     // Act 1: 5 Sovereign Capabilities
-    expect(TOUR_PAGE_SOURCE).toContain("ACT 01 // CORE SYSTEM CAPABILITIES");
+    expect(TOUR_PAGE_SOURCE).toContain("How it works");
     expect(TOUR_PAGE_SOURCE).toContain("Multi-Overlay Spatial Radar & Elevation GIS");
     expect(TOUR_PAGE_SOURCE).toContain("Dual-CMS Publishing & Slug Sovereignty");
     expect(TOUR_PAGE_SOURCE).toContain("VIA Priority Attribution & Broker Portal");
     expect(TOUR_PAGE_SOURCE).toContain("Open Gate Inbound Landlord Flow");
     expect(TOUR_PAGE_SOURCE).toContain("People & Dealings CRM & Mobility Engine");
     // Act 2: Role-Specific Operating Lenses
-    expect(TOUR_PAGE_SOURCE).toContain("ACT 02 // ROLE-SPECIFIC OPERATING LENSES");
+    expect(TOUR_PAGE_SOURCE).toContain("Workspaces by role");
     expect(TOUR_PAGE_SOURCE).toContain("Space Seeker");
     expect(TOUR_PAGE_SOURCE).toContain("Licensed Broker");
     expect(TOUR_PAGE_SOURCE).toContain("Property Owner");
     expect(TOUR_PAGE_SOURCE).toContain("Unit Operator");
     // Act 3: Technical Version Ledger
-    expect(TOUR_PAGE_SOURCE).toContain("ACT 03 // TECHNICAL VERSION LEDGER");
+    expect(TOUR_PAGE_SOURCE).toContain("Version history");
     expect(TOUR_PAGE_SOURCE).toContain("v1.3");
     expect(TOUR_PAGE_SOURCE).toContain("v1.2");
     expect(TOUR_PAGE_SOURCE).toContain("v1.1");

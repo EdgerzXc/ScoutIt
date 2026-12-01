@@ -62,7 +62,7 @@ describe("A-222 Platform Logic Atomicity, Navigation Escape-Hatches & Layer 04 C
     it("renders Layer 05 parent breadcrumb on /layer/mantle/tour", () => {
       const src = read("src/app/layer/mantle/tour/page.js");
       expect(src).toContain('href="/layer/mantle"');
-      expect(src).toContain("← Layer 05 · Mantle");
+      expect(src).toContain("← Mantle");
     });
 
     it("renders profile return breadcrumb on /badges", () => {

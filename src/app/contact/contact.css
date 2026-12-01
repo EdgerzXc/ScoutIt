@@ -51,16 +51,6 @@
   margin-bottom: clamp(2rem, 1.5rem + 2vw, 3rem);
 }
 
-.contact-eyebrow {
-  display: block;
-  font-family: var(--font-mono, monospace);
-  font-size: 12px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--accent, #E8AE3C);
-  margin-bottom: 0.9rem;
-}
-
 .contact-title {
   font-size: clamp(2rem, 1.4rem + 3vw, 3.25rem);
   line-height: 1.05;
@@ -452,9 +442,18 @@
   color: var(--text-secondary, #c8c8c8);
 }
 
-.contact-aside-list strong {
-  color: var(--text-primary, #f0ede8);
-  font-weight: 500;
+.contact-aside-list a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.contact-aside-list a:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 3px;
 }
 
 @media (prefers-reduced-motion: reduce) {

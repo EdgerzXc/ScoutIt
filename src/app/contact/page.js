@@ -39,26 +39,15 @@ export default async function ContactPage({ searchParams }) {
             </Link>
           </div>
           <header className="contact-header">
-            <span className="contact-eyebrow">
-              {isEnterprise
-                ? "ENTERPRISE INTAKE // BUSINESS ONBOARDING"
-                : isSupport
-                ? "DIRECT SUPPORT // HELPDESK & TECHNICAL DESK"
-                : "CONTACT // DIRECT PLATFORM ACCESS"}
-            </span>
             <h1 className="contact-title">
-              {isEnterprise
-                ? "Enterprise & Business Intake."
-                : isSupport
-                ? "Direct Support & Helpdesk."
-                : "Talk to a person."}
+              {isEnterprise ? "Enterprise" : isSupport ? "Support" : "Contact"}
             </h1>
             <p className="contact-lede">
               {isEnterprise
-                ? "Multi-site portfolios, F&B concepts, hotels, venues, and licensed brokerages. Share your vertical and operational scope."
+                ? "Tell us about your portfolio, locations, and timeline."
                 : isSupport
-                ? "Platform troubleshooting, account assistance, or Pioneer VIP SLA escalations. Directly monitored by engineering and operational staff."
-                : "Questions about a space, joining as a broker or provider, or anything about how ScoutIt works. One of us reads every message."}
+                ? "Get help with your account, a technical issue, or Pioneer support."
+                : "Send a question to the ScoutIt team."}
             </p>
           </header>
 
@@ -67,14 +56,8 @@ export default async function ContactPage({ searchParams }) {
           <aside className="contact-aside">
             <h2 className="contact-aside-title">Faster routes</h2>
             <ul className="contact-aside-list">
-              <li>
-                <strong>Asking about a specific space?</strong> Use the enquiry button on that
-                property page — it reaches whoever actually holds it, not our general queue.
-              </li>
-              <li>
-                <strong>Already have an account?</strong> Your dashboard inbox keeps the
-                conversation attached to the deal it belongs to.
-              </li>
+              <li><Link href="/property">Find a listing to enquire about</Link></li>
+              <li><Link href="/dashboard/inbox">Open your Inbox</Link></li>
             </ul>
           </aside>
         </div>

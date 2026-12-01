@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Play, Pause, ExternalLink, ShieldCheck, Film, Layers, Radio, Sparkles } from "lucide-react";
+import { Play, Pause, Film } from "lucide-react";
 
 export const TOUR_CLIPS = [
   {
@@ -116,23 +116,13 @@ export default function PlatformTheaterPlayer({
   return (
     <div className={`platform-theater-container ${className}`}>
       {/* HUD Telemetry Top Rail */}
-      <div className="flex items-center justify-between px-4 py-2 bg-surface border border-border-solid rounded-t-xl text-[12px] font-mono tracking-wider text-text-muted">
-        <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
-          <span className="text-accent uppercase font-bold">[LAYER 05 // MANTLE]</span>
-          <span className="hidden sm:inline text-text-muted">·</span>
-          <span className="hidden sm:inline uppercase text-text-secondary">SYSTEM THEATER</span>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="text-text-secondary font-bold uppercase">{activeClip.telemetry}</span>
-          <span className="hidden md:inline px-1.5 py-0.5 rounded border border-accent-muted text-accent font-semibold text-[12px]">
-            4K UHD
-          </span>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-t-xl border border-surface-variant bg-surface px-3 py-2 text-[12px] font-mono tracking-wider sm:px-4">
+        <span className="font-bold uppercase text-accent">Mantle</span>
+        <span className="break-words text-text-secondary">{activeClip.telemetry}</span>
       </div>
 
       {/* 16:9 Obsidian Theater Stage */}
-      <div className="relative aspect-video w-full bg-background border-x border-border-solid overflow-hidden group select-none shadow-[0_20px_60px_rgba(0,0,0,0.8)]">
+      <div className="relative aspect-video min-h-52 w-full bg-background border-x border-surface-variant overflow-hidden group select-none shadow-[0_20px_60px_rgba(0,0,0,0.8)] lg:max-h-[32rem]">
         {/* Corner Reticles */}
         <div className="absolute top-2 left-2 w-4 h-4 border-t-2 border-l-2 border-accent pointer-events-none z-20 opacity-80" />
         <div className="absolute top-2 right-2 w-4 h-4 border-t-2 border-r-2 border-accent pointer-events-none z-20 opacity-80" />
@@ -162,17 +152,18 @@ export default function PlatformTheaterPlayer({
           <iframe
             src={activeClip.embedUrl}
             title={activeClip.title}
-            className="w-full h-full border-0 relative z-10"
+            className="absolute inset-0 z-10 h-full w-full border-0"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
           />
         ) : isPlaying && activeClip.videoUrl ? (
-          <div className="relative w-full h-full z-10 bg-black flex items-center justify-center">
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-background">
             <video
               src={activeClip.videoUrl}
               autoPlay
               controls
               playsInline
+              aria-label="ScoutIt platform video"
               onTimeUpdate={(e) => setProgressSec(Math.floor(e.currentTarget.currentTime))}
               onEnded={() => {
                 setIsPlaying(false);
@@ -183,24 +174,18 @@ export default function PlatformTheaterPlayer({
             <button
               type="button"
               onClick={() => setIsPlaying(false)}
-              className="absolute top-4 right-4 z-30 px-3 py-1.5 rounded-full bg-surface/80 border border-accent-muted text-accent font-mono text-xs uppercase tracking-wider backdrop-blur hover:bg-surface hover:border-accent transition-colors"
+              className="absolute top-2 right-2 z-30 min-h-11 px-3 rounded-full bg-surface/80 border border-accent-muted text-accent font-mono text-xs uppercase tracking-wider backdrop-blur hover:bg-surface hover:border-accent transition-colors sm:top-4 sm:right-4"
             >
-              EXIT THEATER X
+              Close video
             </button>
           </div>
         ) : (
           /* Interactive Simulation Stage */
-          <div className="relative w-full h-full flex flex-col items-center justify-center p-6 text-center z-10">
-            {/* Ambient Watermark Badge */}
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-accent-muted bg-surface/80 backdrop-blur-md mb-4 text-[12px] font-mono text-accent">
-              <ShieldCheck size={14} className="text-accent-bright" />
-              <span>CLIP {activeClip.number} · {activeClip.duration} BROADCAST</span>
-            </div>
-
-            <h3 className="font-display text-xl sm:text-2xl md:text-3xl text-on-surface font-semibold max-w-xl mb-2 tracking-tight">
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-4 text-center sm:p-6">
+            <h2 className="max-w-xl font-display text-xl font-semibold tracking-tight text-on-surface text-balance sm:text-2xl md:text-3xl">
               {activeClip.title}
-            </h3>
-            <p className="font-sans text-xs sm:text-sm text-text-secondary max-w-lg mb-6 leading-relaxed">
+            </h2>
+            <p className="mt-1 mb-3 max-w-lg text-xs leading-relaxed text-text-secondary text-pretty sm:mb-5 sm:text-sm">
               {activeClip.subtitle}
             </p>
 
@@ -209,51 +194,36 @@ export default function PlatformTheaterPlayer({
               <button
                 type="button"
                 onClick={() => setIsPlaying(!isPlaying)}
-                className="inline-flex items-center gap-2.5 px-6 py-3 min-h-[44px] rounded-full bg-accent-bright hover:bg-accent text-background font-mono text-[12px] font-bold uppercase tracking-wider shadow-[0_0_24px_rgba(var(--accent-rgb),0.35)] transition-all duration-200 active:scale-95 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-                aria-label={isPlaying ? "Pause walkthrough clip" : "Play walkthrough clip"}
+                className="inline-flex min-h-11 items-center gap-2.5 rounded-full bg-gold-accent px-5 py-3 font-mono text-[12px] font-bold uppercase tracking-wider text-background transition-colors duration-150 hover:bg-gold-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-bright motion-safe:active:scale-95 sm:px-6"
               >
                 {isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
-                <span>{isPlaying ? "PAUSE PREVIEW" : "PLAY SYSTEM WALKTHROUGH"}</span>
+                <span>{isPlaying ? "Pause preview" : `Watch platform video · ${activeClip.duration}`}</span>
               </button>
             </div>
 
-            {/* Bottom Telemetry Ticker inside Frame */}
-            <div className="absolute bottom-4 left-6 right-6 flex items-center justify-between text-[12px] font-mono text-text-muted border-t border-border-solid/60 pt-2">
-              <span className="truncate max-w-[60%] text-left">
-                STATUTORY BASIS: <strong className="text-text-primary">{activeClip.statutoryBasis}</strong>
-              </span>
-              <span className="text-accent font-mono font-bold flex items-center gap-2">
-                <span>{isPlaying ? "STREAMING // ACTIVE" : "STANDBY // READY"}</span>
-                {isPlaying && (
-                  <span className="text-text-secondary font-mono">
-                    (00:{String(progressSec).padStart(2, "0")} / {activeClip.duration})
-                  </span>
-                )}
-              </span>
-            </div>
           </div>
         )}
 
         {/* Timeline Scrub Rail */}
         <div className="absolute bottom-0 left-0 right-0 h-1 bg-surface-variant/60 z-20 overflow-hidden pointer-events-none">
           <div
-            className="h-full bg-accent transition-all duration-300"
-            style={{ width: `${Math.min(100, Math.round((progressSec / totalSec) * 100))}%` }}
+            className="h-full origin-left bg-accent transition-transform duration-200 motion-reduce:transition-none"
+            style={{ transform: `scaleX(${Math.min(1, progressSec / totalSec)})` }}
           />
         </div>
       </div>
 
       {/* Modular Clip Playlist Selector Rail */}
-      <div className="bg-surface border-x border-b border-border-solid rounded-b-xl p-3 sm:p-4">
-        <div className="text-[12px] font-mono tracking-wider text-text-muted uppercase mb-3 flex items-center justify-between">
+      <div className="bg-surface border-x border-b border-surface-variant rounded-b-xl p-3 sm:p-4">
+        <p className="mb-3 text-xs text-text-secondary">Reference · {activeClip.statutoryBasis}</p>
+        <div className="text-[12px] font-mono tracking-wider text-text-muted uppercase mb-3">
           <span className="flex items-center gap-1.5">
-            <Film size={14} className="text-accent" />
-            <span>MODULAR TECHNICAL CLIPS (30s–45s EACH)</span>
+            <Film size={14} className="text-accent" aria-hidden="true" />
+            <span>Technical topics</span>
           </span>
-          <span className="text-accent font-bold">5 SOVEREIGN MODULES</span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
           {TOUR_CLIPS.map((clip) => {
             const isSelected = clip.id === activeClipId;
             return (
@@ -261,20 +231,15 @@ export default function PlatformTheaterPlayer({
                 key={clip.id}
                 type="button"
                 onClick={() => handleSelectClip(clip)}
-                className={`text-left p-2.5 sm:p-3 rounded-lg border transition-all duration-150 flex flex-col justify-between min-h-[78px] focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none ${
+                aria-pressed={isSelected}
+                className={`min-h-11 rounded-lg border p-2.5 text-left transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none sm:p-3 ${
                   isSelected
-                    ? "bg-accent/10 border-accent shadow-[0_0_12px_rgba(var(--accent-rgb),0.18)]"
+                    ? "bg-gold-accent/10 border-gold-accent/55"
                     : "bg-surface-variant/30 border-border hover:border-border-mid hover:bg-surface-variant/50"
                 }`}
               >
-                <div className="flex items-center justify-between text-[12px] font-mono mb-1">
-                  <span className={isSelected ? "text-accent font-bold" : "text-text-muted"}>
-                    CLIP {clip.number}
-                  </span>
-                  <span className="text-text-muted font-mono">{clip.duration}</span>
-                </div>
                 <div
-                  className={`font-mono text-[12px] font-semibold leading-tight line-clamp-2 ${
+                  className={`font-mono text-[12px] font-semibold leading-tight ${
                     isSelected ? "text-on-surface" : "text-text-secondary"
                   }`}
                 >

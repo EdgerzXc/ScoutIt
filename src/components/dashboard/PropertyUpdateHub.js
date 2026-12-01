@@ -499,52 +499,48 @@ export default function PropertyUpdateHub({
   return (
     <div className="w-full bg-surface/50 backdrop-blur-xl border border-white/[0.08] hover:border-gold-accent/30 rounded-2xl p-4 sm:p-5 mb-8 transition-all duration-300 shadow-[0_4px_24px_rgba(0,0,0,0.4)]">
       
-      {/* Header bar: Brand Eyebrow + Mode Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3 pb-3 border-b border-white/[0.06]">
-        <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-gold-accent animate-pulse" />
-          <span className="text-[12px] font-mono tracking-widest uppercase text-gold-accent font-bold">
-            Property Update Hub
-          </span>
-          <span className="text-[12px] text-text-muted hidden sm:inline">
-            · Search, Paste Notes, or Queue
-          </span>
-        </div>
+        <h2 className="text-[12px] font-mono tracking-widest uppercase text-gold-accent font-bold">
+          Listing updates
+        </h2>
 
         {/* 3 Hybrid Mode Switchers */}
-        <div className="flex items-center gap-1 bg-black/40 p-1 rounded-lg border border-white/[0.05] self-start sm:self-auto">
+        <div className="grid grid-cols-3 gap-1 rounded-lg border border-white/[0.05] bg-black/40 p-1 sm:flex">
           <button
             type="button"
             onClick={() => setActiveTab("auto")}
-            className={`px-3 py-1 rounded text-xs font-mono uppercase tracking-wider transition-all min-h-[32px] ${
+            aria-pressed={activeTab === "auto"}
+            className={`min-h-11 rounded px-2 py-1 text-xs font-mono uppercase tracking-wider transition-colors sm:px-3 ${
               activeTab === "auto" 
                 ? "bg-gold-accent text-background font-bold shadow-[0_0_10px_rgba(var(--accent-rgb),0.3)]" 
                 : "text-text-secondary hover:text-on-surface"
             }`}
           >
-            Quick Tweak
+            Edit a field
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("paste")}
-            className={`px-3 py-1 rounded text-xs font-mono uppercase tracking-wider transition-all min-h-[32px] ${
+            aria-pressed={activeTab === "paste"}
+            className={`min-h-11 rounded px-2 py-1 text-xs font-mono uppercase tracking-wider transition-colors sm:px-3 ${
               activeTab === "paste" 
                 ? "bg-gold-accent text-background font-bold shadow-[0_0_10px_rgba(var(--accent-rgb),0.3)]" 
                 : "text-text-secondary hover:text-on-surface"
             }`}
           >
-            Paste Chat
+            Paste an update
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("queue")}
-            className={`px-3 py-1 rounded text-xs font-mono uppercase tracking-wider transition-all min-h-[32px] ${
+            aria-pressed={activeTab === "queue"}
+            className={`min-h-11 rounded px-2 py-1 text-xs font-mono uppercase tracking-wider transition-colors sm:px-3 ${
               activeTab === "queue" 
                 ? "bg-gold-accent text-background font-bold shadow-[0_0_10px_rgba(var(--accent-rgb),0.3)]" 
                 : "text-text-secondary hover:text-on-surface"
             }`}
           >
-            Drop PDF
+            Upload PDF
           </button>
         </div>
       </div>
@@ -578,7 +574,8 @@ export default function PropertyUpdateHub({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder='Try "1201 rent 45k", "parking", "vacant", or a unit number...'
+              aria-label="Find a listing or field"
+              placeholder='Try "1201 rent 45k" or "parking"'
               className="w-full bg-black/60 border border-white/[0.12] focus:border-gold-accent rounded-xl pl-11 pr-10 py-3.5 text-base md:text-sm text-on-surface placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-gold-accent transition-all min-h-[48px]"
             />
             {query && (
@@ -594,33 +591,32 @@ export default function PropertyUpdateHub({
           </div>
 
           {/* Quick Action Shortcut Pills */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-hide text-xs">
-            <span className="text-text-muted text-[12px] font-mono uppercase shrink-0">Quick Tweaks:</span>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
               type="button"
               onClick={() => handleQuickPill("price_php")}
-              className="px-2.5 py-1 rounded-full bg-surface-alt border border-white/[0.06] hover:border-gold-accent/40 text-text-secondary hover:text-gold-accent font-mono shrink-0 transition-all min-h-[30px]"
+              className="px-2.5 py-1 rounded-full bg-surface-alt border border-white/[0.06] hover:border-gold-accent/40 text-text-secondary hover:text-gold-accent font-mono shrink-0 transition-colors min-h-11"
             >
               Rent / Price
             </button>
             <button
               type="button"
               onClick={() => handleQuickPill("status")}
-              className="px-2.5 py-1 rounded-full bg-surface-alt border border-white/[0.06] hover:border-gold-accent/40 text-text-secondary hover:text-gold-accent font-mono shrink-0 transition-all min-h-[30px]"
+              className="px-2.5 py-1 rounded-full bg-surface-alt border border-white/[0.06] hover:border-gold-accent/40 text-text-secondary hover:text-gold-accent font-mono shrink-0 transition-colors min-h-11"
             >
               Availability
             </button>
             <button
               type="button"
               onClick={() => handleQuickPill("parking_slots")}
-              className="px-2.5 py-1 rounded-full bg-surface-alt border border-white/[0.06] hover:border-gold-accent/40 text-text-secondary hover:text-gold-accent font-mono shrink-0 transition-all min-h-[30px]"
+              className="px-2.5 py-1 rounded-full bg-surface-alt border border-white/[0.06] hover:border-gold-accent/40 text-text-secondary hover:text-gold-accent font-mono shrink-0 transition-colors min-h-11"
             >
               Parking
             </button>
             <button
               type="button"
               onClick={() => handleQuickPill("contact_number")}
-              className="px-2.5 py-1 rounded-full bg-surface-alt border border-white/[0.06] hover:border-gold-accent/40 text-text-secondary hover:text-gold-accent font-mono shrink-0 transition-all min-h-[30px]"
+              className="px-2.5 py-1 rounded-full bg-surface-alt border border-white/[0.06] hover:border-gold-accent/40 text-text-secondary hover:text-gold-accent font-mono shrink-0 transition-colors min-h-11"
             >
               Phone
             </button>
@@ -695,7 +691,7 @@ export default function PropertyUpdateHub({
 
           {query.trim() && searchResults.length === 0 && (
             <div className="p-4 rounded-xl bg-surface-alt/40 border border-white/[0.04] text-center text-xs text-text-muted font-mono">
-              No matching properties or fields found. Try &quot;parking&quot;, &quot;rent&quot;, or switch to &quot;Paste Chat&quot;.
+              No matches. Try &quot;parking&quot; or &quot;rent&quot;.
             </div>
           )}
         </div>
@@ -704,22 +700,16 @@ export default function PropertyUpdateHub({
       {/* ══ TIER 2: AUTOMATIC (CHAT & COPY-PASTE COPILOT) ══ */}
       {activeTab === "paste" && (
         <div className="flex flex-col gap-3">
-          <p className="text-xs text-text-secondary leading-relaxed">
-            Paste notes from a Viber/WhatsApp chat or type natural sentences (e.g. <em>&quot;Unit 1201 is now vacant, rent 48k. Parking is 5000.&quot;</em>).
-          </p>
-
           <textarea
             rows={4}
             value={pastedText}
             onChange={(e) => setPastedText(e.target.value)}
-            placeholder="Paste your notes, chat message, or roster here..."
-            className="w-full bg-black/60 border border-white/[0.12] focus:border-gold-accent rounded-xl p-3.5 text-sm text-on-surface placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-gold-accent transition-all font-mono"
+            aria-label="Listing update"
+            placeholder="Example: Unit 1201 is vacant. Rent is 48k."
+            className="w-full bg-black/60 border border-white/[0.12] focus:border-gold-accent rounded-xl p-3.5 text-base md:text-sm text-on-surface placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-gold-accent transition-colors font-mono"
           />
 
-          <div className="flex justify-between items-center">
-            <span className="text-[12px] text-text-muted font-mono">
-              Zero manual form filling required
-            </span>
+          <div className="flex justify-end">
             <button
               type="button"
               disabled={isParsingIntent || !pastedText.trim()}
@@ -727,7 +717,7 @@ export default function PropertyUpdateHub({
               className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gold-accent text-background font-mono text-xs uppercase font-bold hover:bg-gold-bright active:scale-95 disabled:opacity-40 transition-all min-h-[44px]"
             >
               <Sparkles size={14} />
-              {isParsingIntent ? "Analyzing..." : "Review Changes →"}
+              {isParsingIntent ? "Checking…" : "Review changes"}
             </button>
           </div>
 
@@ -785,21 +775,20 @@ export default function PropertyUpdateHub({
       {/* ══ TIER 3: QUEUE-ASSISTED (SINGLE-USE PDF INGESTION) ══ */}
       {activeTab === "queue" && (
         <div className="flex flex-col gap-3">
-          <div 
-            onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-white/[0.15] hover:border-gold-accent/50 rounded-2xl p-6 sm:p-8 flex flex-col items-center justify-center text-center gap-3 cursor-pointer bg-black/40 hover:bg-black/60 transition-all"
-          >
-            <div className="w-12 h-12 rounded-full bg-gold-accent/10 border border-gold-accent/20 flex items-center justify-center text-gold-accent">
-              <UploadCloud size={24} />
-            </div>
-            <div>
-              <p className="text-sm font-working-title text-on-surface font-bold">
-                {isUploadingQueue ? "Submitting to Queue..." : "Click or Drag to Upload PDF Brochure"}
-              </p>
-              <p className="text-xs text-text-muted mt-1 font-mono">
-                Single-use policy: raw document will be deleted immediately after parsing.
-              </p>
-            </div>
+          <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-white/[0.15] bg-black/40 p-4 text-center sm:p-6">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isUploadingQueue}
+              aria-describedby="listing-update-pdf-note"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gold-accent/40 px-4 text-xs font-mono font-bold uppercase text-gold-accent transition-colors hover:bg-gold-accent/10 disabled:opacity-50"
+            >
+              <UploadCloud size={16} aria-hidden="true" />
+              {isUploadingQueue ? "Uploading…" : "Choose PDF"}
+            </button>
+            <p id="listing-update-pdf-note" className="text-xs text-text-muted font-mono">
+              We delete the uploaded PDF after processing.
+            </p>
             <input 
               ref={fileInputRef}
               type="file" 

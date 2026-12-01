@@ -5,11 +5,6 @@ import Footer from "@/components/layout/Footer";
 import Link from "next/link";
 import { Search, Briefcase, Building, Camera, Layers } from "lucide-react";
 import { PilotPaymentNotice } from "@/components/pricing/PilotPaymentControls";
-import {
-  MONETIZATION_PHASES,
-  PIONEER_ACCESS_BADGE_TEXT,
-  resolveMonetizationPhase,
-} from "@/lib/monetizationGate";
 
 const PERSONAS = [
   {
@@ -69,9 +64,6 @@ const BUNDLE_CARD = {
 };
 
 export default function PricingHubPage() {
-  const phase = resolveMonetizationPhase();
-  const isPilotZeroPaywall = phase === MONETIZATION_PHASES.PILOT_ZERO_PAYWALL;
-
   return (
     <div className="pricing-layout">
       <Header />
@@ -81,15 +73,12 @@ export default function PricingHubPage() {
         <div className="absolute top-[-10%] left-[20%] w-[500px] h-[500px] bg-gold-accent/10 rounded-full blur-[120px] pointer-events-none"></div>
         <div className="absolute bottom-[-10%] right-[10%] w-[600px] h-[600px] bg-surface-alt/20 rounded-full blur-[100px] pointer-events-none"></div>
 
-        <header className="pricing-header z-10 relative text-center mb-16">
-          <span className="vector-label text-gold-accent tracking-[0.12em] uppercase text-xs font-bold mb-4 block drop-shadow-md">
-            COMMERCIAL ARCHITECTURE // INTELLIGENCE TIERS
-          </span>
-          <h1 className="page-title text-3xl sm:text-4xl md:text-5xl font-display-md text-on-surface mb-6 drop-shadow-lg max-w-3xl mx-auto">
-            Choose Your <span className="text-gold-accent">Role</span> in the Ecosystem
+        <header className="pricing-header z-10 relative text-center mb-6">
+          <h1 className="page-title text-3xl sm:text-4xl md:text-5xl font-display-md text-on-surface mb-3 drop-shadow-lg max-w-3xl mx-auto">
+            Plans by role
           </h1>
           <p className="page-subtitle text-lg text-text-secondary max-w-2xl mx-auto leading-relaxed">
-            The planned commercial model charges for access, intelligence, and direct connection. Browsing and searching are always free. Pick your role to see plans built around what you do.
+            Browsing and searching are free.
           </p>
         </header>
 

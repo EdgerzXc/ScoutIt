@@ -296,7 +296,7 @@ export default function DiscoverClient({ initialProperties = [], initialIntel = 
 
           {/* ── PRIMARY SEARCH ENGINE ── */}
           <div data-scoutit-guide="scoutit-discover-search">
-            <DiscoverSearch />
+            <DiscoverSearch spacesHref={`/property?type=${encodeURIComponent(matchedCategory)}`} />
           </div>
 
           {/* ── 1. REGIONAL NEWS FEED (APPROVED PRODUCT ORDER: STEP 1) ── */}

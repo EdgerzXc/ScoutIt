@@ -3,6 +3,16 @@ import { auditVisibleText } from "../../scripts/audit/computed-contrast.js";
 
 const ROUTES = ["seeker", "owner", "broker", "creator", "bundles"];
 
+test("pricing puts pilot payment status before the role plans", async ({ page }) => {
+  await page.goto("/pricing");
+  await expect(page.getByRole("heading", { name: "Plans by role" })).toBeVisible();
+  await expect(page.getByText("Browsing and searching are free.")).toBeVisible();
+  await expect(page.getByText("Paid plans are paused during the pilot.")).toBeVisible();
+  await page.locator('main a[href="/pricing/seeker"]').click();
+  await expect(page.getByRole("button", { name: "Payments unavailable during pilot" }).first()).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Join the waitlist" }).first()).toBeEnabled();
+});
+
 for (const route of ROUTES) {
   for (const width of [1280, 390]) {
     for (const mode of ["dark", "light"]) {

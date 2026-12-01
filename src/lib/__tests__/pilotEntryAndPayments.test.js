@@ -16,7 +16,7 @@ describe("controlled-pilot entry and payment boundaries", () => {
 
   it("keeps plan evaluation visible while every payment control is disabled", () => {
     const controls = read("src/components/pricing/PilotPaymentControls.js");
-    expect(controls).toContain("Plan concepts and prices are visible for evaluation");
+    expect(controls).toContain("Paid plans are paused during the pilot");
     expect(controls).toContain("Payments unavailable during pilot");
     expect(controls).toMatch(/<button[\s\S]*?disabled[\s\S]*?>[\s\S]*?Payments unavailable during pilot/);
     expect(controls).toContain("This control cannot charge, subscribe, upgrade, or purchase Connects");

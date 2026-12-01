@@ -58,6 +58,15 @@ for (const { path, anchor } of PUBLIC_ROUTES) {
   });
 }
 
+test('Contact uses direct topic headings and routes', async ({ page }) => {
+  for (const [topic, title] of [['general', 'Contact'], ['support', 'Support'], ['enterprise', 'Enterprise']]) {
+    await gotoAndSettle(page, `/contact?topic=${topic}`);
+    await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Find a listing to enquire about' })).toHaveAttribute('href', '/property');
+    await expect(page.getByRole('link', { name: 'Open your Inbox' })).toHaveAttribute('href', '/dashboard/inbox');
+  }
+});
+
 test('showcase keeps explicit parent and home navigation', async ({ page }) => {
   await gotoAndSettle(page, '/showcase');
 

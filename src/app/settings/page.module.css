@@ -61,14 +61,12 @@
   margin-bottom: 24px;
 }
 
-.intro p,
 .sectionHeader p {
   color: var(--text-secondary);
   line-height: 1.6;
   font-size: 14px;
 }
 
-.eyebrow,
 .sectionHeader > span {
   color: var(--accent);
   font-family: var(--font-mono);
@@ -112,46 +110,61 @@
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
-.fadingGoldLine {
-  height: 2px;
-  width: 100%;
-  max-width: 280px;
-  margin: 6px auto 0;
-  background: linear-gradient(90deg, transparent 0%, rgba(var(--accent-rgb), 0.75) 50%, transparent 100%);
-  opacity: 0.6;
-  animation: goldLinePulse 3.5s ease-in-out infinite;
-  pointer-events: none;
+.jumpNav {
+  display: none;
 }
 
-@keyframes goldLinePulse {
-  0%, 100% { opacity: 0.2; transform: scaleX(0.85); }
-  50% { opacity: 0.75; transform: scaleX(1); }
-}
-
-.dragAffordanceHint {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--accent);
-  opacity: 0.6;
-  margin-top: 4px;
-  animation: dragAffordanceFade 4s ease-in-out infinite;
-  pointer-events: none;
-}
-
-@keyframes dragAffordanceFade {
-  0%, 100% { opacity: 0.3; }
-  50% { opacity: 0.8; }
-}
-
-@media (min-width: 768px) {
-  .dragAffordanceHint {
+@media (max-width: 767px) {
+  .settingsNav {
     display: none;
+  }
+
+  .jumpNav {
+    display: block;
+    position: relative;
+    background: var(--surface);
+    border: 1px solid var(--border-solid);
+    border-radius: var(--radius-sm);
+  }
+
+  .jumpNav summary,
+  .jumpLinks a {
+    min-height: 44px;
+    padding: 13px 14px;
+    font: 12px var(--font-mono);
+    color: var(--text-primary);
+    text-transform: uppercase;
+  }
+
+  .jumpNav summary {
+    cursor: pointer;
+  }
+
+  .jumpLinks {
+    position: absolute;
+    inset: 100% 0 auto;
+    max-height: 45dvh;
+    overflow-y: auto;
+    background: var(--surface);
+    border: 1px solid var(--border-solid);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-md);
+  }
+
+  .jumpLinks a {
+    display: block;
+    text-decoration: none;
+  }
+
+  .jumpLinks a[aria-current="location"] {
+    color: var(--accent-bright);
+    background: var(--accent-dim);
+  }
+
+  .jumpNav summary:focus-visible,
+  .jumpLinks a:focus-visible {
+    outline: 2px solid var(--accent-bright);
+    outline-offset: -2px;
   }
 }
 
@@ -441,18 +454,8 @@
     padding: 0 16px;
   }
 
-  .settingsNav {
+  .navWrapper {
     top: 56px;
-    border-radius: var(--radius-sm);
-    margin-inline: -4px;
-    padding: 6px 8px;
-    gap: 6px;
-  }
-
-  .settingsNav a {
-    min-height: 44px;
-    padding: 0 12px;
-    font-size: 12px;
   }
 
   .settingsSection {

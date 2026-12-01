@@ -2,22 +2,24 @@
 .page main { position: relative; }
 
 .page main::before { content: ""; position: absolute; width: 780px; height: 780px; top: -420px; left: 42%; border-radius: 50%; background: radial-gradient(circle, rgba(232,174,60,.13), rgba(232,174,60,.025) 42%, transparent 70%); filter: blur(18px); pointer-events: none; }
-.hero { position: relative; max-width: 1420px; min-height: 420px; margin: 0 auto; padding: 112px 48px 72px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 60px; overflow: hidden; }
+.hero { position: relative; max-width: 1420px; margin: 0 auto; padding: 96px 48px 24px; overflow: hidden; }
 .heroCopy { position: relative; z-index: 1; max-width: 780px; }
 .eyebrow,.sectionLabel,.resultMeta,.sourceFlag,.sampleFlag { font-family: var(--font-mono); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
 .eyebrow { color: var(--accent); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.hero h1 { max-width: 850px; margin: 16px 0 20px; font-family: var(--font-display); font-size: clamp(56px, 7.2vw, 112px); font-weight: 400; letter-spacing: -.035em; line-height: .95; overflow-wrap: break-word; text-wrap: balance; }
+.hero h1 { max-width: 850px; margin: 10px 0 8px; font-family: var(--font-display); font-size: clamp(38px, 5vw, 72px); font-weight: 400; letter-spacing: -.035em; line-height: 1; overflow-wrap: break-word; text-wrap: balance; }
 .heroCopy > p { max-width: 660px; color: var(--text-secondary); font-size: 16px; line-height: 1.75; }
 /* A-160: the evidence essay is now one row — the explanation lives behind
    the "?" mark instead of in front of the directory. */
-.protocolRow { position: relative; z-index: 2; align-self: end; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; max-width: 580px; padding: 14px 16px; border: 1px solid var(--accent-muted); border-radius: 2px; background: linear-gradient(145deg, rgba(28,25,18,.72), rgba(13,13,13,.88)); color: var(--accent-bright); }
+.protocolRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--text-secondary); }
 .protocolRow > svg { flex-shrink: 0; }
 .protocolRow strong { font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
-.portalLink { margin-left: auto; font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-bright); text-decoration: none; padding: 4px 10px; border: 1px solid var(--accent); background: rgba(232,174,60,.08); transition: background .2s ease, color .2s ease, transform .12s ease; white-space: nowrap; }
+.privateSaves { display: inline-flex; align-items: center; gap: 3px; }
+.portalLink { display: inline-flex; align-items: center; min-height: 44px; font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-bright); text-decoration: none; padding: 4px 10px; border: 1px solid var(--accent); background: rgba(var(--accent-rgb), .08); transition: background .2s ease, color .2s ease, transform .12s ease; }
 @media (hover: hover) and (pointer: fine) {
   .portalLink:hover { background: var(--accent); color: var(--on-accent); }
 }
 .portalLink:active { transform: scale(0.97); }
+.portalLink:focus-visible,.filterToggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .sectionLabel { display: block; margin-bottom: 13px; color: var(--text-muted); }
 .orbit { position: absolute; width: 420px; height: 420px; top: 28px; right: 210px; opacity: .42; pointer-events: none; }
 .orbit::before,.orbit::after,.orbit span { content: ""; position: absolute; inset: 15%; border: 1px solid rgba(232,174,60,.17); border-radius: 50%; transform: rotateX(68deg) rotateZ(22deg); }
@@ -34,7 +36,8 @@
 .search input::placeholder { color: var(--text-muted); }
 .selects { display: flex; align-items: center; gap: 8px; color: var(--text-muted); }
 .selects select { min-height: 44px; max-width: 200px; padding: 0 32px 0 12px; border: 1px solid var(--border-solid); border-radius: 0; background: #121212; color: var(--text-secondary); font-family: var(--font-mono); font-size: 12px; letter-spacing: .04em; }
-.resultMeta { display: flex; justify-content: space-between; gap: 16px; padding: 21px 2px 18px; color: var(--text-muted); border-bottom: 1px solid var(--border-solid); }
+.filterToggle { display: none; }
+.resultMeta { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding: 10px 2px; color: var(--text-muted); border-bottom: 1px solid var(--border-solid); }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; padding-top: 22px; perspective: 1200px; }
 .card { --card-x: 0deg; --card-y: 0deg; position: relative; min-width: 0; display: grid; grid-template-columns: minmax(180px, 36%) 1fr; overflow: hidden; border: 1px solid var(--border-solid); background: linear-gradient(145deg, rgba(24,24,22,.94), rgba(14,14,14,.98)); box-shadow: 0 22px 55px rgba(0,0,0,.22); transform: rotateX(var(--card-y)) rotateY(var(--card-x)); transform-style: preserve-3d; transition: transform .22s ease, border-color .25s ease, box-shadow .25s ease; }
 @media (hover: hover) and (pointer: fine) {
@@ -88,10 +91,20 @@
 .state h2 { margin: 13px 0 8px; font-family: var(--font-display); font-size: 31px; font-weight: 400; }
 .state p { color: var(--text-secondary); font-size: 14px; }
 .state button { min-height: 44px; margin-top: 20px; padding: 10px 16px; color: var(--accent); border: 1px solid var(--accent-muted); background: transparent; font-family: var(--font-mono); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
-@media (max-width: 1100px) { .hero { grid-template-columns: 1fr; gap: 28px; } .protocolRow { max-width: 540px; } .grid { grid-template-columns: 1fr; } .toolbar { position: relative; top: auto; grid-template-columns: 1fr; } .selects { flex-wrap: wrap; } }
+@media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } .toolbar { position: relative; top: auto; grid-template-columns: 1fr; } .selects { flex-wrap: wrap; } }
 /* U-039: the display headline scales with the phone and always breaks
    between words — never "Photographe rs" again. */
-@media (max-width: 680px) { .hero { min-height: auto; padding: 86px 20px 46px; overflow: hidden; } .hero h1 { font-size: clamp(40px, 12.5vw, 56px); line-height: 1; } .protocolRow { padding: 12px 14px; } .protocolRow strong { white-space: normal; } .orbit { display: none; } .directory { padding: 0 20px 70px; } .toolbar { padding: 10px; } .selects { display: grid; grid-template-columns: 1fr; } .selects > svg { display: none; } .selects select { width: 100%; max-width: none; } .resultMeta { flex-direction: column; line-height: 1.5; } .card { grid-template-columns: 1fr; transform: none !important; } .portrait { min-height: 210px; } .cardBody { padding: 21px; } .cardActions { grid-template-columns: 1fr; } }
+@media (max-width: 680px) { .hero { padding: 78px 20px 18px; } .hero h1 { font-size: clamp(32px, 10vw, 44px); } .orbit { display: none; } .directory { padding: 0 20px 70px; } .toolbar { padding: 10px; } .resultMeta { align-items: flex-start; flex-direction: column; line-height: 1.5; } .card { grid-template-columns: 1fr; transform: none !important; } .portrait { min-height: 210px; } .cardBody { padding: 21px; } .cardActions { grid-template-columns: 1fr; } }
+
+@media (max-width: 767px) {
+  .toolbar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .search input { min-width: 0; }
+  .filterToggle { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; padding: 0 9px; border: 1px solid var(--border-solid); background: var(--surface2); color: var(--text-primary); font: 12px var(--font-mono); text-transform: uppercase; cursor: pointer; }
+  .filterToggle[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+  .selects { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); }
+  .selects[data-open="false"], .selects > svg { display: none; }
+  .selects select { width: 100%; max-width: none; }
+}
 @media (max-width: 768px) {
   .search input,
   .selects select {
@@ -122,13 +135,6 @@
 
 :global(body.light-mode) .eyebrow {
   color: var(--text-secondary) !important;
-}
-
-:global(body.light-mode) .protocolRow {
-  background: var(--surface) !important;
-  border: 1px solid var(--border-mid) !important;
-  color: var(--text-primary) !important;
-  box-shadow: var(--shadow-sm);
 }
 
 :global(body.light-mode) .protocolRow strong {

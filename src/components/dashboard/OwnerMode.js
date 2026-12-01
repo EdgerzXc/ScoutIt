@@ -328,10 +328,7 @@ export default function OwnerMode() {
     return (
       <div className="max-w-[840px] mx-auto py-lg animate-[fadeIn_0.3s_ease]">
         <button onClick={() => setShowWizard(false)} className="min-h-11 inline-flex items-center text-text-secondary hover:text-gold-accent mb-8 font-working-title active:scale-95 transition">← Back to Workspace</button>
-        <h1 className="font-display-md text-3xl md:text-4xl text-text-primary mb-2">How would you like to add this property?</h1>
-        {!isSimple && (
-          <p className="text-text-secondary mb-8 text-base">Select your starting point. You can refine and add details at any stage before publishing.</p>
-        )}
+        <h1 className="font-display-md text-3xl md:text-4xl text-text-primary mb-5">Add a property</h1>
         
         {/* Primary 2 Choices (Progressive Disclosure) */}
         <div className="grid md:grid-cols-2 gap-6 mb-8">
@@ -345,10 +342,9 @@ export default function OwnerMode() {
                <div className="w-10 h-10 rounded-lg bg-gold-accent/10 border border-gold-accent/30 flex items-center justify-center text-gold-accent shrink-0">
                  <FileText size={22} />
                </div>
-               <span className="text-gold-accent font-mono text-[12px] tracking-widest uppercase border border-gold-accent/30 bg-gold-accent/10 px-2.5 py-1 rounded">Fastest Route</span>
              </div>
-             <h3 className="font-working-title text-2xl text-on-surface mb-3 group-hover:text-gold-accent transition-colors duration-300">I already have property materials</h3>
-             <p className="text-sm text-text-secondary leading-relaxed">Upload a PDF brochure, flyer, or pitch deck. ScoutIt reads the key specs and structures your draft automatically for review.</p>
+             <h3 className="font-working-title text-2xl text-on-surface mb-3 group-hover:text-gold-accent transition-colors duration-200">Upload a PDF</h3>
+             <p className="text-sm text-text-secondary leading-relaxed">Create a draft for review from your brochure or deck.</p>
           </button>
 
           {/* Choice B: Step-by-Step Guided Setup */}
@@ -361,10 +357,9 @@ export default function OwnerMode() {
                <div className="w-10 h-10 rounded-lg bg-surface border border-white/10 flex items-center justify-center text-gold-accent shrink-0">
                  <Edit3 size={22} />
                </div>
-               <span className="text-text-muted font-mono text-[12px] tracking-widest uppercase border border-white/10 bg-white/5 px-2.5 py-1 rounded">Guided Builder</span>
              </div>
-             <h3 className="font-working-title text-2xl text-on-surface mb-3 group-hover:text-gold-accent transition-colors duration-300">I&apos;ll build it myself</h3>
-             <p className="text-sm text-text-secondary leading-relaxed">Enter property specifications, address, pricing, and photos step by step in the guided property editor.</p>
+             <h3 className="font-working-title text-2xl text-on-surface mb-3 group-hover:text-gold-accent transition-colors duration-200">Enter details</h3>
+             <p className="text-sm text-text-secondary leading-relaxed">Add specs, address, pricing, and photos step by step.</p>
           </button>
         </div>
 
@@ -373,14 +368,14 @@ export default function OwnerMode() {
           <div className="w-full px-6 py-4 flex items-center justify-between text-left hover:bg-white/[0.02] transition">
             <button
               type="button"
+              aria-expanded={showAdvancedIngest}
               onClick={() => setShowAdvancedIngest(prev => !prev)}
-              className="flex-1 flex items-center justify-between text-left bg-transparent border-0 p-0 cursor-pointer"
+              className="min-h-11 flex-1 flex items-center justify-between text-left bg-transparent border-0 p-0 cursor-pointer"
             >
               <div className="flex items-center gap-3">
                 <span className="font-mono text-xs uppercase tracking-[0.14em] text-text-muted">
-                  More ways to add
+                  More options
                 </span>
-                <span className="text-[12px] text-text-muted font-body">(Spreadsheets, Custom Specs, 3D Tours)</span>
               </div>
               <span className="text-text-muted text-sm transition-transform duration-200" style={{ transform: showAdvancedIngest ? "rotate(180deg)" : "rotate(0deg)" }}>
                 ▼
@@ -399,9 +394,8 @@ export default function OwnerMode() {
                 onClick={() => setShowWizard('bulk')}
                 className="bg-surface/50 border border-white/[0.06] rounded-lg p-5 text-left hover:border-gold-accent/40 hover:bg-surface-alt transition cursor-pointer group"
               >
-                <div className="font-mono text-[12px] text-gold-accent uppercase tracking-widest mb-2">Portfolio Import</div>
                 <div className="font-working-title text-lg text-on-surface mb-2 group-hover:text-gold-accent transition-colors">Spreadsheet (CSV)</div>
-                <p className="text-xs text-text-secondary leading-relaxed">Upload a multi-property CSV file to generate several drafts simultaneously.</p>
+                <p className="text-xs text-text-secondary leading-relaxed">Create several drafts at once.</p>
               </button>
 
               {/* Option 2: Advanced Deep Intel Editor */}
@@ -410,9 +404,8 @@ export default function OwnerMode() {
                 onClick={() => setShowWizard('deep_intel')}
                 className="bg-surface/50 border border-white/[0.06] rounded-lg p-5 text-left hover:border-gold-accent/40 hover:bg-surface-alt transition cursor-pointer group"
               >
-                <div className="font-mono text-[12px] text-gold-accent uppercase tracking-widest mb-2">Direct Spec Matrix</div>
-                <div className="font-working-title text-lg text-on-surface mb-2 group-hover:text-gold-accent transition-colors">Advanced Studio</div>
-                <p className="text-xs text-text-secondary leading-relaxed">Directly input zoning, ceiling clearance, structural load, and financial models.</p>
+                <div className="font-working-title text-lg text-on-surface mb-2 group-hover:text-gold-accent transition-colors">Advanced specs</div>
+                <p className="text-xs text-text-secondary leading-relaxed">Add zoning, clearance, load, and financials.</p>
               </button>
 
               {/* Option 3: Spatial Vault / 3D Capture */}
@@ -426,12 +419,9 @@ export default function OwnerMode() {
                     : "border-white/[0.02] opacity-50 cursor-not-allowed"
                 }`}
               >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-mono text-[12px] text-gold-accent uppercase tracking-widest">3D Spatial</span>
-                  {!canUseVault && <span className="font-mono text-[12px] text-text-muted uppercase tracking-wider">Cluster+</span>}
-                </div>
-                <div className="font-working-title text-lg text-on-surface mb-2 group-hover:text-gold-accent transition-colors">The Spatial Vault</div>
-                <p className="text-xs text-text-secondary leading-relaxed">Integrate Matterport, Luma 3D maps, drone heatmaps, and spatial scans.</p>
+                {!canUseVault && <span className="block mb-2 font-mono text-[12px] text-text-muted uppercase tracking-wider">Cluster+</span>}
+                <div className="font-working-title text-lg text-on-surface mb-2 group-hover:text-gold-accent transition-colors">3D tours</div>
+                <p className="text-xs text-text-secondary leading-relaxed">Add tours and scans to the Spatial Vault.</p>
               </button>
             </div>
           )}

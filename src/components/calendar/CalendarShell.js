@@ -378,10 +378,9 @@ export default function CalendarShell() {
         <ConnectCalendarPanel userId={userId} addToast={addToast} />
       </div>
 
-      {/* Availability editor kept below the calendar (preserved feature) */}
-      <div className="mt-6">
+      <section id="calendar-availability" tabIndex={-1} aria-label="Host availability" className="mt-6 scroll-mt-24">
         <AvailabilityPanel userId={userId} addToast={addToast} />
-      </div>
+      </section>
 
       <EventEditorModal
         seed={editorSeed}

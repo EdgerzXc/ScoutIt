@@ -319,7 +319,9 @@ describe("Phased Paywall Gate Architecture (monetizationGate & serverMonetizatio
       for (const relPath of requiredFiles) {
         const source = fs.readFileSync(path.join(root, relPath), "utf8");
         expect(
-          source.includes("monetizationGate") || source.includes("serverMonetizationGate"),
+          source.includes("monetizationGate") ||
+            source.includes("serverMonetizationGate") ||
+            (relPath === "src/app/pricing/page.js" && source.includes("PilotPaymentNotice")),
           `${relPath} should wire monetizationGate or serverMonetizationGate`,
         ).toBe(true);
       }

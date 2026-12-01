@@ -437,23 +437,6 @@ export default function WishlistPage() {
     }
   }, [isLoggedIn, activeMode, offlineSignals, cloudSignals]);
 
-  const totalUniqueCount = useMemo(() => {
-    const slugByUuid = new Map(cloudItems.map((item) => [item.account_property_id, item.property_id]));
-    const spaceIds = new Set([
-      ...offlineItems.map((item) => slugByUuid.get(item.property_id)
-        || cmsMap[item.property_id]?.slug || item.property_id),
-      ...cloudItems.map((i) => i.property_id),
-    ]);
-    const signalIds = new Set([
-      ...offlineSignals.map((s) => s.id),
-      ...cloudSignals.map((s) => s.id),
-    ]);
-    return spaceIds.size + signalIds.size;
-  }, [offlineItems, cloudItems, offlineSignals, cloudSignals, cmsMap]);
-
-  const totalCloudCount = cloudItems.length + cloudSignals.length;
-  const totalOfflineCount = offlineItems.length + offlineSignals.length;
-
   const isEmpty = loaded && displayItems.length === 0 && displaySignals.length === 0;
 
   return (
@@ -462,75 +445,46 @@ export default function WishlistPage() {
       <Header />
       <main className="wishlist-main">
         <header className="page-header">
-          <span className="layer-label">LAYER 06 // YOUR BOARD</span>
-          <div className="header-headline-row">
-            <h1 className="page-title">Your Board</h1>
-            <div className="status-pill-badge" title="Active storage mode">
-              <span className={`status-dot ${isLoggedIn ? "online" : "offline"}`} />
-              <span className="status-text">
-                {isLoggedIn ? "ACCOUNT SYNC ACTIVE" : "OFFLINE MODE · THIS DEVICE"}
-              </span>
-            </div>
-          </div>
+          <h1 className="page-title">Your Board</h1>
         </header>
 
-        {/* Interchangeable Mode Selector */}
-        <nav className="board-mode-nav" role="tablist" aria-label="Board storage view">
-          {isLoggedIn ? (
-            <>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeMode === "all"}
-                className={`mode-tab ${activeMode === "all" ? "active" : ""}`}
-                onClick={() => setActiveMode("all")}
-              >
-                ALL SAVED ({totalUniqueCount})
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeMode === "cloud"}
-                className={`mode-tab ${activeMode === "cloud" ? "active" : ""}`}
-                onClick={() => setActiveMode("cloud")}
-              >
-                <span className="mode-dot cloud" aria-hidden="true" />
-                CLOUD ACCOUNT ({totalCloudCount})
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeMode === "offline"}
-                className={`mode-tab ${activeMode === "offline" ? "active" : ""}`}
-                onClick={() => setActiveMode("offline")}
-              >
-                <span className="mode-dot local" aria-hidden="true" />
-                THIS DEVICE ({totalOfflineCount})
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeMode === "offline"}
-                className="mode-tab active"
-                onClick={() => setActiveMode("offline")}
-              >
-                <span className="mode-dot local" aria-hidden="true" />
-                THIS DEVICE (OFFLINE: {totalOfflineCount})
-              </button>
-              <Link
-                href="/login?next=%2Fwishlist"
-                className="mode-tab sign-in-tab"
-                title="Sign in to sync your board across devices"
-              >
-                <span className="mode-dot cloud-locked" aria-hidden="true" />
-                SIGN IN TO SYNC CLOUD ↗
-              </Link>
-            </>
+        <div className="board-controls">
+          {loaded && (
+            <nav className="item-filter-strip" role="tablist" aria-label="Filter board by item type">
+              {[
+                { id: "all", label: "All", count: displayItems.length + displaySignals.length },
+                { id: "spaces", label: "Spaces", count: displayItems.length },
+                { id: "signals", label: "Signals", count: displaySignals.length },
+              ].map(({ id, label, count }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={filterType === id}
+                  className={`filter-pill ${filterType === id ? "active" : ""}`}
+                  onClick={() => setFilterType(id)}
+                >
+                  {label} ({count})
+                </button>
+              ))}
+            </nav>
           )}
-        </nav>
+          {loaded && (isLoggedIn ? (
+            <label className="board-storage">
+              Saved to
+              <select value={activeMode} onChange={(event) => setActiveMode(event.target.value)}>
+                <option value="all">All locations</option>
+                <option value="cloud">Account</option>
+                <option value="offline">This device</option>
+              </select>
+            </label>
+          ) : (
+            <div className="board-storage">
+              <span>Saved on this device</span>
+              <Link href="/login?next=%2Fwishlist" className="guest-sign-in-btn">Sign in to sync</Link>
+            </div>
+          ))}
+        </div>
 
         {cmsError && (
           <div
@@ -573,49 +527,13 @@ export default function WishlistPage() {
           </div>
         )}
 
-        {/* Item Type Sub-Filters (Spaces vs Follow-up Signals) */}
-        {loaded && (displayItems.length > 0 || displaySignals.length > 0) && (
-          <nav className="item-filter-strip" role="tablist" aria-label="Filter board by item type">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filterType === "all"}
-              className={`filter-pill ${filterType === "all" ? "active" : ""}`}
-              onClick={() => setFilterType("all")}
-            >
-              ALL ITEMS ({displayItems.length + displaySignals.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filterType === "spaces"}
-              className={`filter-pill ${filterType === "spaces" ? "active" : ""}`}
-              onClick={() => setFilterType("spaces")}
-            >
-              SPACES ({displayItems.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filterType === "signals"}
-              className={`filter-pill ${filterType === "signals" ? "active" : ""}`}
-              onClick={() => setFilterType("signals")}
-            >
-              FOLLOW-UP SIGNALS ({displaySignals.length})
-            </button>
-          </nav>
-        )}
-
         {/* Sync Banner for Local-Only Items */}
         {showSyncBanner && (
           <aside className="sync-banner" aria-label="Account synchronization">
-            <div className="sync-copy">
-              <span className="sync-label">SYNC // ACCOUNT</span>
-              <p className="sync-text">
-                <strong>{pendingSyncCount}</strong>{" "}
-                {pendingSyncCount === 1 ? "item is" : "items are"} saved only on this device.
-              </p>
-            </div>
+            <p className="sync-text">
+              <strong>{pendingSyncCount}</strong>{" "}
+              {pendingSyncCount === 1 ? "item" : "items"} saved only on this device.
+            </p>
             <button
               className="sync-btn"
               onClick={handleSync}
@@ -626,21 +544,6 @@ export default function WishlistPage() {
                 : `Sync ${pendingSyncCount} to Account`}
             </button>
           </aside>
-        )}
-
-        {/* Offline Guest Info Banner */}
-        {!isLoggedIn && offlineItems.length > 0 && (
-          <div className="guest-info-banner">
-            <div className="guest-info-copy">
-              <span className="guest-info-title">SAVED LOCALLY</span>
-              <p className="guest-info-desc">
-                Your spaces are stored on this device. Sign in to synchronize your board across your phone, tablet, and desktop.
-              </p>
-            </div>
-            <Link href="/login?next=%2Fwishlist" className="guest-sign-in-btn">
-              SIGN IN TO BACK UP →
-            </Link>
-          </div>
         )}
 
         {mergeMessage && (
@@ -677,26 +580,15 @@ export default function WishlistPage() {
         {isEmpty && (
           <div className="empty-state">
             <div className="empty-heading">
-              {activeMode === "cloud"
-                ? "No cloud-synced items yet."
-                : "Your board is empty."}
+              {activeMode === "cloud" ? "No account saves yet" : "Your board is empty"}
             </div>
-            <div className="empty-subtitle">
-              {activeMode === "cloud" && showSyncBanner
-                ? "Sync your device saves to access them from your account."
-                : "Browse curated spaces or explore market signals across the Philippines and save your follow-ups."}
-            </div>
-            {activeMode === "cloud" && showSyncBanner ? (
-              <button className="empty-cta" onClick={handleSync} disabled={merging || fadingOut.size > 0}>
-                {merging ? "Syncing…" : `Sync ${pendingSyncCount} to Account →`}
-              </button>
-            ) : (
+            {!(activeMode === "cloud" && showSyncBanner) && (
               <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap", marginTop: "24px" }}>
                 <Link href="/property" className="empty-cta" style={{ marginTop: 0 }}>
-                  Start Exploring Spaces →
+                  Browse spaces
                 </Link>
                 <Link href="/stratosphere?view=radar" className="empty-cta" style={{ marginTop: 0 }}>
-                  Explore Live Radar →
+                  Browse signals
                 </Link>
               </div>
             )}
@@ -930,14 +822,7 @@ export default function WishlistPage() {
               </div>
             )}
 
-            <div className="board-footer">
-              <span className="footer-status-pill">
-                <span className={`status-dot ${isLoggedIn ? "online" : "offline"}`} />
-                {isLoggedIn
-                  ? `Cloud Sync Active · Backed up as ${userEmail || "Authenticated Member"}`
-                  : "Offline Mode · Stored securely on this browser"}
-              </span>
-            </div>
+            {isLoggedIn && userEmail && <p className="board-footer">Account · {userEmail}</p>}
           </div>
         )}
       </main>
@@ -960,25 +845,7 @@ export default function WishlistPage() {
         }
 
         .page-header {
-          margin-bottom: 32px;
-        }
-
-        .layer-label {
-          display: block;
-          font-family: var(--font-mono), monospace;
-          font-size: 12px;
-          text-transform: uppercase;
-          letter-spacing: 0.12em;
-          color: var(--accent);
-          margin-bottom: 12px;
-        }
-
-        .header-headline-row {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 16px;
-          flex-wrap: wrap;
+          margin-bottom: 18px;
         }
 
         .page-title {
@@ -990,127 +857,44 @@ export default function WishlistPage() {
           letter-spacing: -0.02em;
         }
 
-        .status-pill-badge {
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          background: rgba(255, 255, 255, 0.04);
-          border: 1px solid var(--border);
-          border-radius: 999px;
-          padding: 6px 14px;
-          font-family: var(--font-mono), monospace;
-          font-size: 12px;
-          letter-spacing: 0.08em;
-          color: var(--text-secondary);
-        }
-
-        .status-dot {
-          width: 8px;
-          height: 8px;
-          border-radius: 50%;
-          background: var(--accent);
-          box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.6);
-        }
-
-        .status-dot.offline {
-          background: var(--text-muted);
-          box-shadow: none;
-        }
-
-        /* Mode Selector */
-        .board-mode-nav {
+        .board-controls {
           display: flex;
+          flex-wrap: wrap;
           align-items: center;
-          gap: 10px;
-          margin: 0 0 32px;
-          overflow-x: auto;
-          -webkit-overflow-scrolling: touch;
-          scrollbar-width: none;
-          padding-bottom: 4px;
+          justify-content: space-between;
+          gap: 12px 20px;
+          margin-bottom: 24px;
         }
 
-        .board-mode-nav::-webkit-scrollbar {
-          display: none;
-        }
-
-        .mode-tab {
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          padding: 10px 18px;
-          min-height: 44px;
-          background: var(--surface2);
-          border: 1px solid var(--border);
-          border-radius: 4px;
-          color: var(--text-secondary);
-          font-family: var(--font-mono), monospace;
-          font-size: 12px;
-          text-transform: uppercase;
-          letter-spacing: 0.08em;
-          cursor: pointer;
-          white-space: nowrap;
-          transition: background 0.2s, border-color 0.2s, color 0.2s;
-          touch-action: manipulation;
-        }
-
-        .mode-tab:hover {
-          border-color: rgba(var(--accent-rgb), 0.4);
-          color: var(--text-primary);
-        }
-
-        .mode-tab.active {
-          background: rgba(var(--accent-rgb), 0.12);
-          border-color: var(--accent);
-          color: var(--accent-bright);
-          font-weight: 600;
-        }
-
-        .mode-dot {
-          width: 6px;
-          height: 6px;
-          border-radius: 50%;
-        }
-
-        .mode-dot.cloud {
-          background: var(--accent-bright);
-          box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.5);
-        }
-
-        .mode-dot.local {
-          background: var(--text-muted);
-        }
-
-        .mode-dot.cloud-locked {
-          background: var(--accent);
-        }
-
-        .sign-in-tab {
-          text-decoration: none;
-          color: var(--accent);
-          border-color: rgba(var(--accent-rgb), 0.3);
-          background: rgba(var(--accent-rgb), 0.04);
-        }
-
-        .sign-in-tab:hover {
-          background: rgba(var(--accent-rgb), 0.12);
-          border-color: var(--accent);
-          color: var(--accent-bright);
-        }
-
-        /* Item Type Sub-filters */
+        .board-storage,
         .item-filter-strip {
           display: flex;
           align-items: center;
+          flex-wrap: wrap;
           gap: 8px;
-          margin: -16px 0 28px;
-          overflow-x: auto;
-          -webkit-overflow-scrolling: touch;
-          scrollbar-width: none;
-          padding-bottom: 4px;
         }
 
-        .item-filter-strip::-webkit-scrollbar {
-          display: none;
+        .board-storage {
+          color: var(--text-secondary);
+          font: 12px var(--font-mono);
+          text-transform: uppercase;
+        }
+
+        .board-storage select {
+          min-height: 44px;
+          color: var(--text-primary);
+          background: var(--surface);
+          border: 1px solid var(--border-solid);
+          border-radius: 6px;
+          padding: 8px;
+          font: inherit;
+        }
+
+        .board-storage select:focus-visible,
+        .filter-pill:focus-visible,
+        .guest-sign-in-btn:focus-visible {
+          outline: 2px solid var(--accent-bright);
+          outline-offset: 3px;
         }
 
         .filter-pill {
@@ -1191,20 +975,6 @@ export default function WishlistPage() {
           margin-bottom: 28px;
         }
 
-        .sync-copy {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-        }
-
-        .sync-label {
-          font-family: var(--font-mono), monospace;
-          font-size: 12px;
-          text-transform: uppercase;
-          letter-spacing: 0.12em;
-          color: var(--accent);
-        }
-
         .sync-text {
           margin: 0;
           font-size: 14px;
@@ -1244,43 +1014,6 @@ export default function WishlistPage() {
         .sync-btn:disabled {
           opacity: 0.6;
           cursor: default;
-        }
-
-        /* Guest Info Banner */
-        .guest-info-banner {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 20px;
-          flex-wrap: wrap;
-          background: var(--surface2);
-          border: 1px solid var(--border);
-          border-left: 3px solid var(--accent);
-          border-radius: 4px;
-          padding: 16px 20px;
-          margin-bottom: 28px;
-        }
-
-        .guest-info-copy {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-        }
-
-        .guest-info-title {
-          font-family: var(--font-mono), monospace;
-          font-size: 12px;
-          text-transform: uppercase;
-          letter-spacing: 0.12em;
-          color: var(--accent);
-        }
-
-        .guest-info-desc {
-          margin: 0;
-          font-size: 13px;
-          color: var(--text-secondary);
-          line-height: 1.4;
-          max-width: 540px;
         }
 
         .guest-sign-in-btn {
@@ -1332,15 +1065,6 @@ export default function WishlistPage() {
           font-family: var(--font-display);
           font-size: 32px;
           color: var(--text-primary);
-        }
-
-        .empty-subtitle {
-          font-family: var(--font-body), sans-serif;
-          font-size: 15px;
-          color: var(--text-secondary);
-          margin-top: 10px;
-          max-width: 480px;
-          line-height: 1.5;
         }
 
         .empty-cta {
@@ -1700,21 +1424,12 @@ export default function WishlistPage() {
         }
 
         .board-footer {
-          display: flex;
-          justify-content: center;
           padding-top: 24px;
           border-top: 1px solid var(--border-solid);
-        }
-
-        .footer-status-pill {
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          font-family: var(--font-mono), monospace;
-          font-size: 12px;
+          font: 12px var(--font-mono);
           color: var(--text-secondary);
-          letter-spacing: 0.06em;
-          text-transform: uppercase;
+          text-align: center;
+          overflow-wrap: anywhere;
         }
 
         @media (max-width: 768px) {
@@ -1724,17 +1439,11 @@ export default function WishlistPage() {
           .page-title {
             font-size: 32px;
           }
-          .header-headline-row {
-            flex-direction: column;
-            align-items: flex-start;
-          }
-          .sync-banner,
-          .guest-info-banner {
+          .sync-banner {
             flex-direction: column;
             align-items: stretch;
           }
-          .sync-btn,
-          .guest-sign-in-btn {
+          .sync-btn {
             width: 100%;
             justify-content: center;
             text-align: center;
@@ -1770,13 +1479,11 @@ export default function WishlistPage() {
         }
 
         /* WHITE LENS (locked 2026-09-23, WHITE_LENS_SPEC): scoped styles */
-        :global(body.light-mode) .mode-tab,
         :global(body.light-mode) .filter-pill {
           background: var(--surface);
           border-color: var(--border-solid);
           color: var(--text-secondary);
         }
-        :global(body.light-mode) .mode-tab.active,
         :global(body.light-mode) .filter-pill.active {
           background: var(--accent-dim);
           border-color: var(--accent);
@@ -1789,10 +1496,6 @@ export default function WishlistPage() {
         :global(body.light-mode) .sync-btn {
           background: var(--accent-fill);
           color: var(--on-accent);
-        }
-        :global(body.light-mode) .guest-info-banner {
-          background: var(--surface2);
-          border-color: var(--border-solid);
         }
         :global(body.light-mode) .guest-sign-in-btn {
           border-color: var(--accent-muted);
@@ -1810,11 +1513,8 @@ export default function WishlistPage() {
         :global(body.light-mode) .card-title {
           color: var(--text-primary);
         }
-        :global(body.light-mode) .empty-subtitle,
         :global(body.light-mode) .card-breadcrumbs,
-        :global(body.light-mode) .loading-state,
-        :global(body.light-mode) .footer-status-pill,
-        :global(body.light-mode) .status-pill-badge {
+        :global(body.light-mode) .loading-state {
           color: var(--text-secondary);
         }
         :global(body.light-mode) .board-footer {

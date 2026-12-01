@@ -90,6 +90,49 @@ async function expectNoPageOverflow(page, route) {
 }
 
 test.describe('mobile workspace overflow (390px, data rendered)', () => {
+  test('Inbox History keeps archived requests actionable and closed deals separate', async ({ page }) => {
+    await signInAsMock(page, MASTER_DEV_READONLY);
+    await mockWorkspaceData(page);
+    await page.route('**/api/deals', (route) => route.fulfill({ json: { deals: [
+      ...LONG_DEALS,
+      { id: 'archive-a408', property_title: 'Archived request', status: 'pending', archived_at: '2026-11-20T08:00:00Z' },
+      { id: 'closed-a408', property_title: 'Closed inquiry', status: 'declined' },
+    ] } }));
+    await gotoAndSettle(page, '/dashboard/inbox');
+    const views = page.getByRole('group', { name: 'Inbox view' });
+    const filters = page.getByRole('group', { name: 'History filter' });
+    await expect(views.getByRole('button', { name: /^active/i })).toHaveAttribute('aria-pressed', 'true');
+    await expect(filters).toBeHidden();
+    await views.getByRole('button', { name: /^history/i }).click();
+    await expect(filters.getByRole('button', { name: /^archived/i })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('heading', { name: 'Archived request' })).toBeVisible();
+    await filters.getByRole('button', { name: /^closed/i }).click();
+    await expect(page.getByRole('heading', { name: 'Closed inquiry' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Archived request' })).toBeHidden();
+    await filters.getByRole('button', { name: /^archived/i }).click();
+    await page.getByRole('heading', { name: 'Archived request' }).click();
+    await expect(page.getByRole('button', { name: /^reopen/i })).toBeEnabled();
+    await expectNoPageOverflow(page, '/dashboard/inbox');
+  });
+
+  test('/dashboard all workspaces puts the deal feed and Connects first', async ({ page, isMobile }) => {
+    if (!isMobile) await page.setViewportSize({ width: 1280, height: 850 });
+    await signInAsMock(page, MASTER_DEV_READONLY);
+    await mockWorkspaceData(page);
+    await gotoAndSettle(page, '/dashboard?role=all');
+
+    const overview = page.getByRole('region', { name: 'Unified workspace overview' });
+    await expect(overview.getByRole('heading', { name: 'All workspaces' })).toBeVisible();
+    await expect(overview.getByText('Connects', { exact: true })).toBeVisible();
+    const feed = overview.getByRole('heading', { name: /Inquiries, pitches & bookings/ });
+    const inventory = overview.getByRole('button', { name: /Owner Inventory/ });
+    expect((await feed.boundingBox()).y).toBeLessThan((await inventory.boundingBox()).y);
+    const filters = overview.getByRole('group', { name: 'Filter unified deals by lens' });
+    await filters.getByRole('button', { name: 'Broker' }).click();
+    await expect(overview.getByRole('link', { name: 'Open Thread' })).toHaveAttribute('href', '/dashboard/inbox?dealId=deal-e2e-overflow-2');
+    await expectNoPageOverflow(page, '/dashboard?role=all');
+  });
+
   test('/dashboard home with attention signals', async ({ page }) => {
     const errors = trackErrors(page);
     await signInAsMock(page, MASTER_DEV_READONLY);
@@ -164,8 +207,19 @@ test.describe('mobile workspace overflow (390px, data rendered)', () => {
     await mockWorkspaceData(page);
     await gotoAndSettle(page, '/dashboard/crm');
     await expect(
-      page.getByRole('heading', { name: 'Deal Intelligence' }),
+      page.getByRole('heading', { name: 'Deal pipeline' }),
     ).toBeVisible({ timeout: 30000 });
+    const work = page.getByRole('button', { name: 'Pipeline', exact: true });
+    const metrics = page.getByRole('region', { name: 'Pipeline metrics' });
+    expect((await work.boundingBox()).y).toBeLessThan((await metrics.boundingBox()).y);
+    await expect(page.getByRole('button', { name: 'New deal', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Import leads' })).toBeHidden();
+    await page.getByText('More', { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Export CSV' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Import leads' }).click();
+    const importer = page.getByRole('dialog', { name: /Import/ });
+    await expect(importer).toBeVisible();
+    await importer.getByRole('button', { name: 'Close dialog' }).click();
     // Kanban columns scroll inside their own rail; the page must not grow.
     await expectNoPageOverflow(page, '/dashboard/crm');
     expect(errors, errors.join('\n')).toEqual([]);
@@ -177,6 +231,11 @@ test.describe('mobile workspace overflow (390px, data rendered)', () => {
     await mockWorkspaceData(page);
     await gotoAndSettle(page, '/dashboard/calendar?view=agenda');
     await expectRealContent(page);
+    await expect(page.getByRole('heading', { name: 'Calendar', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New event' })).toBeVisible();
+    await page.getByRole('link', { name: 'Availability', exact: true }).click();
+    await expect(page).toHaveURL((url) => url.searchParams.get('view') === 'agenda' && url.hash === '#calendar-availability');
+    await expect(page.getByRole('region', { name: 'Host availability' })).toBeInViewport();
     await expectNoPageOverflow(page, '/dashboard/calendar');
     expect(errors, errors.join('\n')).toEqual([]);
   });
@@ -285,6 +344,10 @@ test.describe('mobile workspace overflow (390px, data rendered)', () => {
     await expect(
       page.getByRole('heading', { name: 'Open Gate' }),
     ).toBeVisible({ timeout: 30000 });
+    const eligibility = page.getByRole('region', { name: 'Open Gate eligibility' });
+    const activity = page.getByRole('region', { name: 'Open Gate activity' });
+    await expect(eligibility).toBeVisible();
+    expect((await eligibility.boundingBox()).y).toBeLessThan((await activity.boundingBox()).y);
     await expectNoPageOverflow(page, '/dashboard/open-gate');
     expect(errors, errors.join('\n')).toEqual([]);
   });

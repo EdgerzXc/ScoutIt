@@ -132,14 +132,11 @@ function OpenGateDashboardInner() {
                 <span>← Back to Settings</span>
               </Link>
             </div>
-            <p className="font-mono text-xs uppercase tracking-wider text-gold-accent break-words [overflow-wrap:anywhere] leading-snug">
-              ENTERPRISE CONTACT CONTROL · CONNECTED TO CRM &amp; INBOX
-            </p>
             <h1 className="mt-1 font-headline-editorial text-3xl md:text-4xl text-on-surface break-words">
               Open Gate
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-text-secondary leading-relaxed break-words">
-              Open free inbound contact on any property or delegated unit you handle so verified buyers can reach you without spending a Connect. Every Open Gate inquiry routes directly into your Deal Inbox and CRM pipeline with an <span className="font-mono text-xs text-gold-accent">OPEN GATE</span> badge.
+              Open Gate lets verified buyers contact you for 0 Connects.
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full md:w-auto shrink-0">
@@ -164,51 +161,16 @@ function OpenGateDashboardInner() {
           <WorkspaceCommandBar active="workspace" mode={role} />
         </div>
 
-        {/* Open Gate ↔ CRM & Inbox Live Bridge Summary */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="rounded-xl border border-surface-variant bg-surface/90 p-4">
-            <span className="font-mono text-xs uppercase tracking-wider text-text-secondary block">
-              Open Gate Listings Active
-            </span>
-            <div className="mt-1 font-mono text-2xl font-bold text-gold-bright tabular-nums">
-              {state.loading ? "-" : `${enabledCount} / ${(state.listings || []).length}`}
-            </div>
-            <p className="mt-1 text-xs text-text-secondary">
-              Properties or units accepting 0-Connect inbound inquiries
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-gold-accent/30 bg-gold-accent/10 p-4">
-            <span className="font-mono text-xs uppercase tracking-wider text-gold-accent block">
-              Open Gate Leads in CRM
-            </span>
-            <div className="mt-1 font-mono text-2xl font-bold text-on-surface tabular-nums">
-              {openGateDeals.length}
-            </div>
-            <p className="mt-1 text-xs text-text-secondary">
-              Free-inbound leads stamped &amp; synced to your CRM Kanban
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-surface-variant bg-surface/90 p-4 flex flex-col justify-between">
-            <div>
-              <span className="font-mono text-xs uppercase tracking-wider text-text-secondary block">
-                Enterprise Gate Status
-              </span>
-              <div className="mt-1 flex items-center flex-wrap gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-gold-accent break-words [overflow-wrap:anywhere]">
-                <ShieldCheck size={15} className="shrink-0" aria-hidden="true" />
-                <span>
-                  {state.eligible
-                    ? `Active until ${new Date(state.expiresAt).toLocaleDateString()}`
-                    : "Enterprise Tier Required to Open New Gates"}
-                </span>
-              </div>
-            </div>
-            <p className="mt-2 text-xs text-text-secondary">
-              Direct contact unlocks automatically once you accept an Open Gate inquiry in Inbox or CRM.
-            </p>
-          </div>
-        </div>
+        <section aria-label="Open Gate eligibility" className="rounded-xl border border-surface-variant bg-surface/90 p-4">
+          <h2 className="font-mono text-xs uppercase tracking-wider text-text-secondary">Eligibility</h2>
+          <p className="mt-1 inline-flex items-center gap-2 text-sm font-semibold text-gold-accent">
+            <ShieldCheck size={16} className="shrink-0" aria-hidden="true" />
+            {state.loading ? "Checking eligibility…" : state.error ? "Eligibility unavailable" : state.eligible
+              ? (state.expiresAt ? `Active until ${new Date(state.expiresAt).toLocaleDateString()}` : "Active")
+              : "Enterprise required to open a gate"}
+          </p>
+          <p className="mt-1 text-xs text-text-secondary">Contact details unlock after you accept an inquiry.</p>
+        </section>
 
         {/* Role Selector */}
         <div className="pt-2">
@@ -279,17 +241,12 @@ function OpenGateDashboardInner() {
                             : "bg-surface-alt border-surface-variant text-text-secondary"
                         }`}
                       >
-                        {listing.enabled ? "Free Inbound Contact Open" : "1 Connect Required"}
+                        {listing.enabled ? "Open · 0 Connects" : "1 Connect required"}
                       </span>
                     </div>
                     <h2 className="mt-2 font-working-title text-lg font-semibold text-on-surface break-words [overflow-wrap:anywhere]">
                       {listing.title}
                     </h2>
-                    <p className="mt-1 text-xs text-text-secondary">
-                      {listing.enabled
-                        ? "Seekers can inquire without spending a Connect. Inquiries appear in your Deal Inbox and CRM with an OPEN GATE badge."
-                        : "Standard Connect gate active. Seekers spend 1 Connect to open a deal room."}
-                    </p>
                   </div>
                   <button
                     type="button"
@@ -319,6 +276,19 @@ function OpenGateDashboardInner() {
             )}
           </div>
         )}
+
+        <section aria-label="Open Gate activity" className="grid grid-cols-2 gap-3">
+          <div className="rounded-xl border border-surface-variant bg-surface/90 p-4">
+            <p className="font-mono text-xs uppercase text-text-secondary">Open listings</p>
+            <p className="mt-1 font-mono text-xl tabular-nums text-gold-bright">
+              {state.loading || state.error ? "—" : `${enabledCount} / ${state.listings.length}`}
+            </p>
+          </div>
+          <div className="rounded-xl border border-surface-variant bg-surface/90 p-4">
+            <p className="font-mono text-xs uppercase text-text-secondary">Open Gate leads</p>
+            <p className="mt-1 font-mono text-xl tabular-nums text-on-surface">{openGateDeals.length}</p>
+          </div>
+        </section>
 
         {/* Recent Open Gate Leads routed to CRM & Inbox */}
         {openGateDeals.length > 0 && (

@@ -138,6 +138,7 @@ test.describe("Mobile Stratosphere", () => {
     await page.getByRole("button", { name: "Post a signal", exact: true }).first().click();
     const composer = page.getByRole("dialog", { name: "Post a community signal" });
     await expect(composer).toBeVisible();
+    await expect(composer.getByRole("status")).toHaveText("Step 1 of 4 · Type");
     await composer.getByRole("button", { name: "Close composer" }).click();
     await expect(composer).toBeHidden();
 

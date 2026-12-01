@@ -198,6 +198,7 @@ describe("A-200 Component Architecture & Surface Safety", () => {
     );
     expect(fileContent).toContain("ImportLeadsModal");
     expect(fileContent).toContain("appointments={appointments}");
-    expect(fileContent).toContain("Export .csv");
+    expect(fileContent).toContain("Export CSV");
+    expect(fileContent).toContain("handleExportPipelineCsv");
   });
 });

@@ -394,6 +394,13 @@ function CRMPageInner() {
     setShowViewingMenu(false);
   };
 
+  const runPipelineAction = (event, action) => {
+    const menu = event.currentTarget.closest("details");
+    menu?.removeAttribute("open");
+    menu?.querySelector("summary")?.focus();
+    action();
+  };
+
   return (
     // A-205 Workspace Deck: CRM sits left of Workspace — swipe-left returns
     // home, swipe-right rubber-bands at the deck end. Lens is always a
@@ -417,17 +424,13 @@ function CRMPageInner() {
             <ArrowLeft size={20} />
           </Link>
           <div>
-            <span className="font-label-caps text-label-caps uppercase text-gold-accent">
-              ScoutIt CRM
-            </span>
             <h1 className="flex items-center gap-3 font-headline-editorial text-3xl font-semibold leading-tight tracking-tight text-on-surface md:text-4xl">
-              Deal Intelligence
+              Deal pipeline
             </h1>
-            <p className="mt-2 max-w-2xl font-body text-base leading-relaxed text-text-secondary">Keep relationships, viewings, and next actions in one place.</p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3 md:gap-4">
+        <div className="relative flex flex-wrap items-center gap-2 sm:gap-3 md:gap-4">
           {/* Availability now lives inside the Appointments tab (unified
               schedule), so the separate top-nav shortcut was removed. */}
           <div className="relative" ref={lensMenuRef}>
@@ -470,23 +473,31 @@ function CRMPageInner() {
             Open Gate ↗
           </Link>
           <button
-            onClick={() => setIsImportModalOpen(true)}
-            className="flex min-h-11 items-center gap-2 rounded border border-surface-variant bg-surface-alt px-3.5 py-2 font-label-caps text-label-caps uppercase text-on-surface transition-colors duration-200 ease-out hover:border-gold-accent/50"
-          >
-            <Upload size={14} className="text-gold-accent" /> Import Leads
-          </button>
-          <button
-            onClick={handleExportPipelineCsv}
-            className="flex min-h-11 items-center gap-2 rounded border border-surface-variant bg-surface-alt px-3.5 py-2 font-label-caps text-label-caps uppercase text-on-surface transition-colors duration-200 ease-out hover:border-gold-accent/50"
-          >
-            <Download size={14} className="text-gold-accent" /> Export .csv
-          </button>
-          <button
+            type="button"
             onClick={() => setIsNewDealModalOpen(true)}
             className="min-h-11 rounded bg-gold-accent px-4 py-2 font-label-caps text-label-caps uppercase text-background shadow-[0_0_18px_rgba(var(--accent-bright-rgb),0.25)] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:bg-gold-bright active:scale-[0.97] md:px-6"
           >
-            + New deal
+            New deal
           </button>
+          <details className="sm:relative">
+            <summary className="min-h-11 cursor-pointer rounded border border-surface-variant bg-surface-alt px-3.5 py-3 font-mono text-xs uppercase text-on-surface focus-visible:outline-2 focus-visible:outline-gold-accent">More</summary>
+            <div className="absolute right-0 top-full z-30 mt-2 w-44 rounded-md border border-surface-variant bg-surface p-1 shadow-lg">
+              <button
+                type="button"
+                onClick={(event) => runPipelineAction(event, () => setIsImportModalOpen(true))}
+                className="flex min-h-11 w-full items-center gap-2 px-2 text-left font-mono text-xs uppercase text-on-surface hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-gold-accent"
+              >
+                <Upload size={14} className="text-gold-accent" aria-hidden="true" /> Import leads
+              </button>
+              <button
+                type="button"
+                onClick={(event) => runPipelineAction(event, handleExportPipelineCsv)}
+                className="flex min-h-11 w-full items-center gap-2 px-2 text-left font-mono text-xs uppercase text-on-surface hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-gold-accent"
+              >
+                <Download size={14} className="text-gold-accent" aria-hidden="true" /> Export CSV
+              </button>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -494,146 +505,148 @@ function CRMPageInner() {
         <WorkspaceCommandBar active="crm" mode={viewingAs || "owner"} />
       </div>
 
-      {/* KPI Strip.
-          While the pipeline is still loading these show a placeholder rather
-          than a number. A "0 Active Deals" that is really "we do not know yet"
-          is the same lie as an invented figure. */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 mb-8 relative z-10">
-        <div className="min-w-0 bg-gradient-to-br from-surface-alt to-surface border border-white/10 rounded-lg p-3.5 sm:p-4 md:p-5 flex flex-col justify-between">
-          <div className="mb-1 font-label-caps text-label-caps uppercase text-text-secondary truncate">Active Deals</div>
-          <div className="font-body text-2xl font-semibold tracking-tight text-on-surface tabular-nums break-words">{loading ? <span className="text-text-muted" aria-label="Loading">-</span> : activeDeals}</div>
+      <div className="flex flex-1 flex-col">
+        {/* Tabs and Toolbar */}
+        <div className="flex items-center justify-between border-b border-surface-variant mb-6 relative z-10 overflow-x-auto pr-6">
+          <div className="flex gap-4 md:gap-6">
+            <button
+              onClick={() => setActiveTab("pipeline")}
+              className={`flex min-h-11 items-center gap-2 whitespace-nowrap border-b-2 pb-3 font-label-caps text-label-caps uppercase transition-colors duration-200 ease-out ${activeTab === "pipeline" ? "border-gold-accent text-gold-accent" : "border-transparent text-text-secondary hover:text-on-surface"}`}
+            >
+              <Briefcase size={16} /> Pipeline
+            </button>
+            <button
+              onClick={() => setActiveTab("appointments")}
+              className={`flex min-h-11 items-center gap-2 whitespace-nowrap border-b-2 pb-3 font-label-caps text-label-caps uppercase transition-colors duration-200 ease-out ${activeTab === "appointments" ? "border-gold-accent text-gold-accent" : "border-transparent text-text-secondary hover:text-on-surface"}`}
+            >
+              <Calendar size={16} /> Appointments
+            </button>
+            <button
+              onClick={() => setActiveTab("tasks")}
+              className={`flex min-h-11 items-center gap-2 whitespace-nowrap border-b-2 pb-3 font-label-caps text-label-caps uppercase transition-colors duration-200 ease-out ${activeTab === "tasks" ? "border-gold-accent text-gold-accent" : "border-transparent text-text-secondary hover:text-on-surface"}`}
+            >
+              <ListChecks size={16} /> Tasks
+            </button>
+          </div>
+
+          <div className="hidden md:flex gap-3 pb-3">
+            <button
+              onClick={() => triggerLockedToast("Mass Email", "Cluster")}
+              className="flex min-h-11 items-center gap-1.5 rounded-full border border-dashed border-text-muted px-3 py-2 font-label-caps text-label-caps uppercase text-text-muted transition-colors duration-200 ease-out hover:border-surface-variant hover:text-on-surface"
+            >
+              <Mail size={12} aria-hidden="true" /> Mass Email <LockKeyhole size={12} className="ml-1" aria-hidden="true" />
+            </button>
+            <button
+              onClick={() => triggerLockedToast("Automations", "Universe")}
+              className="flex min-h-11 items-center gap-1.5 rounded-full border border-dashed border-text-muted px-3 py-2 font-label-caps text-label-caps uppercase text-text-muted transition-colors duration-200 ease-out hover:border-surface-variant hover:text-on-surface"
+            >
+              <Zap size={12} aria-hidden="true" /> Automations <LockKeyhole size={12} className="ml-1" aria-hidden="true" />
+            </button>
+          </div>
         </div>
-        <div className="min-w-0 card-atmosphere-gold rounded-lg p-3.5 sm:p-4 md:p-5 relative overflow-hidden flex flex-col justify-between">
-          <div className="mb-1 font-label-caps text-label-caps uppercase text-gold-accent truncate">Pipeline Value</div>
-          {loading ? (
-            <div className="font-body text-2xl font-semibold tracking-tight text-text-muted" aria-label="Loading">-</div>
-          ) : pricedDeals.length > 0 ? (
-            <div>
-              <div className="font-body text-2xl font-semibold tracking-tight text-on-surface text-glow tabular-nums break-words">₱{pipelineValue.toLocaleString()}</div>
-              <div className="mt-1 font-body text-base leading-snug text-text-muted">Listed prices on {pricedDeals.length} of {activeDeals} active deals</div>
-            </div>
-          ) : (
-            <div>
-              <div className="font-body text-2xl font-semibold tracking-tight text-text-secondary">-</div>
-              <div className="mt-1 font-body text-base leading-snug text-text-muted">No priced listings in your active pipeline yet</div>
+
+        {/* Content Area */}
+        <div className="flex-1 relative z-10">
+          {isUpdatingStatus && (
+            <div className="absolute inset-0 bg-background/50 backdrop-blur-sm z-20 flex items-center justify-center">
+              <span className="animate-pulse rounded-full border border-gold-accent/50 bg-surface px-6 py-3 font-body text-base text-gold-accent shadow-xl">
+                Updating status...
+              </span>
             </div>
           )}
-        </div>
-        <div className="min-w-0 bg-gradient-to-br from-surface-alt to-surface border border-white/10 rounded-lg p-3.5 sm:p-4 md:p-5 flex flex-col justify-between">
-          <div className="mb-1 font-label-caps text-label-caps uppercase text-text-secondary truncate">Win Rate</div>
-          {loading ? (
-            <div className="font-body text-2xl font-semibold tracking-tight text-text-muted" aria-label="Loading">-</div>
-          ) : winRate !== null ? (
-            <div className="font-body text-2xl font-semibold tracking-tight text-on-surface tabular-nums break-words">{winRate}%</div>
-          ) : (
-            <div>
-              <div className="font-body text-2xl font-semibold tracking-tight text-text-secondary">-</div>
-              <div className="mt-1 font-body text-base leading-snug text-text-muted">No closed deals yet</div>
-            </div>
-          )}
-        </div>
-        <div className="min-w-0 bg-gradient-to-br from-surface-alt to-surface border border-white/10 rounded-lg p-3.5 sm:p-4 md:p-5 flex flex-col justify-between">
-          <div className="mb-1 font-label-caps text-label-caps uppercase text-text-secondary truncate">Upcoming Viewings</div>
-          <div className="font-body text-2xl font-semibold tracking-tight text-on-surface tabular-nums break-words">{loading ? <span className="text-text-muted" aria-label="Loading">-</span> : upcomingViewings}</div>
-        </div>
-      </div>
 
-      {/* Tabs and Toolbar */}
-      <div className="flex items-center justify-between border-b border-surface-variant mb-6 relative z-10 overflow-x-auto pr-6">
-        <div className="flex gap-4 md:gap-6">
-          <button
-            onClick={() => setActiveTab("pipeline")}
-            className={`flex min-h-11 items-center gap-2 whitespace-nowrap border-b-2 pb-3 font-label-caps text-label-caps uppercase transition-colors duration-200 ease-out ${activeTab === "pipeline" ? "border-gold-accent text-gold-accent" : "border-transparent text-text-secondary hover:text-on-surface"}`}
-          >
-            <Briefcase size={16} /> Pipeline
-          </button>
-          <button
-            onClick={() => setActiveTab("appointments")}
-            className={`flex min-h-11 items-center gap-2 whitespace-nowrap border-b-2 pb-3 font-label-caps text-label-caps uppercase transition-colors duration-200 ease-out ${activeTab === "appointments" ? "border-gold-accent text-gold-accent" : "border-transparent text-text-secondary hover:text-on-surface"}`}
-          >
-            <Calendar size={16} /> Appointments
-          </button>
-          <button
-            onClick={() => setActiveTab("tasks")}
-            className={`flex min-h-11 items-center gap-2 whitespace-nowrap border-b-2 pb-3 font-label-caps text-label-caps uppercase transition-colors duration-200 ease-out ${activeTab === "tasks" ? "border-gold-accent text-gold-accent" : "border-transparent text-text-secondary hover:text-on-surface"}`}
-          >
-            <ListChecks size={16} /> Tasks
-          </button>
-        </div>
-
-        <div className="hidden md:flex gap-3 pb-3">
-          <button
-            onClick={() => triggerLockedToast("Mass Email", "Cluster")}
-            className="flex min-h-11 items-center gap-1.5 rounded-full border border-dashed border-text-muted px-3 py-2 font-label-caps text-label-caps uppercase text-text-muted transition-colors duration-200 ease-out hover:border-surface-variant hover:text-on-surface"
-          >
-            <Mail size={12} aria-hidden="true" /> Mass Email <LockKeyhole size={12} className="ml-1" aria-hidden="true" />
-          </button>
-          <button
-            onClick={() => triggerLockedToast("Automations", "Universe")}
-            className="flex min-h-11 items-center gap-1.5 rounded-full border border-dashed border-text-muted px-3 py-2 font-label-caps text-label-caps uppercase text-text-muted transition-colors duration-200 ease-out hover:border-surface-variant hover:text-on-surface"
-          >
-            <Zap size={12} aria-hidden="true" /> Automations <LockKeyhole size={12} className="ml-1" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
-      {/* Content Area */}
-      <div className="flex-1 relative z-10">
-        {isUpdatingStatus && (
-          <div className="absolute inset-0 bg-background/50 backdrop-blur-sm z-20 flex items-center justify-center">
-            <span className="animate-pulse rounded-full border border-gold-accent/50 bg-surface px-6 py-3 font-body text-base text-gold-accent shadow-xl">
-              Updating status...
-            </span>
-          </div>
-        )}
-
-        {activeTab === "pipeline" && loading && (
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 py-6" aria-busy="true" aria-label="Loading pipeline">
-            {[1, 2, 3, 4].map((col) => (
-              <div key={col} aria-hidden="true" className="rounded-xl border border-surface-variant bg-surface/40 p-4 space-y-3 animate-pulse min-h-[260px]">
-                <div className="h-3.5 w-24 rounded bg-gold-accent/25 mb-4" />
-                <div className="h-20 w-full rounded-lg bg-surface-variant/40" />
-                <div className="h-20 w-full rounded-lg bg-surface-variant/30" />
-              </div>
-            ))}
-          </div>
-        )}
-        {activeTab === "pipeline" && !loading && (
-          <KanbanBoard
-            deals={scopedDeals}
-            viewingAs={viewingAs}
-            onStatusChange={handleStatusChange}
-            onDealClick={setSelectedDeal}
-            appointments={appointments}
-          />
-        )}
-        {activeTab === "appointments" && loading && (
-          <div className="space-y-3 py-6" aria-busy="true" aria-label="Loading viewings">
-            {[1, 2, 3].map((row) => (
-              <div key={row} aria-hidden="true" className="rounded-xl border border-surface-variant bg-surface/40 p-5 animate-pulse flex items-center justify-between">
-                <div className="space-y-2">
-                  <div className="h-4 w-48 rounded bg-surface-variant/60" />
-                  <div className="h-3 w-32 rounded bg-surface-variant/40" />
+          {activeTab === "pipeline" && loading && (
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 py-6" aria-busy="true" aria-label="Loading pipeline">
+              {[1, 2, 3, 4].map((col) => (
+                <div key={col} aria-hidden="true" className="rounded-xl border border-surface-variant bg-surface/40 p-4 space-y-3 animate-pulse min-h-[260px]">
+                  <div className="h-3.5 w-24 rounded bg-gold-accent/25 mb-4" />
+                  <div className="h-20 w-full rounded-lg bg-surface-variant/40" />
+                  <div className="h-20 w-full rounded-lg bg-surface-variant/30" />
                 </div>
-                <div className="h-8 w-24 rounded bg-gold-accent/20" />
+              ))}
+            </div>
+          )}
+          {activeTab === "pipeline" && !loading && (
+            <KanbanBoard
+              deals={scopedDeals}
+              viewingAs={viewingAs}
+              onStatusChange={handleStatusChange}
+              onDealClick={setSelectedDeal}
+              appointments={appointments}
+            />
+          )}
+          {activeTab === "appointments" && loading && (
+            <div className="space-y-3 py-6" aria-busy="true" aria-label="Loading viewings">
+              {[1, 2, 3].map((row) => (
+                <div key={row} aria-hidden="true" className="rounded-xl border border-surface-variant bg-surface/40 p-5 animate-pulse flex items-center justify-between">
+                  <div className="space-y-2">
+                    <div className="h-4 w-48 rounded bg-surface-variant/60" />
+                    <div className="h-3 w-32 rounded bg-surface-variant/40" />
+                  </div>
+                  <div className="h-8 w-24 rounded bg-gold-accent/20" />
+                </div>
+              ))}
+            </div>
+          )}
+          {activeTab === "appointments" && !loading && (
+            <AppointmentsSheet
+              appointments={appointments}
+              onStatusUpdate={handleAppointmentUpdate}
+              onRefresh={fetchData}
+              userId={mockUserId}
+              addToast={addToast}
+            />
+          )}
+          {activeTab === "tasks" && (
+            <div className="max-w-2xl">
+              <TaskRail mockUserId={mockUserId} />
+            </div>
+          )}
+        </div>
+
+        {/* KPI Strip.
+            While the pipeline is still loading these show a placeholder rather
+            than a number. A "0 Active Deals" that is really "we do not know yet"
+            is the same lie as an invented figure. */}
+        <div role="region" aria-label="Pipeline metrics" className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 mt-6 md:mt-0 mb-8 md:order-first relative z-10">
+          <div className="min-w-0 bg-gradient-to-br from-surface-alt to-surface border border-white/10 rounded-lg p-3.5 sm:p-4 md:p-5 flex flex-col justify-between">
+            <div className="mb-1 font-label-caps text-label-caps uppercase text-text-secondary truncate">Active Deals</div>
+            <div className="font-body text-2xl font-semibold tracking-tight text-on-surface tabular-nums break-words">{loading ? <span className="text-text-muted" aria-label="Loading">-</span> : activeDeals}</div>
+          </div>
+          <div className="min-w-0 card-atmosphere-gold rounded-lg p-3.5 sm:p-4 md:p-5 relative overflow-hidden flex flex-col justify-between">
+            <div className="mb-1 font-label-caps text-label-caps uppercase text-gold-accent truncate">Pipeline Value</div>
+            {loading ? (
+              <div className="font-body text-2xl font-semibold tracking-tight text-text-muted" aria-label="Loading">-</div>
+            ) : pricedDeals.length > 0 ? (
+              <div>
+                <div className="font-body text-2xl font-semibold tracking-tight text-on-surface text-glow tabular-nums break-words">₱{pipelineValue.toLocaleString()}</div>
+                <div className="mt-1 font-body text-base leading-snug text-text-muted">Listed prices on {pricedDeals.length} of {activeDeals} active deals</div>
               </div>
-            ))}
+            ) : (
+              <div>
+                <div className="font-body text-2xl font-semibold tracking-tight text-text-secondary">-</div>
+                <div className="mt-1 font-body text-base leading-snug text-text-muted">No priced listings in your active pipeline yet</div>
+              </div>
+            )}
           </div>
-        )}
-        {activeTab === "appointments" && !loading && (
-          <AppointmentsSheet
-            appointments={appointments}
-            onStatusUpdate={handleAppointmentUpdate}
-            onRefresh={fetchData}
-            userId={mockUserId}
-            addToast={addToast}
-          />
-        )}
-        {activeTab === "tasks" && (
-          <div className="max-w-2xl">
-            <TaskRail mockUserId={mockUserId} />
+          <div className="min-w-0 bg-gradient-to-br from-surface-alt to-surface border border-white/10 rounded-lg p-3.5 sm:p-4 md:p-5 flex flex-col justify-between">
+            <div className="mb-1 font-label-caps text-label-caps uppercase text-text-secondary truncate">Win Rate</div>
+            {loading ? (
+              <div className="font-body text-2xl font-semibold tracking-tight text-text-muted" aria-label="Loading">-</div>
+            ) : winRate !== null ? (
+              <div className="font-body text-2xl font-semibold tracking-tight text-on-surface tabular-nums break-words">{winRate}%</div>
+            ) : (
+              <div>
+                <div className="font-body text-2xl font-semibold tracking-tight text-text-secondary">-</div>
+                <div className="mt-1 font-body text-base leading-snug text-text-muted">No closed deals yet</div>
+              </div>
+            )}
           </div>
-        )}
+          <div className="min-w-0 bg-gradient-to-br from-surface-alt to-surface border border-white/10 rounded-lg p-3.5 sm:p-4 md:p-5 flex flex-col justify-between">
+            <div className="mb-1 font-label-caps text-label-caps uppercase text-text-secondary truncate">Upcoming Viewings</div>
+            <div className="font-body text-2xl font-semibold tracking-tight text-on-surface tabular-nums break-words">{loading ? <span className="text-text-muted" aria-label="Loading">-</span> : upcomingViewings}</div>
+          </div>
+        </div>
       </div>
 
       <DealFileSlideOver

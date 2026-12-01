@@ -64,15 +64,8 @@
   margin: 0;
 }
 
-.scp-header-badge {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  letter-spacing: 0.1em;
-  padding: 2px 8px;
-  border-radius: 2px;
-  background: rgba(var(--accent-rgb), 0.08);
-  border: 1px solid var(--accent-muted);
-  color: var(--accent);
+.scp-mobile-step {
+  display: none;
 }
 
 .scp-close-btn {
@@ -145,13 +138,6 @@
   letter-spacing: 0.12em;
   color: var(--text-primary);
   margin: 0 0 4px;
-}
-
-.scp-section-desc {
-  font-size: 13px;
-  color: var(--text-secondary);
-  line-height: 1.5;
-  margin: 0;
 }
 
 /* Step 0: Grouped Taxonomy */
@@ -1044,11 +1030,15 @@
   }
 
   .scp-steps {
-    grid-template-columns: repeat(4, 1fr);
+    display: none;
   }
 
-  .scp-step-label {
-    display: none;
+  .scp-mobile-step {
+    display: block;
+    margin: 0 0 16px;
+    color: var(--accent);
+    font: 12px var(--font-mono);
+    text-transform: uppercase;
   }
 
   .scp-dl-row {

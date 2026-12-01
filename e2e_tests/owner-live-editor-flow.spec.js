@@ -89,15 +89,13 @@ test.describe('Owner Live Editor Flow with Unit Builder', () => {
       await page.locator('h3:has-text("Build from Scratch")').click();
       await page.waitForTimeout(1000);
 
-      // Step 1: Basic Property Information
-      await expect(page.locator('h3:has-text("Basic Property Information")')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Property basics' })).toBeVisible();
 
       // Next
       await page.locator('button:has-text("Next Step →")').click();
       await page.waitForTimeout(500);
 
-      // Step 2: Public Listing Intel
-      await expect(page.locator('h3:has-text("Public Listing Intel")')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Listing details' })).toBeVisible();
       
       // Just click Publish to Directory (mocking bypasses 70% requirement via publishPayload interception)
       await page.locator('button:has-text("Publish to Directory")').click();

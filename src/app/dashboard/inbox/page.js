@@ -183,7 +183,7 @@ function InboxInner() {
   const deckNav = deckNeighbors("inbox", isPipelineRole(currentUser?.active_roles) ? "owner" : "buyer");
   const [deals, setDeals] = useState([]);
   const [selectedDealId, setSelectedDealId] = useState(null);
-  const [inboxTab, setInboxTab] = useState("active"); // "waiting" | "active" | "declined"
+  const [inboxTab, setInboxTab] = useState("active");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -252,6 +252,7 @@ function InboxInner() {
     .filter((d) => bucketOf(d) === "archived")
     .sort((a, b) => new Date(a.pending_clock_reset_at || 0) - new Date(b.pending_clock_reset_at || 0));
   const declinedDeals = visibleDeals.filter((d) => bucketOf(d) === "closed").sort(byDateDesc("closed_at"));
+  const showingHistory = inboxTab === "archived" || inboxTab === "declined";
 
   // §38.4: only ACTIVE conversations count as unread. WAITING and CLOSED are
   // status states, not messages -- a badge on them nags about nothing.
@@ -425,38 +426,26 @@ function InboxInner() {
                 <ArrowLeft size={20} />
               </Link>
               <div>
-                <span className="font-mono text-[12px] font-bold uppercase tracking-[0.12em] text-gold-accent block">
-                  ScoutIt deal rooms
-                </span>
                 <h1 className="font-headline-editorial text-3xl text-on-surface leading-tight">Inbox</h1>
+                {activeUnread > 0 && <p className="text-sm text-gold-accent">{activeUnread} unread</p>}
               </div>
             </div>
-            <p className="text-sm text-text-secondary mt-1">
-              Conversations, live viewings, and private deal records.
-              {activeUnread > 0 && (
-                <span className="text-gold-accent"> · {activeUnread} unread</span>
-              )}
-            </p>
-
             <WorkspaceCommandBar active="inbox" badges={{ inbox: activeUnread }} mode={isPipelineRole(currentUser?.active_roles) ? "owner" : "buyer"} className="mt-4" />
 
-            {/* Three-State Inbox Tab Bar (Section 38) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 mt-4 p-1 bg-surface rounded-lg border border-gold-accent/20">
+            <div role="group" aria-label="Inbox view" className="grid grid-cols-3 gap-1 mt-4 p-1 bg-surface rounded-lg border border-gold-accent/20">
               {[
-                { id: "waiting", label: "WAITING", count: waitingDeals.length },
                 { id: "active", label: "ACTIVE", count: activeDeals.length },
-                { id: "archived", label: "ARCHIVED", count: archivedDeals.length },
-                { id: "declined", label: "CLOSED", count: declinedDeals.length },
+                { id: "waiting", label: "WAITING", count: waitingDeals.length },
+                { id: "history", label: "HISTORY", count: archivedDeals.length + declinedDeals.length },
               ].map((tab) => {
-                const isActive = inboxTab === tab.id;
+                const isActive = tab.id === "history" ? showingHistory : inboxTab === tab.id;
                 return (
                   <button
                     key={tab.id}
-                    onClick={() => setInboxTab(tab.id)}
-                    // min-h-11 -> a real 44px touch target. These were 26px
-                    // tall, well under the WCAG / iOS minimum, which on a
-                    // phone means mis-taps between three adjacent tabs.
-                    className={`min-h-11 min-w-0 whitespace-nowrap overflow-hidden text-ellipsis rounded-md border px-1 py-1.5 font-mono text-[12px] tracking-wider transition-all duration-300 ease-out ${
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => setInboxTab(tab.id === "history" ? (showingHistory ? inboxTab : "archived") : tab.id)}
+                    className={`min-h-11 min-w-0 rounded-md border px-1 py-1.5 font-mono text-xs transition-colors duration-150 ${
                       isActive
                         ? "bg-gold-accent/20 text-gold-bright border border-gold-accent/50 font-bold"
                         : "text-text-secondary hover:text-on-surface hover:bg-surface-variant/50 border border-transparent"
@@ -467,6 +456,24 @@ function InboxInner() {
                 );
               })}
             </div>
+            {showingHistory && (
+              <div role="group" aria-label="History filter" className="grid grid-cols-2 gap-2 mt-2">
+                {[
+                  { id: "archived", label: "Archived", count: archivedDeals.length },
+                  { id: "declined", label: "Closed", count: declinedDeals.length },
+                ].map(({ id, label, count }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={inboxTab === id}
+                    onClick={() => setInboxTab(id)}
+                    className={`min-h-11 rounded-md border px-2 font-mono text-xs uppercase ${inboxTab === id ? "border-gold-accent/50 text-gold-bright" : "border-surface-variant text-text-secondary"}`}
+                  >
+                    {label} ({count})
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex-1 overflow-y-auto">

@@ -4,10 +4,13 @@ import { gotoAndSettle, trackErrors } from "./helpers";
 test.describe("controlled-pilot auth and display boundary", () => {
   test("tells a new email user about confirmation before account creation", async ({ page }) => {
     await gotoAndSettle(page, "/onboarding");
-    await expect(page.getByText(
-      "Authenticate first. New email accounts must be confirmed before private profile setup.",
-      { exact: true },
-    )).toBeVisible();
+    const confirmation = page.getByText("You’ll need to confirm this email before setting up your profile.", { exact: true });
+    await expect(confirmation).toBeHidden();
+    await expect.poll(async () => {
+      if (!await confirmation.isVisible()) await page.getByRole("button", { name: "Create a new ScoutIt account" }).click();
+      return confirmation.isVisible();
+    }, { timeout: 15000 }).toBe(true);
+    await expect(page.getByRole("complementary", { name: "Invited human-testing notice" })).toBeVisible();
   });
 
   test("rejects an arbitrary cached browser identity at the dashboard", async ({ page }) => {

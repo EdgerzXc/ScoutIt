@@ -27,7 +27,7 @@ import {
 import SignalMediaUpload from "./SignalMediaUpload";
 import "./signal-composer.css";
 
-const STEPS = ["Category", "Details", "Location", "Review"];
+const STEPS = ["Type", "Details", "Location", "Review"];
 
 // Simple regex checks to catch contact info before submission
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
@@ -421,25 +421,29 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
           <div className="scp-title-wrap">
             <Send size={14} className="scp-send-icon" aria-hidden="true" />
             <h3 className="scp-title">POST A SIGNAL</h3>
-            <span className="scp-header-badge">NEW POST</span>
           </div>
           <button type="button" className="scp-close-btn" onClick={onClose} aria-label="Close composer">
             <X size={16} aria-hidden="true" />
           </button>
         </div>
 
-        <ol className="scp-steps" aria-label="Posting progress">
-          {STEPS.map((label, i) => (
-            <li
-              key={label}
-              className={`scp-step${i === step ? " is-current" : ""}${i < step ? " is-done" : ""}`}
-              aria-current={i === step ? "step" : undefined}
-            >
-              <span className="scp-step-num">{String(i + 1).padStart(2, "0")}</span>
-              <span className="scp-step-label">{label}</span>
-            </li>
-          ))}
-        </ol>
+        {!published && (
+          <>
+            <p className="scp-mobile-step" role="status">Step {step + 1} of {STEPS.length} · {STEPS[step]}</p>
+            <ol className="scp-steps" aria-label="Posting progress">
+              {STEPS.map((label, i) => (
+                <li
+                  key={label}
+                  className={`scp-step${i === step ? " is-current" : ""}${i < step ? " is-done" : ""}`}
+                  aria-current={i === step ? "step" : undefined}
+                >
+                  <span className="scp-step-num">{String(i + 1).padStart(2, "0")}</span>
+                  <span className="scp-step-label">{label}</span>
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
 
         {published ? (
           <div className="scp-success">
@@ -466,10 +470,7 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
             {step === 0 && (
               <div className="scp-step-content" role="region" aria-label="Signal category selection">
                 <div className="scp-section-intro">
-                  <h4 className="scp-section-heading">WHAT ARE YOU POSTING?</h4>
-                  <p className="scp-section-desc">
-                    Choose what best matches what you need or want to share so the right people see it.
-                  </p>
+                  <h4 className="scp-section-heading">Choose a signal type</h4>
                 </div>
 
                 <div className="scp-groups-container">
@@ -806,13 +807,12 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
 
                 <p className="scp-place-note">
                   <MapPin size={12} aria-hidden="true" />
-                  A district or city is all you need. You do not have to give an exact street address.
+                  A district or city is enough.
                 </p>
 
                 <div className="scp-field">
                   <div className="scp-label-row">
-                    <span className="scp-label">SEARCH COVERAGE / CATCHMENT RADIUS</span>
-                    <span className="scp-field-hint">How wide should your beacon broadcast?</span>
+                    <span className="scp-label">Search radius</span>
                   </div>
                   <div className="scp-radius-grid" role="group" aria-label="Coverage radius options">
                     {COVERAGE_RADIUS_OPTIONS.map((opt) => {
@@ -833,7 +833,7 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
                 </div>
 
                 <div className="scp-field scp-id-section">
-                  <span className="scp-label">HOW SHOULD YOUR NAME BE SHOWN?</span>
+                  <span className="scp-label">Posting identity</span>
                   <div className="scp-identity" data-scoutit-guide="signal-composer-identity" role="radiogroup" aria-label="Posting identity">
                     <button
                       type="button"
@@ -853,7 +853,7 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
                         </span>
                       </div>
                       <span className="scp-id-hint">
-                        Your real name and phone stay private. Your verified behavioral standing ({identity?.trustTier || "[First-Time Verified Seeker]"}) is attached so counterparties know you are a trusted seeker.
+                        Shows your Scout ID and standing. Your name and phone stay private.
                       </span>
                     </button>
 
@@ -870,7 +870,7 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
                       </div>
                       <span className="scp-id-preview">{identity?.displayName || identity?.scoutId || "Your profile"}</span>
                       <span className="scp-id-hint">
-                        Shows your name and verified badge so members recognize you directly.
+                        Shows your name and verified badge.
                       </span>
                     </button>
                   </div>

@@ -87,119 +87,44 @@ export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
 
   return (
     <section aria-label="Unified workspace overview" className="space-y-6">
-      {/* Header banner: explains why Unified View focuses on Master CRM & Cross-Lens Pulse */}
       <div className="rounded-2xl border border-surface-variant bg-surface/90 p-5 md:p-6 shadow-[0_12px_32px_rgba(0,0,0,0.35)]">
-        <div className="flex flex-col gap-5">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <span className="font-mono text-xs uppercase tracking-widest text-gold-accent block mb-1">
-                UNIFIED COMMAND · CRM &amp; CROSS-ROLE PIPELINE
-              </span>
-              <h1 className="font-headline-editorial text-2xl md:text-3xl text-on-surface">
-                All Lenses Connected in One Pipeline
-              </h1>
-              <p className="text-sm text-text-secondary mt-1 max-w-2xl">
-                Review every incoming inquiry, pitch, viewing, and Connect balance across all your roles in one unified pipeline. Use the Workspace switcher in the header when you want a specific role&apos;s tools.
-              </p>
-            </div>
-            <div className="inline-flex items-center gap-1.5 shrink-0 self-start md:self-center">
-              <Link
-                href="/stratosphere?view=radar"
-                className="min-h-11 inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-gold-accent/40 bg-gold-accent/10 hover:bg-gold-accent/20 text-gold-accent font-mono text-xs uppercase tracking-wider transition"
-              >
-                <Radio size={14} aria-hidden="true" />
-                <span>Live Radar</span>
-              </Link>
-              <InfoTip tipId="stratosphereWorkspace" label="About Live Radar" />
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="font-headline-editorial text-2xl md:text-3xl text-on-surface">All workspaces</h1>
+          <div className="inline-flex items-center gap-1.5 shrink-0 self-start md:self-center">
+            <Link
+              href="/stratosphere?view=radar"
+              className="min-h-11 inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-gold-accent/40 bg-gold-accent/10 hover:bg-gold-accent/20 text-gold-accent font-mono text-xs uppercase tracking-wider transition"
+            >
+              <Radio size={14} aria-hidden="true" />
+              <span>Live Radar</span>
+            </Link>
+            <InfoTip tipId="stratosphereWorkspace" label="About Live Radar" />
           </div>
         </div>
 
-        {/* 4-Tile Executive KPI & Universal Connects Bar */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5 pt-5 border-t border-surface-variant/60">
-          <button
-            type="button"
-            onClick={() => onSelectLens?.("owner")}
-            className="text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Owner Inventory</span>
-              <Building2 size={15} className="text-gold-accent" aria-hidden="true" />
-            </div>
-            <div className="font-mono text-2xl font-bold text-on-surface tabular-nums mt-1">
-              {safeListings.length}
-            </div>
-            <div className="font-mono text-xs text-gold-accent mt-1 group-hover:underline">
-              {publishedListings.length} live · {draftListings.length} draft →
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onSelectLens?.("broker")}
-            className="text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Broker Pipeline</span>
-              <Briefcase size={15} className="text-gold-accent" aria-hidden="true" />
-            </div>
-            <div className="font-mono text-2xl font-bold text-on-surface tabular-nums mt-1">
-              {activePitches.length}
-            </div>
-            <div className="font-mono text-xs text-gold-accent mt-1 group-hover:underline">
-              {safePitches.length} total mandates →
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onSelectLens?.("buyer")}
-            className="text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Seeker Board</span>
-              <Search size={15} className="text-gold-accent" aria-hidden="true" />
-            </div>
-            <div className="font-mono text-2xl font-bold text-on-surface tabular-nums mt-1">
-              {safeSavedIds.length}
-            </div>
-            <div className="font-mono text-xs text-gold-accent mt-1 group-hover:underline">
-              {savedSpaces.length} matched in catalogue →
-            </div>
-          </button>
-
-          <div className="rounded-xl border border-gold-accent/30 bg-gold-accent/10 p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-xs uppercase tracking-wider text-gold-accent">Universal Wallet</span>
-              <Coins size={15} className="text-gold-accent" aria-hidden="true" />
-            </div>
-            <div className="font-mono text-2xl font-bold text-gold-bright tabular-nums mt-1">
-              ◈ {walletOverview.universalTotal ?? 0}
-            </div>
-            <div className="font-mono text-xs text-text-secondary mt-1">
-              {(walletOverview.purchased || 0) + (walletOverview.earned || 0)} universal · {walletOverview.totalGranted || 0} monthly
-            </div>
-          </div>
+        <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-surface-variant pt-3">
+          <span className="inline-flex items-center gap-1.5 font-mono text-xs uppercase text-gold-accent">
+            <Coins size={15} aria-hidden="true" /> Connects
+          </span>
+          <strong className="font-mono text-lg text-gold-bright tabular-nums">{walletOverview.universalTotal ?? 0}</strong>
+          <span className="font-mono text-xs text-text-secondary">
+            {(walletOverview.purchased || 0) + (walletOverview.earned || 0)} universal · {walletOverview.totalGranted || 0} monthly
+          </span>
         </div>
       </div>
 
       {/* Embedded Master CRM & Cross-Lens Deal Feed */}
       <div className="rounded-2xl border border-surface-variant bg-surface/90 p-5 md:p-6 shadow-[0_12px_32px_rgba(0,0,0,0.35)]">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pb-4 border-b border-surface-variant">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-xs uppercase tracking-widest text-gold-accent">
-                MASTER CRM · UNIFIED DEAL FEED
-              </span>
-              {waitingCount > 0 && (
-                <span className="px-2 py-0.5 rounded bg-gold-accent/20 border border-gold-accent/40 font-mono text-xs font-bold text-gold-bright">
-                  {waitingCount} WAITING
-                </span>
-              )}
-            </div>
-            <h2 className="font-working-title text-lg md:text-xl font-semibold text-on-surface mt-0.5">
-              Active Inquiries, Pitches &amp; Bookings ({activeDealCount + waitingCount})
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-working-title text-lg md:text-xl font-semibold text-on-surface">
+              Inquiries, pitches &amp; bookings ({activeDealCount + waitingCount})
             </h2>
+            {waitingCount > 0 && (
+              <span className="px-2 py-0.5 rounded bg-gold-accent/20 border border-gold-accent/40 font-mono text-xs font-bold text-gold-bright">
+                {waitingCount} WAITING
+              </span>
+            )}
           </div>
 
           {/* 1-Tap Lens Filter Pills for the Master CRM Feed */}
@@ -326,6 +251,58 @@ export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
             </div>
           )}
         </div>
+      </div>
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => onSelectLens?.("owner")}
+          className="text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Owner Inventory</span>
+            <Building2 size={15} className="text-gold-accent" aria-hidden="true" />
+          </div>
+          <div className="font-mono text-2xl font-bold text-on-surface tabular-nums mt-1">
+            {safeListings.length}
+          </div>
+          <div className="font-mono text-xs text-gold-accent mt-1 group-hover:underline">
+            {publishedListings.length} live · {draftListings.length} draft →
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectLens?.("broker")}
+          className="text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Broker Pipeline</span>
+            <Briefcase size={15} className="text-gold-accent" aria-hidden="true" />
+          </div>
+          <div className="font-mono text-2xl font-bold text-on-surface tabular-nums mt-1">
+            {activePitches.length}
+          </div>
+          <div className="font-mono text-xs text-gold-accent mt-1 group-hover:underline">
+            {safePitches.length} total mandates →
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectLens?.("buyer")}
+          className="text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Seeker Board</span>
+            <Search size={15} className="text-gold-accent" aria-hidden="true" />
+          </div>
+          <div className="font-mono text-2xl font-bold text-on-surface tabular-nums mt-1">
+            {safeSavedIds.length}
+          </div>
+          <div className="font-mono text-xs text-gold-accent mt-1 group-hover:underline">
+            {savedSpaces.length} matched in catalogue →
+          </div>
+        </button>
       </div>
     </section>
   );

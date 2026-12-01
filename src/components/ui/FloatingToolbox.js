@@ -682,15 +682,16 @@ export default function FloatingToolbox({ showTrigger = true }) {
           {/* Mode options */}
           <div style={{ padding: "9px 9px 7px", display: "flex", flexDirection: "column", gap: 5 }}>
             {[
-              { key: "dark",          label: "Dark Mode",     desc: "Cosmic default",        dot: "var(--surface2)", dotBorder: "rgba(var(--text-primary-rgb), 0.18)" },
-              { key: "light",         label: "Light / White Lens", desc: "Clean corporate preview", dot: "var(--paper-01)", dotBorder: "rgba(var(--text-primary-rgb),0.25)" },
-              { key: "high-contrast", label: "High Contrast", desc: "Maximum readability",   dot: "var(--accent)", dotBorder: "rgba(var(--accent-rgb), 0.4)" },
-            ].map(({ key, label, desc, dot, dotBorder }) => (
+              { key: "dark", label: "Dark Mode", dot: "var(--surface2)", dotBorder: "rgba(var(--text-primary-rgb), 0.18)" },
+              { key: "light", label: "Light / White Lens", dot: "var(--paper-01)", dotBorder: "rgba(var(--text-primary-rgb),0.25)" },
+              { key: "high-contrast", label: "High Contrast", dot: "var(--accent)", dotBorder: "rgba(var(--accent-rgb), 0.4)" },
+            ].map(({ key, label, dot, dotBorder }) => (
               <button
                 key={key}
                 onClick={() => changeMode(key)}
+                aria-pressed={mode === key}
                 style={{
-                  width: "100%",
+                  width: "100%", minHeight: 44,
                   background: mode === key ? "rgba(var(--accent-rgb), 0.09)" : "rgba(var(--text-primary-rgb), 0.025)",
                   border: `1px solid ${mode === key ? "rgba(var(--accent-rgb), 0.3)" : "rgba(var(--text-primary-rgb), 0.06)"}`,
                   borderRadius: 5, padding: "8px 10px",
@@ -701,9 +702,6 @@ export default function FloatingToolbox({ showTrigger = true }) {
                 <div style={{ flex: 1 }}>
                   <div style={{ fontFamily: "var(--font-body)", fontSize: 12, color: mode === key ? "var(--accent)" : "var(--text-primary)", fontWeight: mode === key ? 600 : 400, lineHeight: 1.3 }}>
                     {label}
-                  </div>
-                  <div style={{ fontFamily: "var(--font-body)", fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.3, marginTop: 1 }}>
-                    {desc}
                   </div>
                 </div>
                 {mode === key && <span style={{ color: "var(--accent)", fontSize: 12, marginLeft: "auto" }}>✓</span>}
@@ -717,7 +715,7 @@ export default function FloatingToolbox({ showTrigger = true }) {
               onClick={toggleLite}
               aria-pressed={lite}
               style={{
-                width: "100%",
+                width: "100%", minHeight: 44,
                 background: lite ? "rgba(var(--accent-rgb), 0.09)" : "rgba(var(--text-primary-rgb), 0.025)",
                 border: `1px solid ${lite ? "rgba(var(--accent-rgb), 0.3)" : "rgba(var(--text-primary-rgb), 0.06)"}`,
                 borderRadius: 5, padding: "8px 10px",
@@ -726,10 +724,7 @@ export default function FloatingToolbox({ showTrigger = true }) {
             >
               <div style={{ flex: 1 }}>
                 <div style={{ fontFamily: "var(--font-body)", fontSize: 12, color: lite ? "var(--accent)" : "var(--text-primary)", fontWeight: lite ? 600 : 400, lineHeight: 1.3 }}>
-                  Lite Mode {lite ? "· On" : "· Off"}
-                </div>
-                <div style={{ fontFamily: "var(--font-body)", fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.3, marginTop: 1 }}>
-                  Stops animations for older devices
+                  Lite Mode <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>· Turns off animations</span>
                 </div>
               </div>
               <span style={{
@@ -753,7 +748,7 @@ export default function FloatingToolbox({ showTrigger = true }) {
               onClick={toggleSimple}
               aria-pressed={simple}
               style={{
-                width: "100%",
+                width: "100%", minHeight: 44,
                 background: simple ? "rgba(var(--accent-rgb), 0.09)" : "rgba(var(--text-primary-rgb), 0.025)",
                 border: `1px solid ${simple ? "rgba(var(--accent-rgb), 0.3)" : "rgba(var(--text-primary-rgb), 0.06)"}`,
                 borderRadius: 5, padding: "8px 10px",
@@ -762,10 +757,7 @@ export default function FloatingToolbox({ showTrigger = true }) {
             >
               <div style={{ flex: 1 }}>
                 <div style={{ fontFamily: "var(--font-body)", fontSize: 12, color: simple ? "var(--accent)" : "var(--text-primary)", fontWeight: simple ? 600 : 400, lineHeight: 1.3 }}>
-                  Simple Mode {simple ? "· On" : "· Off"}
-                </div>
-                <div style={{ fontFamily: "var(--font-body)", fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.3, marginTop: 1 }}>
-                  Fewer words. Nothing is removed
+                  Simple Mode <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>· Shorter copy</span>
                 </div>
               </div>
               <span style={{

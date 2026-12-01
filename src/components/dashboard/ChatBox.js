@@ -1179,7 +1179,7 @@ export default function ChatBox({
         <div className="w-full max-w-md mx-auto my-auto bg-surface border border-gold-accent/30 rounded-xl p-5 sm:p-6">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="inline-block text-[12px] font-mono uppercase tracking-widest text-gold-bright bg-gold-accent/15 border border-gold-accent/40 px-2 py-1 rounded">
-              {isRequestSender ? "Awaiting response" : "Connect request"}
+              {isRequestSender ? "Waiting for a reply" : "Connect request"}
             </span>
             {recipientLensBadge && (
               <span className="inline-block text-[12px] font-mono uppercase tracking-wider text-gold-accent bg-surface-alt border border-gold-accent/35 px-2 py-1 rounded">
@@ -1335,21 +1335,20 @@ export default function ChatBox({
               disabled={pendingBusy || !onUnarchive}
               className="mt-3 w-full min-h-11 py-2.5 rounded-lg border border-gold-accent/50 text-gold-accent font-mono text-[12px] uppercase tracking-widest hover:bg-gold-accent/10 transition disabled:opacity-50"
             >
-              {pendingBusy ? "Working…" : "Reopen (restarts 30-day clock)"}
+              {pendingBusy ? "Working…" : "Reopen request"}
             </button>
+          )}
+          {deal.archived_at && !deal.pending_clock_reset_at && (
+            <p className="mt-2 text-xs text-text-secondary">Reopening restarts the 30-day clock.</p>
           )}
 
           <div className="h-px bg-surface-variant my-5" />
 
           {isRequestSender ? (
             <>
-              {/* No countdown, no deadline. Requests do not expire (§40.15) —
-                  owners are often genuinely busy and a lead should not be
-                  destroyed by a timer. The sender gets a release valve
-                  instead. */}
-              <p className="text-sm text-text-secondary mb-5">
-                Your Connect has been delivered and this request stays open until they
-                answer. Connects are spent on sending, and aren&apos;t returned.
+              <p className="mb-3 text-sm text-text-secondary">
+                Withdrawing closes the request for both of you.
+                {!deal.open_gate_inbound && " Your spent Connect is not returned."}
               </p>
               <button
                 onClick={async () => {
@@ -1360,18 +1359,14 @@ export default function ChatBox({
                 disabled={pendingBusy || !onWithdrawRequest}
                 className="w-full py-3 rounded-lg border border-white/15 text-text-secondary font-mono text-xs uppercase tracking-widest hover:text-on-surface hover:border-white/30 transition disabled:opacity-50"
               >
-                {pendingBusy ? "Working…" : "Withdraw this request"}
+                {pendingBusy ? "Working…" : "Withdraw request"}
               </button>
-              <p className="text-[12px] text-text-muted mt-2">
-                Withdrawing closes the request on both sides. Your Connect is not returned.
-              </p>
             </>
           ) : (
             <>
-              <p className="text-sm text-text-secondary mb-5">
-                Accepting opens the chat for both of you. Declining closes it; they are told,
-                and their Connect is not returned. Take the time you need; nothing here
-                expires on a short timer.
+              <p className="mb-3 text-sm text-text-secondary">
+                Accepting opens the chat. Declining closes the request and notifies the sender.
+                {!deal.open_gate_inbound && " Their spent Connect is not returned."}
               </p>
               {/* A-134 — an owner accepting a broker is handing over how the
                   listing is run, with no veto afterwards. Said before the click. */}
@@ -1390,7 +1385,7 @@ export default function ChatBox({
                   disabled={pendingBusy}
                   className="flex-1 py-3 rounded-lg bg-gold-accent text-background font-mono text-xs uppercase tracking-widest font-bold hover:bg-gold-bright transition disabled:opacity-50"
                 >
-                  {pendingBusy ? "Working…" : "Accept"}
+                  {pendingBusy ? "Working…" : "Accept request"}
                 </button>
                 <button
                   onClick={async () => {

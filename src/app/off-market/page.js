@@ -100,11 +100,11 @@ export default function OffMarketPage() {
   });
 
   return (
-    <main className="min-h-screen bg-background text-on-surface px-4 py-16 md:px-8">
+    <main className="min-h-dvh bg-background text-on-surface px-4 py-8 md:px-8 md:py-14">
       <div className="mx-auto max-w-5xl">
-        <Link href="/property" className="font-label-caps text-xs tracking-[0.12em] text-gold-accent">← LIVE DIRECTORY</Link>
-        <div className="mt-10 flex flex-wrap items-center gap-3">
-          <p className="font-label-caps text-xs tracking-[0.12em] text-gold-accent">AUTHENTICATED OFF-MARKET</p>
+        <Link href="/property" className="inline-flex min-h-11 items-center font-label-caps text-xs uppercase tracking-[0.12em] text-gold-accent">← Live directory</Link>
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h1 className="font-display-md text-3xl text-balance sm:text-4xl md:text-5xl">Off-market spaces</h1>
           <InfoTip tipId="offMarketVault" label="About Off-Market Vault" />
           {(pioneerAccessBadge || vaultDecision.badgeText) && (
             <span
@@ -116,13 +116,8 @@ export default function OffMarketPage() {
             </span>
           )}
         </div>
-        <h1 className="mt-3 font-display-md text-4xl md:text-6xl">Quiet inventory, kept private.</h1>
-        <p className="mt-4 max-w-2xl text-text-secondary leading-relaxed">
-          Withdrawn listings are not part of the ordinary public directory. This surface is limited to entitled Universe seekers ({UNIVERSE_MONTHLY_PRICE_LABEL}) and asset owners, with contact shown only when Quietly open to offers is enabled. <InfoTip tipId="whisperPricing" label="About whisper pricing" />
-        </p>
-
         {state === "loading" && (
-          <div className="mt-10 grid gap-5 md:grid-cols-2" aria-busy="true" aria-label="Loading private inventory">
+          <div className="mt-6 grid gap-5 md:grid-cols-2" aria-busy="true" aria-label="Loading private inventory">
             {[1, 2].map((n) => (
               <div key={n} aria-hidden="true" className="rounded border border-surface-variant bg-surface-alt/60 p-5 animate-pulse space-y-3">
                 <div className="h-3 w-32 rounded bg-gold-accent/20" />
@@ -134,57 +129,55 @@ export default function OffMarketPage() {
           </div>
         )}
         {state === "auth" && (
-          <div className="mt-12 rounded border border-surface-variant bg-surface-alt/90 p-8 text-center max-w-xl mx-auto shadow-[var(--shadow-glow-soft)]">
-            <p className="font-label-caps text-xs tracking-[0.14em] text-gold-accent uppercase mb-2">RESTRICTED OFF-MARKET VAULT</p>
-            <h2 className="text-2xl font-display-md text-on-surface mb-3">Sign in with an entitled account</h2>
-            <p className="text-sm text-text-secondary leading-relaxed mb-6">
-              The Off-Market Vault contains confidential whisper inventory and unlisted trophy assets. Sign in with a Universe tier account or manage your own off-market spaces.
+          <div className="mt-6 rounded border border-surface-variant bg-surface-alt/90 p-5 sm:p-8 max-w-xl shadow-[var(--shadow-glow-soft)]">
+            <h2 className="text-2xl font-display-md text-on-surface mb-2">Sign in to view private listings</h2>
+            <p className="text-sm text-text-secondary leading-relaxed mb-5">
+              For Universe seekers and owners of unlisted spaces.
             </p>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-              <Link href="/login" className="min-h-11 w-full sm:w-auto px-6 rounded bg-gold-accent font-label-caps text-xs font-bold tracking-widest text-background flex items-center justify-center">
-                SIGN IN TO VAULT
+            <div className="flex flex-col sm:flex-row items-center gap-3">
+              <Link href="/login" className="min-h-11 w-full sm:w-auto px-6 rounded bg-gold-accent font-label-caps text-xs font-bold uppercase tracking-widest text-background flex items-center justify-center">
+                Sign in
               </Link>
               <Link
                 href="/pricing/seeker"
                 onClick={() => logPaywallConversionIntent({ feature: "off_market_vault", role: "seeker", tier: "universe", source: "/off-market", phase: monetizationPhase })}
                 className="min-h-11 w-full sm:w-auto px-6 rounded border border-border hover:border-gold-accent font-label-caps text-xs tracking-widest text-text-secondary hover:text-gold-accent flex items-center justify-center transition-colors"
               >
-                VIEW UNIVERSE PLAN
+                Universe plan · {UNIVERSE_MONTHLY_PRICE_LABEL}
               </Link>
             </div>
           </div>
         )}
-        {state === "error" && <p className="mt-12 border border-error/40 bg-surface-alt p-5 text-text-secondary">Private inventory is temporarily unavailable.</p>}
+        {state === "error" && <p className="mt-6 border border-error/40 bg-surface-alt p-5 text-text-secondary">Private listings are temporarily unavailable.</p>}
         {state === "ready" && properties.length === 0 && (
           !isUniverseSeeker ? (
-            <div className="mt-12 rounded border border-gold-accent/30 bg-surface-alt/90 p-8 text-center max-w-xl mx-auto shadow-[var(--shadow-glow-soft)]">
-              <p className="font-label-caps text-xs tracking-[0.14em] text-gold-accent uppercase mb-2">UNIVERSE EXCLUSIVE SURFACE</p>
-              <h2 className="text-2xl font-display-md text-on-surface mb-3">Off-Market Vault Locked</h2>
-              <p className="text-sm text-text-secondary leading-relaxed mb-6">
-                Your current account is on the {userTier.toUpperCase()} tier. The full Off-Market Vault is accessible exclusively to Universe tier seekers. Any unlisted properties you own will appear here automatically.
+            <div className="mt-6 rounded border border-gold-accent/30 bg-surface-alt/90 p-5 sm:p-8 max-w-xl shadow-[var(--shadow-glow-soft)]">
+              <h2 className="text-2xl font-display-md text-on-surface mb-2">Browse with Universe</h2>
+              <p className="text-sm text-text-secondary leading-relaxed mb-5">
+                Your plan is <span className="capitalize">{userTier}</span>. Any unlisted spaces you own appear here.
               </p>
               <Link
                 href="/pricing/seeker"
                 onClick={() => logPaywallConversionIntent({ feature: "off_market_vault", role: "seeker", tier: "universe", source: "/off-market", phase: monetizationPhase })}
                 className="min-h-11 px-6 rounded bg-gold-accent font-label-caps text-xs font-bold tracking-widest text-background inline-flex items-center justify-center"
               >
-                UPGRADE TO UNIVERSE
+                Universe plan · {UNIVERSE_MONTHLY_PRICE_LABEL}
               </Link>
             </div>
           ) : (
-            <p className="mt-12 border border-surface-variant bg-surface-alt p-5 text-text-secondary">No off-market properties are available to this account yet.</p>
+            <p className="mt-6 border border-surface-variant bg-surface-alt p-5 text-text-secondary">No off-market spaces available yet.</p>
           )
         )}
 
         {state === "ready" && properties.length > 0 && (
-          <div className="mt-10 grid gap-5 md:grid-cols-2">
+          <div className="mt-6 grid gap-5 md:grid-cols-2">
             {properties.map((property) => (
               <article key={property.id} className="rounded border border-surface-variant bg-surface-alt/80 p-5 shadow-[var(--shadow-glow-soft)]">
                 <p className="font-label-caps text-[12px] tracking-[0.12em] text-text-secondary">OFF-MARKET · {property.spaceCategory || property.type || "PROPERTY"}</p>
                 <h2 className="mt-3 text-2xl text-on-surface">{property.title}</h2>
                 <p className="mt-2 text-sm text-text-secondary">{property.location || "Philippines"}</p>
                 <div className="mt-6 flex flex-wrap items-center gap-3">
-                  <span className="rounded border border-surface-variant px-3 py-2 font-label-caps text-[12px] tracking-widest text-text-secondary">VIEW-ONLY BRIEFING</span>
+                  <InfoTip tipId="whisperPricing" label="About whisper pricing" />
                   {property.contactAvailable ? (
                     <button
                       type="button"
@@ -201,10 +194,10 @@ export default function OffMarketPage() {
                         setSendState("idle");
                       }}
                     >
-                      REQUEST CONTACT · 1 CONNECT
+                      Request contact · 1 Connect
                     </button>
                   ) : (
-                    <span className="rounded border border-surface-variant px-3 py-2 font-label-caps text-[12px] tracking-widest text-text-secondary" title="Contact appears here when the owner enables Quietly open to offers for this listing">CONTACT DISABLED</span>
+                    <span className="text-xs text-text-secondary">Owner hasn’t opened contact.</span>
                   )}
                 </div>
               </article>
