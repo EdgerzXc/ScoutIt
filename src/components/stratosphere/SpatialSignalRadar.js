@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState, useCallback } from "react";
 import maplibregl from "@/lib/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
 import MapCreditControl from "@/components/maps/MapCreditControl";
+import { resolveVectorBasemap } from "@/components/maps/basemapVector";
 import { isWebglSupported } from "@/lib/webglCheck";
 import {
   generateBeaconGeoJSON,
@@ -110,25 +111,27 @@ export default function SpatialSignalRadar({
 
     map.on("load", () => {
       /* ── SUBDUED 3D BUILDINGS ── */
-      if (map.getSource("carto")) {
+      const vectorBasemap = resolveVectorBasemap(map);
+      if (vectorBasemap?.sourceId) {
+        const heightExpr = vectorBasemap.heightExpr;
         map.addLayer({
           id: "carto-buildings-3d",
           type: "fill-extrusion",
-          source: "carto",
-          "source-layer": "building",
+          source: vectorBasemap.sourceId,
+          "source-layer": vectorBasemap.buildingLayer,
           minzoom: 12,
           filter: ["!=", ["get", "hide_3d"], true],
           paint: {
             "fill-extrusion-color": [
               "interpolate",
               ["linear"],
-              ["coalesce", ["get", "render_height"], 10],
+              heightExpr,
               0, "#121212",
               60, "#221d15",
               180, "#3a2d12",
             ],
-            "fill-extrusion-height": ["coalesce", ["get", "render_height"], 10],
-            "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+            "fill-extrusion-height": heightExpr,
+            "fill-extrusion-base": vectorBasemap.minHeightExpr,
             "fill-extrusion-opacity": 0.82,
           },
         });

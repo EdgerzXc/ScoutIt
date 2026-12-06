@@ -88,6 +88,8 @@ export default function BrokerDossierIdentity({ identity, record = null, credent
       <div className="profile-left-column">
         <div
           className="detail-avatar"
+          role="img"
+          aria-label={identity.name ? `Portrait of ${identity.name}` : "Advisor portrait"}
           style={{ backgroundImage: identity.image ? `url(${identity.image})` : undefined }}
         />
 

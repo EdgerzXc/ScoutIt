@@ -34,7 +34,7 @@ describe("A-029 Truthful Voice and Display Typography Contract", () => {
     expect(layout).toContain("Property and space intelligence platform for the Philippines");
     expect(footer).toContain("Space intelligence for the Philippines");
     expect(home).toContain("Space intelligence technology and spatial commerce for the Philippines");
-    expect(home).toContain("Architectural briefings, verified ground data, and named sources.");
+    expect(home).toContain("Architectural briefings, source-labeled facts, and named records.");
     expect(terms).toContain("The terms of service for ScoutIt");
     expect(jsonLd).toContain("ScoutIt is a property and space intelligence platform in the Philippines");
   });

@@ -57,6 +57,8 @@ export default function ComparisonMatrix({ properties, onClose }) {
               <div key={p.id} className="matrix-cell">
                 <div 
                   className="matrix-image" 
+                  role={p.image ? "img" : undefined}
+                  aria-label={p.image ? (p.title || "Compared property") : undefined}
                   style={{ backgroundImage: `url(${p.image || ''})` }}
                 >
                   {!p.image && <span className="no-image">No Image</span>}

@@ -9,6 +9,8 @@ import {
   scoutIdFor,
   capacityCheck,
   POSTABLE_SIGNAL_TYPES,
+  isSignalTypeAllowedForProfile,
+  roleRequirementMessageForSignalType,
 } from "@/lib/communityPosting";
 import {
   listLiveSignals,
@@ -182,7 +184,7 @@ export async function POST(request) {
     try {
       const { data } = await supabaseAdmin
         .from("user_profiles")
-        .select("role, active_roles, is_shadowbanned, archived_at")
+        .select("role, primary_mode, active_roles, provider_type, is_shadowbanned, archived_at")
         .eq("id", userId)
         .maybeSingle();
       profile = data || null;
@@ -201,6 +203,16 @@ export async function POST(request) {
           ok: false,
           error: "Your account is restricted from posting community signals.",
           code: "ACCOUNT_RESTRICTED",
+        },
+        { status: 403 }
+      );
+    }
+    if (!isSignalTypeAllowedForProfile(normalized.signalType, profile)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "ROLE_REQUIRED",
+          error: roleRequirementMessageForSignalType(normalized.signalType),
         },
         { status: 403 }
       );

@@ -157,7 +157,7 @@ export default function CommunityConnectModal({
         ) : (
           <form onSubmit={handleSubmit} className="ccm-form">
             <div className="ccm-signal-summary">
-              <span className="ccm-target-kicker">{signal.district.toUpperCase()}</span>
+              <span className="ccm-target-kicker">{String(signal.district || signal.city || "Metro Manila").toUpperCase()}</span>
               <h4 className="ccm-target-title">{signal.title}</h4>
               <div className="ccm-target-meta">
                 <span>Posted by: {signal.author?.name || signal.author?.scoutId}</span>
@@ -189,7 +189,7 @@ export default function CommunityConnectModal({
               ) : null}
               {isTerminal ? (
                 <p className="ccm-sample-note" role="note">
-                  SIGNAL {signal.terminalState.toUpperCase()}: No longer active.
+                  SIGNAL {String(signal.terminalState || "").toUpperCase()}: No longer active.
                 </p>
               ) : null}
             </div>
@@ -242,7 +242,7 @@ export default function CommunityConnectModal({
                     : isFull
                     ? "ANSWERS FULL"
                     : isTerminal
-                    ? `SIGNAL ${signal.terminalState.toUpperCase()}`
+                    ? `SIGNAL ${String(signal.terminalState || "").toUpperCase()}`
                     : submitting
                     ? "SENDING..."
                     : "SEND (1 CONNECT)"}

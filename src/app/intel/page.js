@@ -394,7 +394,7 @@ export default function IntelPage() {
                 <div className="featured-image-wrapper">
                   {featuredArticle.image ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
-                    <img src={featuredArticle.image} alt={featuredArticle.title} className="featured-image-new transition-transform duration-700 hover:scale-105" />
+                    <img src={featuredArticle.image} alt={featuredArticle.title || "Featured market briefing"} className="featured-image-new transition-transform duration-700 hover:scale-105" />
                   ) : (
                     <ImagePlaceholder className="featured-image-new" label={featuredArticle.title} minimal />
                   )}
@@ -488,7 +488,7 @@ export default function IntelPage() {
                   <div className="article-image-container">
                     {art.image ? (
                       /* eslint-disable-next-line @next/next/no-img-element */
-                      <img src={art.image} alt={art.title} className="article-image" loading="lazy" />
+                      <img src={art.image} alt={art.title || "Market briefing cover"} className="article-image" loading="lazy" />
                     ) : (
                       <ImagePlaceholder className="article-image" label={art.title} />
                     )}
@@ -549,7 +549,7 @@ export default function IntelPage() {
           <div className="side-panel" onClick={(e) => e.stopPropagation()}>
             <button className="side-panel-close" aria-label="Close" onClick={() => setSidePanelArticle(null)}>✕</button>
             {sidePanelArticle.image && (
-              <div className="side-panel-image" style={{ backgroundImage: `url(${sidePanelArticle.image})` }}></div>
+              <div className="side-panel-image" role="img" aria-label={sidePanelArticle.title || "Market briefing cover"} style={{ backgroundImage: `url(${sidePanelArticle.image})` }}></div>
             )}
             <div className="side-panel-body">
               {sidePanelArticle.isSample ? <SampleIntelDisclosure /> : null}

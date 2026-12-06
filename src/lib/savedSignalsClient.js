@@ -24,7 +24,16 @@ export function getLocalSavedSignals() {
     const raw = localStorage.getItem(SAVED_SIGNALS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((item) => {
+      if (!item || typeof item !== "object") return item;
+      const resolvedType = item.signalType || item.signal_type || "looking_for";
+      return {
+        ...item,
+        signalType: resolvedType,
+        signal_type: resolvedType,
+      };
+    });
   } catch (err) {
     console.warn("[savedSignalsClient] Error reading local saved signals:", err);
     return [];
@@ -54,10 +63,12 @@ export function saveSignalLocally(signal) {
     const list = getLocalSavedSignals();
     const existingIndex = list.findIndex((s) => s.id === signal.id);
 
+    const resolvedType = signal.signalType || signal.signal_type || "looking_for";
     const snapshot = {
       id: signal.id,
       title: signal.title || "Untitled Signal",
-      signal_type: signal.signal_type || signal.signalType || "looking_for",
+      signalType: resolvedType,
+      signal_type: resolvedType,
       category: signal.category || "commercial",
       city: signal.city || "",
       district: signal.district || "",

@@ -7,6 +7,7 @@
 // styling systems, and a shared class would inherit five different parents.
 
 export const PRIVACY_POLICY_PATH = "/privacy";
+export const TERMS_OF_SERVICE_PATH = "/terms";
 
 export default function PrivacyNotice() {
   return (
@@ -21,6 +22,15 @@ export default function PrivacyNotice() {
       }}
     >
       By submitting, you agree to our{" "}
+      <a
+        href={TERMS_OF_SERVICE_PATH}
+        target="_blank"
+        rel="noopener noreferrer"
+        style={{ color: "var(--accent, var(--accent))", textDecoration: "underline" }}
+      >
+        Terms of Service
+      </a>{" "}
+      and acknowledge our{" "}
       <a
         href={PRIVACY_POLICY_PATH}
         target="_blank"

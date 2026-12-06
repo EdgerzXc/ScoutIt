@@ -20,6 +20,80 @@ export const POSTABLE_SIGNAL_TYPES = Object.freeze([
   SIGNAL_TYPES.COMMERCIAL_PROMOTION,
 ]);
 
+// Buyer / Seeker baseline options: any signed-in member can share what they
+// need, business expansion, opportunity, or market observations. Supply and
+// promotion types unlock only when the account holds the matching role.
+export const SEEKER_BASE_SIGNAL_TYPES = Object.freeze([
+  SIGNAL_TYPES.LOOKING_FOR,
+  SIGNAL_TYPES.BUSINESS_EXPANSION,
+  SIGNAL_TYPES.OPPORTUNITY,
+  SIGNAL_TYPES.MARKET_OBSERVATION,
+]);
+
+export function allowedSignalTypesForProfile(profile) {
+  const rawTokens = [
+    ...(Array.isArray(profile?.active_roles) ? profile.active_roles : []),
+    ...(Array.isArray(profile?.activeRoles) ? profile.activeRoles : []),
+    profile?.role,
+    profile?.primary_mode,
+    profile?.primaryMode,
+    profile?.provider_type,
+    profile?.providerType,
+  ];
+  const roles = new Set(
+    rawTokens
+      .filter((r) => typeof r === "string" && r.trim().length > 0)
+      .map((r) => r.trim().toLowerCase())
+  );
+
+  if (roles.has("admin") || roles.has("staff")) {
+    return [...POSTABLE_SIGNAL_TYPES];
+  }
+
+  const allowed = new Set(SEEKER_BASE_SIGNAL_TYPES);
+
+  if (roles.has("owner")) {
+    allowed.add(SIGNAL_TYPES.UPCOMING_SUPPLY);
+    allowed.add(SIGNAL_TYPES.COMMERCIAL_PROMOTION);
+  }
+  if (roles.has("broker") || roles.has("salesperson")) {
+    allowed.add(SIGNAL_TYPES.REPRESENTING_CLIENT);
+    allowed.add(SIGNAL_TYPES.UPCOMING_SUPPLY);
+    allowed.add(SIGNAL_TYPES.COMMERCIAL_PROMOTION);
+  }
+  if (roles.has("operator") || roles.has("co-operator") || roles.has("business")) {
+    allowed.add(SIGNAL_TYPES.UPCOMING_SUPPLY);
+    allowed.add(SIGNAL_TYPES.COMMERCIAL_PROMOTION);
+  }
+  if (
+    roles.has("provider") ||
+    roles.has("photographer") ||
+    roles.has("designer") ||
+    roles.has("researcher")
+  ) {
+    allowed.add(SIGNAL_TYPES.COMMERCIAL_PROMOTION);
+  }
+
+  return POSTABLE_SIGNAL_TYPES.filter((type) => allowed.has(type));
+}
+
+export function isSignalTypeAllowedForProfile(signalType, profile) {
+  return allowedSignalTypesForProfile(profile).includes(signalType);
+}
+
+export function roleRequirementMessageForSignalType(signalType) {
+  if (signalType === SIGNAL_TYPES.COMMERCIAL_PROMOTION) {
+    return "Commercial promotions require an Owner, Broker, Operator, or Service Provider role on your account.";
+  }
+  if (signalType === SIGNAL_TYPES.UPCOMING_SUPPLY) {
+    return "Upcoming space signals require an Owner, Broker, or Operator role on your account.";
+  }
+  if (signalType === SIGNAL_TYPES.REPRESENTING_CLIENT) {
+    return "Representing a Client signals require a Broker or Salesperson role on your account.";
+  }
+  return "Your current account role cannot post this signal type.";
+}
+
 export const IDENTITY_MODES = Object.freeze(["anonymous", "public", "organization"]);
 
 // ── Transaction intent (A-238 · GAP-94) ───────────────────────────────────
@@ -163,6 +237,8 @@ export function validateDraft(input = {}) {
       "BAD_TYPE",
       "Choose what kind of signal this is — demand, supply, opportunity, observation, expansion, or a labeled promotion."
     );
+  } else if (input.authorProfile && !isSignalTypeAllowedForProfile(input.signalType, input.authorProfile)) {
+    fail("ROLE_REQUIRED", roleRequirementMessageForSignalType(input.signalType));
   }
 
   const title = cleanStr(input.title, TITLE_MAX + 1);

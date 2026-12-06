@@ -87,7 +87,7 @@ const FOOTER_SECTIONS = [
       { label: "Owner Publishing Guide", href: "/tutorials/owner-publish" },
       { label: "Enterprise Solutions", href: "/enterprise" },
       { label: "Workspace Dashboard", href: "/dashboard" },
-      { label: "Direct Support", href: "/contact?topic=support", badge: "DESK" },
+      { label: "Contact & Support", href: "/contact?topic=support" },
     ],
   },
 ];
@@ -155,14 +155,8 @@ export default function Footer() {
                     {link.label}
                   </a>
                 ) : (
-                  <Link key={link.label} href={link.href} className={link.badge ? "footer-support-link" : undefined}>
+                  <Link key={link.label} href={link.href}>
                     <span>{link.label}</span>
-                    {link.badge && (
-                      <span className="footer-live-badge" aria-label="Support desk online">
-                        <span className="live-dot" aria-hidden="true" />
-                        {link.badge}
-                      </span>
-                    )}
                   </Link>
                 )
               )}

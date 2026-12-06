@@ -26,7 +26,8 @@ const ComparisonMatrix = dynamic(() => import("@/components/property/ComparisonM
 import { motion, AnimatePresence } from "framer-motion";
 import "./property.css";
 import { loadPublicCatalog } from "../../lib/cms/publicCatalog";
-import { matchesPropertyCategory, getAdaptivePriceBands, unitCategoryLabel } from "@/lib/unitCategory";
+import { matchesPropertyCategory, matchesUnitCategory, getAdaptivePriceBands, unitCategoryLabel } from "@/lib/unitCategory";
+import { isBuildingShell } from "@/lib/buildingShell";
 import { useSimpleMode } from "@/hooks/useSimpleMode";
 import { directorySecondaryCollapsed } from "@/lib/simpleModeSurfaces";
 import SimpleDetail from "@/components/ui/SimpleDetail";
@@ -74,9 +75,10 @@ function toCard(p, cat, fallbackHook) {
     beds:          p.beds,
     baths:         p.baths,
     floor_sqm:     p.floor_sqm,
-    image:         p.image || p.photos?.[0] || "",
+    image:         (typeof (p.image || p.photos?.[0]) === "string" ? (p.image || p.photos?.[0]).trim() : ""),
     hook:          p.hook || fallbackHook,
     is_sample:     p.is_sample === true,
+    is_building_shell: isBuildingShell(p),
     ...cardExtras(p),
   };
 }
@@ -480,11 +482,19 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
     }
     // Price Band filter — buckets by internal price magnitude; no amounts shown.
     if (selectedPriceBands.length > 0) {
+      const candidatePrices = [];
       const pPrice = parsePrice(p.listed_price);
-      if (pPrice === null) return false; // no price on record → excluded when banding
+      if (pPrice !== null) candidatePrices.push(pPrice);
+      const units = Array.isArray(p.units_inventory) ? p.units_inventory : [];
+      units.forEach((u) => {
+        if (selectedSectors.length > 0 && !matchesUnitCategory(u, p, selectedSectors)) return;
+        const unitPrice = parsePrice(u?.details?.nightly_rate) ?? parsePrice(u?.price);
+        if (unitPrice !== null) candidatePrices.push(unitPrice);
+      });
+      if (candidatePrices.length === 0) return false;
       const inBand = selectedPriceBands.some(label => {
         const band = activePriceBands.find(b => b.label === label);
-        return band && pPrice >= band.min && pPrice < band.max;
+        return band && candidatePrices.some((priceVal) => priceVal >= band.min && priceVal < band.max);
       });
       if (!inBand) return false;
     }
@@ -525,20 +535,25 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
     searchQuery,
   ]);
 
+  // Whole-building directory excludes unverified hollow building shells;
+  // child units inside those shells remain discoverable in Units & Stays view.
+  const visibleRawBuildings = useMemo(
+    () => rawProperties.filter((p) => !isBuildingShell(p)),
+    [rawProperties]
+  );
+  const visibleBuildings = useMemo(
+    () => filteredProperties.filter((p) => !isBuildingShell(p)),
+    [filteredProperties]
+  );
+
   // Flattened Units collection for Unit-level Discovery (A-154)
   const flattenedUnits = useMemo(() => {
     const list = [];
     filteredProperties.forEach((p) => {
       const units = p.units_inventory || [];
       units.forEach((u) => {
-        if (selectedSectors.length > 0) {
-          const matches = selectedSectors.some((sec) => {
-            const normSec = sec === "Venues/Events" ? "venues" : sec.toLowerCase();
-            const uCat = (u.unit_category || u.unitCategory || "").toLowerCase();
-            const pCat = (p.spaceCategory || "").toLowerCase();
-            return uCat === normSec || pCat === normSec;
-          });
-          if (!matches) return;
+        if (selectedSectors.length > 0 && !matchesUnitCategory(u, p, selectedSectors)) {
+          return;
         }
         list.push({
           parent: p,
@@ -942,8 +957,8 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
               )}
 
               {/* Granularity Switcher: Buildings vs Units (A-154) */}
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px", flexWrap: "wrap", gap: "10px", maxWidth: "100%" }}>
+                <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px", maxWidth: "100%" }}>
                   <button
                     type="button"
                     onClick={() => setGranularity("buildings")}
@@ -1115,7 +1130,8 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                 {granularity === "units" ? (
                   flattenedUnits.length > 0 ? (
                     flattenedUnits.map(({ parent: p, unit: u, id }) => {
-                      const unitPhoto = (Array.isArray(u.photos) && u.photos.length > 0 ? u.photos[0] : (u.image || u.photo)) || p.image;
+                      const rawUnitPhoto = (Array.isArray(u.photos) && u.photos.length > 0 ? u.photos[0] : (u.image || u.photo)) || p.image;
+                      const unitPhoto = typeof rawUnitPhoto === "string" ? rawUnitPhoto.trim() : "";
                       const unitTitle = u.name || `${p.title} - Unit ${u.unit_number || ""}`;
                       const uCat = u.unit_category || u.unitCategory || p.spaceCategory;
                       const uPurpose = u.listing_purpose || u.listingPurpose;
@@ -1126,7 +1142,7 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                               <span className="property-city-badge">{p.city}</span>
                               {unitPhoto ? (
                                 /* eslint-disable-next-line @next/next/no-img-element */
-                                <img src={unitPhoto} alt={unitTitle} className="property-card-img" loading="lazy" decoding="async" />
+                                <img src={unitPhoto} alt={`${unitTitle}${p.city ? ` in ${p.city}` : ""}`} className="property-card-img" loading="lazy" decoding="async" />
                               ) : (
                                 <ImagePlaceholder className="property-card-img" label={unitTitle} />
                               )}
@@ -1147,8 +1163,8 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                                   uPurpose ? uPurpose.toUpperCase() : null,
                                   u.size ? `${u.size} sqm` : null,
                                   u.bedrooms ? `${u.bedrooms} BR` : null,
-                                  u.details?.wifi_speed_mbps ? `${u.details.wifi_speed_mbps} Mbps WiFi` : null,
-                                  u.details?.min_stay_nights ? `Min ${u.details.min_stay_nights} Nights` : null,
+                                  (u.details?.wifi_speed || u.details?.wifi_speed_mbps) ? `${u.details.wifi_speed || u.details.wifi_speed_mbps} Mbps WiFi` : null,
+                                  (u.details?.min_stay || u.details?.min_stay_nights) ? `Min ${u.details.min_stay || u.details.min_stay_nights} Nights` : null,
                                 ].filter(Boolean);
                                 const visibleBadges = suiteBadges.slice(0, 4);
                                 const extraBadges = suiteBadges.length - visibleBadges.length;
@@ -1185,12 +1201,12 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                         className="founding-cta"
                         style={{ marginTop: "16px", cursor: "pointer", background: "none", border: "1px solid var(--accent-muted)" }}
                       >
-                        View Buildings & Estates ({filteredProperties.length} available) →
+                        View Buildings & Estates ({visibleBuildings.length} available) →
                       </button>
                     </div>
                   )
-                ) : filteredProperties.length > 0 ? (
-                  filteredProperties.map(p => {
+                ) : visibleBuildings.length > 0 ? (
+                  visibleBuildings.map(p => {
                     const specBadges = getCardSpecBadges(p);
                     return (
                     <motion.div key={p.id} variants={cardVariants}>
@@ -1201,7 +1217,7 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                             { }
                             {p.image ? (
                               /* eslint-disable-next-line @next/next/no-img-element */
-                              <img src={p.image} alt="" className="property-card-img" loading="lazy" decoding="async" />
+                              <img src={p.image} alt={`${p.title || "Property"}${p.city ? ` in ${p.city}` : ""}`} className="property-card-img" loading="lazy" decoding="async" />
                             ) : (
                               <ImagePlaceholder className="property-card-img" label={p.title} />
                             )}
@@ -1319,7 +1335,7 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                         Retry Connection →
                       </button>
                     </div>
-                  ) : rawProperties.length === 0 ? (
+                  ) : visibleRawBuildings.length === 0 ? (
                     <div className="directory-empty">
                       <h2>The first spaces are being verified</h2>
                       <p>
@@ -1340,7 +1356,7 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                         className="founding-cta"
                         style={{ marginTop: "16px", cursor: "pointer", background: "none", border: "1px solid var(--accent-muted)" }}
                       >
-                        Reset all filters ({rawProperties.length} spaces available) →
+                        Reset all filters ({visibleRawBuildings.length} spaces available) →
                       </button>
                     </div>
                   )

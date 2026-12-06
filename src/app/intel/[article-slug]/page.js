@@ -200,7 +200,7 @@ export default async function IntelArticlePage({ params, searchParams }) {
           </nav>
         ) : null}
         {/* Dynamic Hero Banner */}
-        <section className="article-hero" style={{ backgroundImage: `url(${article.image})` }}>
+        <section className="article-hero" role="img" aria-label={article.title || "Market briefing cover"} style={{ backgroundImage: `url(${article.image})` }}>
           <div className="hero-overlay"></div>
           <div className="hero-content">
             {article.isSample ? <SampleIntelDisclosure /> : null}
@@ -338,7 +338,7 @@ export default async function IntelArticlePage({ params, searchParams }) {
             {related.map((rel) => (
               <Link href={`/intel/${rel.slug}`} key={rel.slug} style={{textDecoration: 'none'}}>
                 <HoverCard className="related-card flex flex-col h-full bg-surface-alt border border-surface-variant overflow-hidden">
-                  <div className="related-img-wrap" style={{ backgroundImage: `url(${rel.image})` }}></div>
+                  <div className="related-img-wrap" role="img" aria-label={rel.title || "Related briefing cover"} style={{ backgroundImage: `url(${rel.image})` }}></div>
                   <div className="related-card-body">
                     <span className="related-cat">{rel.category}</span>
                     <h4>{rel.title}</h4>

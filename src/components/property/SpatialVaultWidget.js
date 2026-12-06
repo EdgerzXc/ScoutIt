@@ -195,18 +195,20 @@ export default function SpatialVaultWidget({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={realHeatmap}
-              alt="Owner-supplied drone heatmap analysis"
+              alt={isSample ? "Sample aerial reference photograph" : "Owner-supplied aerial heatmap"}
               className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
               onError={() => setFailedImages((current) => new Set(current).add(realHeatmap))}
             />
             <div className="absolute inset-0 bg-gradient-to-t from-background/80 via-transparent to-transparent pointer-events-none" />
             <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between pointer-events-none">
               <span className="font-mono text-[12px] uppercase tracking-wider text-text-primary bg-background/90 px-2.5 py-1 rounded border border-border backdrop-blur">
-                Rooftop Solar & Thermal Exposure Map
+                {isSample ? "Sample Aerial Reference" : "Owner Aerial Reference"}
               </span>
-              <span className="font-mono text-[12px] uppercase tracking-wider text-gold-accent bg-background/90 px-2 py-1 rounded border border-gold-accent/30 backdrop-blur">
-                Verified Sensor Flight
-              </span>
+              {!isSample && (
+                <span className="font-mono text-[12px] uppercase tracking-wider text-gold-accent bg-background/90 px-2 py-1 rounded border border-gold-accent/30 backdrop-blur">
+                  Owner Supplied
+                </span>
+              )}
             </div>
           </div>
         </section>
@@ -233,7 +235,7 @@ export default function SpatialVaultWidget({
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={plan.url}
-                        alt=""
+                        alt={plan.name ? `${plan.name} preview` : (isSample ? "Sample architectural reference" : "Property floor plan")}
                         loading="lazy"
                         className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                       />

@@ -14,12 +14,25 @@ const TIER_CONFIG = {
 };
 
 const ROLE_LABELS = {
-  buyer:     "Seeker",
-  owner:     "Owner",
-  broker:    "Broker",
-  provider:  "Provider",
-  exploring: "Explorer",
+  buyer:         "Seeker",
+  seeker:        "Seeker",
+  owner:         "Owner",
+  operator:      "Operator",
+  broker:        "Broker",
+  salesperson:   "Salesperson",
+  provider:      "Provider",
+  photographer:  "Photographer",
+  designer:      "Designer",
+  researcher:    "Researcher",
+  event_planner: "Event Planner",
+  exploring:     "Explorer",
 };
+
+function formatRoleLabel(role) {
+  const key = String(role || "").trim().toLowerCase();
+  if (ROLE_LABELS[key]) return ROLE_LABELS[key];
+  return key ? key.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "";
+}
 
 export default function ProfileBaseLayer({
   profile,
@@ -53,7 +66,7 @@ export default function ProfileBaseLayer({
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
             src={profile.avatar_url}
-            alt={profile.display_name}
+            alt={profile.display_name ? `Portrait of ${profile.display_name}` : "Member portrait"}
             onError={() => setAvatarError(true)}
             style={{ width: "100%", height: "100%", objectFit: "cover" }}
           />
@@ -163,7 +176,7 @@ export default function ProfileBaseLayer({
           <div style={rolesRow}>
             {displayRoles.map((r) => (
               <span key={r} style={roleTag}>
-                {ROLE_LABELS[r] ?? r}
+                {formatRoleLabel(r)}
               </span>
             ))}
           </div>

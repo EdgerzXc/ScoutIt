@@ -2,8 +2,9 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
-import { Building2, Cog, X, DoorOpen, MessageSquare, Compass, ChevronRight, SlidersHorizontal, Radio } from "lucide-react";
+import { Building2, Cog, X, DoorOpen, MessageSquare, Compass, ChevronRight, SlidersHorizontal, Radio, Plus } from "lucide-react";
 import InventoryGridManager from "./InventoryGridManager";
+import BuildingShellAttachModal from "./BuildingShellAttachModal";
 import { useDashboard } from "../../context/DashboardContext";
 import { registerMobileBackAction } from "@/lib/mobileBackStack";
 import InfoTip from "@/components/ui/InfoTip";
@@ -19,6 +20,7 @@ export default function OperatorMode() {
   const { currentUser, authedFetch } = useDashboard();
   const [buildings, setBuildings] = useState(null); // null = loading
   const [actionModalOpen, setActionModalOpen] = useState(false);
+  const [shellModalOpen, setShellModalOpen] = useState(false);
   const [savingIds, setSavingIds] = useState(() => new Set());
   const [saveFeedback, setSaveFeedback] = useState({});
   const [loadError, setLoadError] = useState("");
@@ -156,6 +158,14 @@ export default function OperatorMode() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={() => setShellModalOpen(true)}
+            className="w-full sm:w-auto min-h-11 justify-center px-4 py-2 rounded-lg bg-gold-accent text-background hover:bg-gold-accent-bright text-xs font-mono tracking-wider uppercase font-semibold transition-all flex items-center gap-2 cursor-pointer"
+          >
+            <Plus size={14} aria-hidden="true" />
+            <span>Add Unit in Building</span>
+          </button>
           <div className="inline-flex items-center gap-1">
             <Link
               href="/stratosphere?view=radar&role=operator"
@@ -188,8 +198,16 @@ export default function OperatorMode() {
           </p>
           <p className="text-xs text-text-secondary max-w-md relative z-10">
             Find a commercial building or unit you would like to operate, open its property or unit master page, and use{" "}
-            <span className="text-gold-accent">Apply to Operate This Space</span> to reach out to the owner or property management.
+            <span className="text-gold-accent">Apply to Operate This Space</span> to reach out to the owner or property management, or attach a unit inside an unlisted building using a Hollow Building Shell.
           </p>
+          <button
+            type="button"
+            onClick={() => setShellModalOpen(true)}
+            className="mt-5 relative z-10 min-h-11 px-5 py-2.5 rounded-lg bg-gold-accent text-background hover:bg-gold-accent-bright text-xs font-mono tracking-wider uppercase font-semibold inline-flex items-center gap-2 cursor-pointer transition-all"
+          >
+            <Plus size={14} aria-hidden="true" />
+            <span>Add Unit in Building</span>
+          </button>
         </div>
       ) : (
         buildings.map((b) => (
@@ -346,6 +364,12 @@ export default function OperatorMode() {
           </div>
         </div>
       )}
+
+      <BuildingShellAttachModal
+        isOpen={shellModalOpen}
+        onClose={() => setShellModalOpen(false)}
+        onAttached={() => load()}
+      />
     </div>
   );
 }

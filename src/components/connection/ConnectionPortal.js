@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import PrivacyNotice from "@/components/ui/PrivacyNotice";
 
 // `spaces` is the advisor's public representation roster — `{ slug, title }`
 // each. A handshake is always opened ABOUT a space (Standing Rule 9: a tier
@@ -205,13 +206,13 @@ export default function ConnectionPortal({ brokerName, brokerId, spaces = [], is
         </div>
         <div className="disclaimer-content">
           <p className="disclaimer-paragraph">
-            <strong>ScoutIt performs rigorous baseline verification (PRC license checks &amp; identity validation) for all listed brokers and owners.</strong> However, users must conduct independent due diligence prior to entering into financial or legal commitments.
+            <strong>ScoutIt reviews submitted broker licenses and owner claim documents,</strong> and users should still conduct independent due diligence before entering into financial or legal commitments.
           </p>
           <p className="disclaimer-paragraph">
             <span className="highlight-critical">🛑 UPFRONT PAYMENT WARNING: NEVER pay upfront reservation fees, deposits, or earnest money before conducting an in-person physical inspection and verifying official land titles/lease contracts.</span> ScoutIt DOES NOT manage, process, hold, or guarantee monetary transactions.
           </p>
           <p className="disclaimer-paragraph">
-            ⏱️ <strong>7-Day Retention Protocol:</strong> Temporary chatboxes remain active in your archive for <strong>7 days</strong> after the conversation ends (closed, declined, withdrawn or expired), after which all raw messages are <strong>permanently purged forever</strong> from system servers. Threads under Trust &amp; Safety review are kept until the review closes.
+            ⏱️ <strong>Message Retention Notice:</strong> Closed, declined, withdrawn, or expired deal threads are retained according to our <Link href="/privacy" style={{ color: "var(--accent)", textDecoration: "underline" }}>Privacy Policy</Link>. Threads under Trust &amp; Safety review remain held until the review closes.
           </p>
           <div className="disclaimer-footer-compliance">
             Operating in strict compliance with <strong>Republic Act No. 9646 (Real Estate Service Act of the Philippines)</strong>.
@@ -241,7 +242,7 @@ export default function ConnectionPortal({ brokerName, brokerId, spaces = [], is
             </p>
             <p>
               Find a space you are interested in and open the conversation from
-              its page — it reaches this advisor the same way.
+              its page to reach this advisor the same way.
             </p>
             <Link href="/property" className="portal-empty-cta">Browse spaces →</Link>
           </div>
@@ -300,6 +301,7 @@ export default function ConnectionPortal({ brokerName, brokerId, spaces = [], is
             >
               {submitting ? "Initiating Handshake..." : "Initiate Verified Handshake (1 Connect) ✦"}
             </button>
+            <PrivacyNotice />
           </form>
         ) : (
           <div className="sign-in-gate-box">

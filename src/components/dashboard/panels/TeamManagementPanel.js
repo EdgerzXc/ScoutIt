@@ -30,7 +30,7 @@ const ACTIVITY_LABELS = {
 function MemberAvatar({ member, size = "w-10 h-10", textSize = "text-sm" }) {
   if (member.avatar) {
     /* eslint-disable-next-line @next/next/no-img-element */
-    return <img src={member.avatar} alt={member.name} className={`${size} rounded-full object-cover`} />;
+    return <img src={member.avatar} alt={member.name ? `${member.name} avatar` : "Team member avatar"} className={`${size} rounded-full object-cover`} />;
   }
   const initials = (member.name || "?")
     .split(" ")

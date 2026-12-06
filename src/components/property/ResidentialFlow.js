@@ -29,6 +29,8 @@ const InteractiveMap = dynamic(() => import("@/components/property/InteractiveMa
 });
 import { getChapterConfig } from "./chapterConfig";
 import { PROPERTY_LEVEL_LABEL, childSpaceDisplayName, getPropertyHierarchy } from "@/lib/propertyHierarchy";
+import { unitCategoryLabel, listingPurposeLabel } from "@/lib/unitCategory";
+import { isBuildingShell } from "@/lib/buildingShell";
 import { Lock, Unlock, Zap, ChevronRight, Share2, MapPin, Eye, Search, Layers, X, Home, Users, ArrowUpRight, Copy, Check, Bed, Bath, Ruler, Car, Building2, Camera, Palette, Utensils, Bell, Sliders } from "lucide-react";
 import {
   MONETIZATION_PHASES,
@@ -902,11 +904,15 @@ export default function ResidentialFlow({ slug, draftData, isDraftMode, external
       id: u.id || null,
       name: childSpaceDisplayName(u.name, i, d),
       specs: [
+        unitCategoryLabel(u.unit_category || u.unitCategory),
+        listingPurposeLabel(u.listing_purpose || u.listingPurpose),
         u.size  ? `${u.size} sqm`       : null,
         u.floor ? `Floor ${u.floor}`    : null,
         u.price ? formatUnitPrice(u.price) : null,
         ...(Array.isArray(u.features) ? u.features : []),
       ].filter(Boolean),
+      unit_category: u.unit_category || u.unitCategory || null,
+      listing_purpose: u.listing_purpose || u.listingPurpose || null,
       photo: u.photo || u.image || (Array.isArray(u.photos) ? u.photos.find(Boolean) : "") || "",
       operator_id: u.operator_id || null,
       // Carry the Unit Master Page signals so the teaser below can tell a real
@@ -1121,7 +1127,7 @@ export default function ResidentialFlow({ slug, draftData, isDraftMode, external
                 <Image
                   key={i}
                   src={displayUrl}
-                  alt={`${d.title} - ${d.spaceCategory || d.property_type || 'Residential Asset'} in ${d.location || d.city || 'Philippines'} | Photo ${i + 1} of ${photos.length}`}
+                  alt={`${d.title || "Property"} - ${d.spaceCategory || d.property_type || 'Residential Asset'} in ${d.location || d.city || 'Philippines'} | Photo ${i + 1} of ${photos.length}`}
                   fill
                   priority={i === 0}
                   fetchPriority={i === 0 ? "high" : "low"}
@@ -1172,7 +1178,7 @@ export default function ResidentialFlow({ slug, draftData, isDraftMode, external
               <p className="hero-location">{d.location || d.city || "Philippines"}</p>
             </div>
             <p className="hero-hook">{d.hook}</p>
-            <div style={{ marginTop: '16px', display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ marginTop: '10px', display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
               <button 
                 onClick={(e) => { e.stopPropagation(); handleDownloadPdf(); }}
                 className="font-mono text-xs tracking-wider text-black bg-gold-accent hover:opacity-90 px-3.5 py-1.5 rounded-full transition-all uppercase font-semibold inline-flex items-center gap-1.5 shadow-[0_0_12px_rgba(var(--accent-rgb),0.3)] cursor-pointer"
@@ -1277,6 +1283,54 @@ export default function ResidentialFlow({ slug, draftData, isDraftMode, external
             </div>
           )}
         </div>
+
+        {isBuildingShell(d) && (
+          <div
+            role="status"
+            style={{
+              margin: "16px 0",
+              padding: "14px 18px",
+              border: "1px solid var(--accent-muted)",
+              background: "var(--surface)",
+              borderRadius: "4px",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+            }}
+          >
+            <div>
+              <div style={{ fontFamily: "var(--font-mono)", fontSize: "12px", letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--accent)", marginBottom: "4px" }}>
+                UNCLAIMED BUILDING CONTAINER
+              </div>
+              <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: 0, lineHeight: 1.5 }}>
+                This building shell is hidden from whole-building search so verified child spaces inside it can be listed right away. Open any unit below to contact its operator or host, or claim this building below if you own or manage it.
+              </p>
+            </div>
+            {dynamicUnits.length > 0 && (
+              <button
+                type="button"
+                onClick={() => handleTabClick("units")}
+                style={{
+                  minHeight: "44px",
+                  padding: "0 14px",
+                  border: "1px solid var(--accent-muted)",
+                  borderRadius: "4px",
+                  background: "transparent",
+                  color: "var(--accent-bright)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: "12px",
+                  letterSpacing: "0.08em",
+                  textTransform: "uppercase",
+                  cursor: "pointer",
+                }}
+              >
+                View {dynamicUnits.length} {hierarchy.collectionLabel}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* ════ ZONE 2 – NAV (drag-to-scroll) ════ */}
         <div className={`zone-nav ${canScrollLeft ? "can-scroll-left" : ""} ${canScrollRight ? "can-scroll-right" : ""}`}>
@@ -2168,7 +2222,7 @@ export default function ResidentialFlow({ slug, draftData, isDraftMode, external
 
               {/* Photo preview thumbnail */}
               {photos && photos.length > 0 && photos[0] && (
-                <div style={{width:"100%", height:"120px", minHeight:"120px", flexShrink:0, borderRadius:"4px", overflow:"hidden", border:"0.5px solid var(--border)", backgroundImage:`url(${photos[currentImageIndex] || photos[0]})`, backgroundSize:"cover", backgroundPosition:"center"}}/>
+                <div role="img" aria-label={d.title ? `${d.title} preview thumbnail` : "Property preview thumbnail"} style={{width:"100%", height:"120px", minHeight:"120px", flexShrink:0, borderRadius:"4px", overflow:"hidden", border:"0.5px solid var(--border)", backgroundImage:`url(${photos[currentImageIndex] || photos[0]})`, backgroundSize:"cover", backgroundPosition:"center"}}/>
               )}
 
               {/* Totals */}
@@ -2397,6 +2451,37 @@ export default function ResidentialFlow({ slug, draftData, isDraftMode, external
               />
 
               {/* Progressive Intent Ladder (§7) */}
+              {isBuildingShell(d) ? (
+                <div style={{ marginTop: "24px", padding: "20px", background: "var(--surface)", border: "1px solid var(--accent-muted)", borderRadius: "8px" }}>
+                  <div style={{ fontFamily: "var(--font-mono)", fontSize: "12px", color: "var(--accent)", letterSpacing: "0.12em", textTransform: "uppercase", marginBottom: "8px" }}>
+                    UNCLAIMED BUILDING CONTAINER
+                  </div>
+                  <p style={{ fontFamily: "var(--font-body)", fontSize: "14px", color: "var(--text-secondary)", marginBottom: "14px", lineHeight: 1.5 }}>
+                    No whole-building owner or broker is attached yet. Select any child space in the Units tab to contact that space directly, or submit an ownership claim below.
+                  </p>
+                  {dynamicUnits.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleTabClick("units")}
+                      className="move-cta hover-glow active:scale-[0.98] transition-all"
+                      style={{
+                        width: "100%",
+                        background: "var(--accent)",
+                        color: "var(--on-accent)",
+                        border: "none",
+                        padding: "14px 16px",
+                        fontFamily: "var(--font-body)",
+                        fontSize: "15px",
+                        cursor: "pointer",
+                        borderRadius: "4px",
+                        fontWeight: "bold",
+                      }}
+                    >
+                      Browse {dynamicUnits.length} {hierarchy.collectionLabel} Inside →
+                    </button>
+                  )}
+                </div>
+              ) : (
               <div style={{ marginTop: "24px", padding: "20px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "8px" }}>
                 <div style={{ fontFamily: "var(--font-mono)", fontSize: "12px", color: "var(--accent)", letterSpacing: "0.12em", textTransform: "uppercase", marginBottom: "8px" }}>
                   Where are you in your evaluation?
@@ -2501,6 +2586,7 @@ export default function ResidentialFlow({ slug, draftData, isDraftMode, external
                   </div>
                 )}
               </div>
+              )}
 
               {!d.is_sample && (
                 <div style={{ marginTop: "12px", width: "100%" }}>
@@ -2617,7 +2703,7 @@ export default function ResidentialFlow({ slug, draftData, isDraftMode, external
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img 
               src={(photoMode === "enhanced" && enhancedPhotos?.[currentImageIndex]) ? enhancedPhotos[currentImageIndex] : photos[currentImageIndex]} 
-              alt={`${d.title} fullscreen view`} 
+              alt={`${d.title || "Property"} fullscreen view`} 
               className={`lightbox-image ${photoMode} ${(photoMode === "enhanced" && enhancedPhotos?.[currentImageIndex]) ? "genuine-enhanced" : ""}`} 
               loading="lazy"
               decoding="async"

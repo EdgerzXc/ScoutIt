@@ -7,6 +7,7 @@ import SatisfactionFace from "@/components/brokers/SatisfactionFace";
 import { SATISFACTION_LEVELS } from "@/lib/brokerSatisfaction";
 import { ATTRIBUTION_MODES } from "@/lib/brokerRecommendations";
 import { MAX_RECOMMENDATION_LENGTH } from "@/lib/brokerRecommendationSubmission";
+import { getSession } from "@/lib/authClient";
 
 // ═══════════════════════════════════════════════════════════════
 // A-038 — the caller that was missing.
@@ -75,7 +76,16 @@ export default function RecommendationInvitation({ className = "" }) {
 
     (async () => {
       try {
-        const response = await fetch(ELIGIBILITY_ENDPOINT, { credentials: "include" });
+        const { data: { session } } = await getSession().catch(() => ({ data: {} }));
+        const token = session?.access_token;
+        if (!token) {
+          if (live) setState({ status: "ready", invitations: [] });
+          return;
+        }
+        const response = await fetch(ELIGIBILITY_ENDPOINT, {
+          credentials: "include",
+          headers: { Authorization: `Bearer ${token}` },
+        });
 
         // 401 is not an error worth showing. A signed-out or expired session
         // has nothing to be invited about; it is the empty case.
@@ -175,10 +185,15 @@ function InvitationCard({ invitation, isExpanded, onToggle, onDismiss, onComplet
     setSubmitState({ status: "saving", message: "", fields: {} });
 
     try {
+      const { data: { session } } = await getSession().catch(() => ({ data: {} }));
+      const token = session?.access_token;
       const response = await fetch(ENDPOINT, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         // Exactly the keys the validator accepts. It rejects unknown keys
         // rather than stripping them, so sending anything extra — including a
         // helpful-looking moderation or verification field — fails the whole

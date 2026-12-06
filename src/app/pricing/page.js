@@ -10,7 +10,7 @@ const PERSONAS = [
   {
     id: "seeker",
     title: "Seekers & Buyers",
-    description: "Unlock the Spatial Vault, deep intelligence metrics, and exclusive Off-Market Vault access for whisper inventory.",
+    description: "Access the Spatial Vault, deep intelligence metrics, and Off-Market Vault listings.",
     icon: Search,
     href: "/pricing/seeker",
     accent: "text-gold-accent",
@@ -26,7 +26,7 @@ const PERSONAS = [
     // ratings + detail relevance). "Dominate the roster" sold the opposite of
     // both, and it is the sentence a sceptical broker would quote back at you.
     // Subscription buys ELIGIBILITY for routing — never the independent rank.
-    description: "Maximize your listings and unlock eligibility for ScoutIt's priority lead routing. Your independent rating stays earned, never bought.",
+    description: "Present your listings and qualify for ScoutIt's priority lead routing. Your independent rating stays earned, never bought.",
     icon: Briefcase,
     href: "/pricing/broker",
     accent: "text-gold-accent",
@@ -35,7 +35,7 @@ const PERSONAS = [
   {
     id: "owner",
     title: "Property Owners",
-    description: "Unlimited free off-market cloud storage, scalable live market slots, and accelerated 3D Spatial generation.",
+    description: "Off-market draft cloud storage, live market slots, and 3D Spatial tour support.",
     icon: Building,
     href: "/pricing/owner",
     accent: "text-gold-accent",

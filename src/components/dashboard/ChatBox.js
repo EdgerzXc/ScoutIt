@@ -1108,7 +1108,7 @@ export default function ChatBox({
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={resolvedUrl}
-            alt={att.name}
+            alt={att.name || "Chat image attachment"}
             onError={() => refreshAttachmentUrl(att)}
             className="max-w-[200px] max-h-[200px] rounded object-cover border border-white/10 hover:opacity-90 transition-opacity"
           />

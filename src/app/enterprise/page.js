@@ -31,15 +31,15 @@ const VERTICALS = [
     capabilities: [
       "Floorplan & table/zone mapping across dining, bar, and terrace footprints",
       "Kitchen, exhaust, grease-trap, and MEP utility capacity verification",
-      "Acoustic zoning & street-level foot-traffic telemetry overlays",
-      "Private dining room & full-buyout event booking readiness",
+      "Zone and seating capacity schedules across dining, bar, and terrace areas",
+      "Private dining room and full-buyout intake notes",
     ],
     dossierSpecs: [
       "As-built kitchen MEP & exhaust CFM schematics",
       "Seating capacity matrix by zone & fire-code occupancy",
       "Delivery / cold-chain loading bay access spec",
     ],
-    telemetryFocus: "Foot-traffic cadence, HVAC/exhaust load, acoustic dB profile",
+    telemetryFocus: "Seating capacity, kitchen MEP specs, loading access",
   },
   {
     id: "developer",
@@ -51,7 +51,7 @@ const VERTICALS = [
       "Portfolio-wide command over multi-tower inventory, construction milestones, and syndicated broker distribution.",
     capabilities: [
       "Multi-tower master-plan inventory with floor-by-floor unit grids",
-      "Construction milestone telemetry from excavation through turnover",
+      "Construction milestone updates from site prep through turnover",
       "Bulk CSV & PDF architectural dossier ingestion at portfolio scale",
       "Broker syndicate delegation with controlled unit handshakes",
     ],
@@ -71,7 +71,7 @@ const VERTICALS = [
     summary:
       "Structured agency operations for PRC-licensed advisory desks managing exclusive mandates and deal pipelines.",
     capabilities: [
-      "Multi-agent seat RBAC across brokers, leasing directors, and viewers",
+      "Team Role Matrix (Pilot Preview) for brokers, leasing directors, and viewers",
       "Delegated mandate claims & owner handshake approvals (DelegationRequests)",
       "Private double-blind deal rooms with sealed identity reveals",
       "Commission, pitch pipeline, and thread tracking per mandate",
@@ -81,7 +81,7 @@ const VERTICALS = [
       "Active authority-to-sell / lease mandate documentation",
       "Team seat role matrix & deal-room routing rules",
     ],
-    telemetryFocus: "Pitch conversion rate, active deal threads, mandate SLA",
+    telemetryFocus: "Pitch status, active deal threads, mandate standing",
   },
   {
     id: "hospitality",
@@ -95,7 +95,7 @@ const VERTICALS = [
       "Suite & room-key hierarchy across wings, penthouses, and annexes",
       "Amenity, spa, F&B, and concierge spatial discovery layers",
       "Seasonal rate & occupancy matrix across room classes",
-      "VIP direct-booking gate with verified enterprise inquiry routing",
+      "Direct enterprise inquiry routing for hotel and resort groups",
     ],
     dossierSpecs: [
       "Key count by suite class & connecting-room topology",
@@ -113,17 +113,17 @@ const VERTICALS = [
     summary:
       "Operational cadence for distributed urban condo portfolios, serviced villas, and corporate-stay operators.",
     capabilities: [
-      "Multi-unit availability & two-way iCal calendar synchronization",
+      "Viewing calendar sync via Google Calendar and unit availability notes",
       "Dynamic nightly, weekly, and monthly corporate pricing tiers",
-      "Instant verification badges backed by operator dossier audits",
+      "Operator verification badges issued after dossier review",
       "Structured guest check-in protocols & building admin clearances",
     ],
     dossierSpecs: [
-      "iCal feed URLs & turnover buffer policy per unit",
+      "Google Calendar viewing sync & turnover buffer notes per unit",
       "Nightly / monthly rate tiers & minimum-stay rules",
       "Building HOA short-stay clearance & key-fob protocol",
     ],
-    telemetryFocus: "Calendar sync health, nightly utilization, turnaround SLA",
+    telemetryFocus: "Viewing schedule sync, nightly rates, turnover schedule",
   },
   {
     id: "venue",
@@ -135,7 +135,7 @@ const VERTICALS = [
       "Technical specification and charter readiness for convention halls, rooftops, galleries, and flex commercial venues.",
     capabilities: [
       "Configurable capacity layouts for banquet, theater, and cocktail modes",
-      "Certified AV, ceiling rigging, truss load, and power drop specs",
+      "Operator-supplied AV, ceiling rigging, truss load, and power drop specs",
       "Hourly, half-day, and full-day charter rate schedules",
       "Vendor load-in logistics, freight elevator, and curfew controls",
     ],
@@ -150,12 +150,12 @@ const VERTICALS = [
 
 const CORE_CAPABILITIES = [
   {
-    title: "Verified Enterprise Intake Routing",
-    body: "Every vertical intake routes through Turnstile-protected business onboarding controls and lands directly in the Mission Control operations queue with vertical triage tags.",
+    title: "Enterprise Intake Queue Routing",
+    body: "Every inquiry passes Turnstile bot verification and lands in our operations contact queue tagged as Enterprise Intake.",
   },
   {
-    title: "Granular Team Seat RBAC",
-    body: "Provision Admin, Broker, Listing Manager, F&B / Venue Manager, Hospitality GM, Leasing Director, and Viewer seats with scoped property access.",
+    title: "Team Role Matrix (Pilot Preview)",
+    body: "Preview Admin, Broker, Listing Manager, F&B / Venue Manager, Hospitality GM, Leasing Director, and Viewer seats. Multi-seat permission enforcement is planned after the pilot.",
   },
   {
     title: "Single-Source Spatial Dossiers",
@@ -199,9 +199,8 @@ export default function EnterprisePage() {
           </span>
           <h1 className="enterprise-title">Enterprise Spatial Operations</h1>
           <p className="enterprise-subtitle">
-            Six specialized operational verticals built on one verified spatial engine. Select your
-            business vertical to inspect intake dossier specs, live telemetry capabilities, and
-            dedicated onboarding routes.
+            Six property verticals supported through structured listing dossiers and enterprise
+            intake routing. Select your business vertical to review intake specs and onboarding routes.
           </p>
         </div>
 

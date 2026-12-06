@@ -19,7 +19,7 @@ const TIERS = [
   {
     name: "Starry Wanderer",
     price: "₱0",
-    period: "forever",
+    period: "free",
     description: "Full access to public listings and standard property records.",
     connects: "1 Connect / month",
     features: [
@@ -56,7 +56,7 @@ const TIERS = [
     connects: "15 Connects / month",
     features: [
       "The Spatial Vault: Interactive 3D maps & floor models",
-      "Drone heatmaps & aerial spatial intel",
+      "Aerial imagery & spatial overlays",
       "Identity Reveal Control: Contact brokers anonymously",
       "Priority broker matching",
       "Bounty task participation",
@@ -76,7 +76,7 @@ const TIERS = [
       "Exclusive Off-Market Vault Access (Whisper Inventory)",
       "Direct quiet offers & confidential deals",
       "Custom market briefing requests",
-      "Dedicated space curator",
+      "Custom sourcing coordination",
       "Full transaction pipeline view"
     ],
     highlight: false,
@@ -114,14 +114,17 @@ export default function SeekerPricingPage() {
             COMMERCIAL ARCHITECTURE // SEEKER INTELLIGENCE
           </span>
           <h1 className="page-title text-2xl sm:text-4xl md:text-5xl font-display-md text-text-primary mb-3 sm:mb-6 drop-shadow-lg px-4 max-w-3xl mx-auto">
-            Explore with the <span className="text-gold-accent">Spatial Vault</span>
+            Browse with the <span className="text-gold-accent">Spatial Vault</span>
           </h1>
           <p className="page-subtitle text-xs sm:text-base md:text-lg text-text-secondary max-w-2xl mx-auto leading-relaxed mb-6 px-4">
-            Public property records are free forever. Paid tiers add deeper spatial metrics, 3D interactive maps, noise ratings, and verified broker routing. Exclusive Off-Market Vault access unlocks with Universe Principal. <InfoTip tipId="offMarketVault" label="About Off-Market Vault" />
+            Browsing public property records is free. Paid tiers add deeper spatial metrics, 3D interactive maps, noise ratings, and verified broker routing. Off-Market Vault access opens with Universe Principal. <InfoTip tipId="offMarketVault" label="About Off-Market Vault" />
           </p>
         </header>
 
         <PilotPaymentNotice />
+        <p className="text-center text-xs font-mono text-text-muted max-w-2xl mx-auto px-4 mb-8">
+          Planned post-pilot tier features, subject to change before billing opens.
+        </p>
 
         <div className="pricing-grid z-10 relative w-full max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 px-4">
           {TIERS.map((tier) => (
@@ -133,9 +136,6 @@ export default function SeekerPricingPage() {
               {tier.highlight && (
                 <>
                   <div className={`${styles.accentBar} absolute top-0 left-0 w-full h-1.5`}></div>
-                  <div className={`${styles.badge} absolute top-4 right-4 text-[12px] font-bold uppercase tracking-widest px-3 py-1 rounded-full`}>
-                    Most Popular
-                  </div>
                   <div className={`${styles.ambient} absolute -bottom-24 -right-24 w-48 h-48 bg-gold-accent/10 rounded-full blur-3xl`}></div>
                 </>
               )}

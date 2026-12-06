@@ -5,6 +5,7 @@ import { getSession } from "../../lib/authClient";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { X, Check } from "lucide-react";
 import GlassPanel from "../ui/GlassPanel";
+import PrivacyNotice from "@/components/ui/PrivacyNotice";
 import { ImpeccableTextArea } from "../ui/ImpeccableInput";
 import { ImpeccableButton } from "../ui/ImpeccableButton";
 import { stillBackdropVariants, stillPanelVariants, instantDialogTransition } from "@/components/ui/reducedDialogMotion";
@@ -232,6 +233,7 @@ export default function OperatorRequestModal({ isOpen, onClose, propertyTitle, p
                       >
                         Spend 1 Connect →
                       </ImpeccableButton>
+                      <PrivacyNotice />
                     </form>
                   </motion.div>
                 )}

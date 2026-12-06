@@ -41,17 +41,4 @@
   <circle cx="720" cy="380" r="22" fill="#E8AE3C" fill-opacity="0.15" />
   <circle cx="720" cy="380" r="36" fill="none" stroke="#E8AE3C" stroke-width="0.75" stroke-opacity="0.3" stroke-dasharray="4,4" />
 
-  <!-- Station Callouts -->
-  <g font-family="monospace" font-size="10" fill="#E8AE3C" letter-spacing="1">
-    <text x="395" y="475">KALAYAAN SUBWAY PORTAL [CP104]</text>
-    <text x="735" y="375">BGC CENTRAL MULTIMODAL HUB</text>
-    <text x="960" y="145">AYALA CBD INTERCHANGE</text>
-  </g>
-
-  <!-- Telemetry HUD -->
-  <g font-family="monospace" font-size="11" fill="#E8AE3C" fill-opacity="0.65" letter-spacing="2">
-    <text x="70" y="80">SPATIAL RADAR // TRANSIT ARTERY ALIGNMENT</text>
-    <text x="70" y="105" fill="#888892">SCALE: 1:25,000 · SUBTERRANEAN DRIFT 0.00%</text>
-    <text x="70" y="730">PASSENGER THROUGHPUT CAPACITY: 512,000 / DAY</text>
-  </g>
 </svg>

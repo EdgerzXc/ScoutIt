@@ -45,7 +45,11 @@ export default function ProfessionalCard({ record, actionLabel, forSlug, forTitl
       <div className={styles.portrait}>
         {record.image ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={record.image} alt="" loading="lazy" />
+          <img
+            src={record.image}
+            alt={record.name ? `Portrait of ${record.name}${record.location ? `, ${record.location}` : ""}` : "Professional portrait"}
+            loading="lazy"
+          />
         ) : (
           <span aria-hidden="true">{CATEGORY_MARKS[record.category] || "PR"}</span>
         )}

@@ -106,8 +106,9 @@ export default function SignalDossierCard({
     if (errorTimer.current) clearTimeout(errorTimer.current);
   }, []);
 
-  const typeColor = SIGNAL_COLOR_TOKENS[signal.signalType] || "var(--accent)";
-  const typeLabel = SIGNAL_TYPE_LABELS[signal.signalType] || signal.signalType;
+  const resolvedSignalType = signal.signalType || signal.signal_type || "looking_for";
+  const typeColor = SIGNAL_COLOR_TOKENS[resolvedSignalType] || "var(--accent)";
+  const typeLabel = SIGNAL_TYPE_LABELS[resolvedSignalType] || String(resolvedSignalType || "signal");
   // A-145 separation: one card renders two provenances. Name the source so a
   // reader can tell a human community post from a ScoutIt building update.
   const isPipelineUpdate = typeof signal.id === "string" && signal.id.startsWith("pipeline-");
@@ -288,6 +289,8 @@ export default function SignalDossierCard({
       const result = await communityFetch("/close", "POST", { outcome });
       if (!result) return; // The sign-in handoff owns this case.
       if (result.ok !== true) throw new Error("close failed");
+      removeSignalLocally(signal.id);
+      notifySavedChanged(false);
       onClosed(signal.id, outcome);
     } catch {
       flashActionError("Could not confirm closure. Refresh the feed before trying again.");
@@ -344,7 +347,7 @@ export default function SignalDossierCard({
           disabled
           title={`Signal is ${signal.terminalState}`}
         >
-          <span>{signal.terminalState.toUpperCase()}</span>
+          <span>{String(signal.terminalState || "").toUpperCase()}</span>
         </button>
       );
     }
@@ -455,7 +458,7 @@ export default function SignalDossierCard({
             <span className="sdc-role-label-mobile">{isDemand ? "DEMAND" : isSupply ? "SUPPLY" : "INTEL"}</span>
           </span>}
           <span className="sdc-type-pill" style={{ "--pill-color": typeColor }}>
-            {communityPost && signal.signalType === SIGNAL_TYPES.COMMERCIAL_PROMOTION ? "PROMOTION" : typeLabel.toUpperCase()}
+            {communityPost && resolvedSignalType === SIGNAL_TYPES.COMMERCIAL_PROMOTION ? "PROMOTION" : String(typeLabel || "signal").toUpperCase()}
           </span>
           <span className="sdc-location-datum">
             <MapPin size={11} aria-hidden="true" />
@@ -484,7 +487,7 @@ export default function SignalDossierCard({
           ) : null}
           <div className="sdc-freshness-chip" title="Signal Freshness (7-day weekly cycle)">
             <span className={`sdc-status-dot ${freshnessState}`} aria-hidden="true" />
-            <span>{freshnessState.toUpperCase()}</span>
+            <span>{String(freshnessState || "fresh").toUpperCase()}</span>
           </div>
         </div>
       </div>
@@ -698,7 +701,7 @@ export default function SignalDossierCard({
               <h4 className="sdc-section-heading">LIFECYCLE RECEIPT</h4>
               <div className="sdc-receipt-row">
                 <span className="sdc-receipt-state">
-                  STATE: <strong>{signal.receipt.terminalState ? signal.receipt.terminalState.toUpperCase() : "LIVE"}</strong>
+                  STATE: <strong>{signal.receipt.terminalState ? String(signal.receipt.terminalState).toUpperCase() : "LIVE"}</strong>
                 </span>
                 {signal.receipt.openAnswersCount > 0 ? (
                   <span className="sdc-receipt-answers">

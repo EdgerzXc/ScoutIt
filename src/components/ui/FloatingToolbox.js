@@ -10,6 +10,7 @@ import { motionSafeScrollBehavior } from "@/lib/scrollBehavior";
 import { trackEvent, GA_EVENTS } from "@/lib/analytics";
 import { guideForPath } from "@/lib/pageGuides";
 import { COOKIE_CONSENT_KEY } from "@/lib/cookieConsent";
+import PrivacyNotice from "@/components/ui/PrivacyNotice";
 import FirstVisitPresentation from "./FirstVisitPresentation";
 import motionStyles from "./FloatingToolboxMotion.module.css";
 
@@ -968,6 +969,7 @@ export default function FloatingToolbox({ showTrigger = true }) {
                   <button type="button" className="flex-1 border border-surface-variant text-text-secondary hover:text-text-primary font-label-caps uppercase tracking-widest text-sm py-3 rounded transition-colors" onClick={() => setReportOpen(false)}>Cancel</button>
                   <button type="button" className="flex-1 bg-gold-accent text-ink-on-accent font-label-caps uppercase tracking-widest font-bold text-sm py-3 rounded hover:opacity-90 transition-opacity disabled:opacity-50" disabled={!reportText.trim() || reportSending} onClick={submitReport}>{reportSending ? "Sending…" : "Send report"}</button>
                 </div>
+                <PrivacyNotice />
               </>
             )}
           </div>

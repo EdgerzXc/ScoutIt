@@ -108,11 +108,10 @@ export default function WaitlistModal() {
         ) : (
           <>
             <h2 className="font-headline-editorial text-[26px] leading-tight text-on-surface font-normal mb-3">
-              Lock your founding rate{roleLabel ? <> as a <span className="text-gold-accent">{roleLabel}</span></> : null}.
+              Join the founding waitlist{roleLabel ? <> as a <span className="text-gold-accent">{roleLabel}</span></> : null}.
             </h2>
             <p className="text-[13.5px] leading-relaxed text-text-secondary mb-5">
-              ScoutIt opens in cohorts. Founding members keep their rate forever; only the first
-              20 slots per role. Drop your email and we&apos;ll bring you in first.
+              ScoutIt opens in cohorts. Join the waitlist for early updates when your role opens.
             </p>
 
             <form onSubmit={submit} className="flex flex-col gap-2.5">

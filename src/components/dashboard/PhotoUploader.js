@@ -141,7 +141,7 @@ export default function PhotoUploader({ photos, onChange, onSetImage, isPro = fa
                 ) : hasPhoto ? (
                   <>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={photoUrl} alt={`Property view ${index + 1}`} className="object-cover w-full h-full" />
+                    <img src={photoUrl} alt={index === 0 ? "Primary listing photo preview" : `Listing photo ${index + 1} preview`} className="object-cover w-full h-full" />
                   </>
                 ) : (
                   <div className="flex flex-col items-center justify-center w-full h-full p-2 group-hover:text-gold-accent transition">

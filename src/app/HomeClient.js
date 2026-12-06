@@ -462,7 +462,7 @@ export default function HomeClient() {
 
           {/* Spatial commerce and space intelligence value proposition */}
           <p className="title-tagline-intro">
-            Space intelligence technology and spatial commerce for the Philippines. Architectural briefings, verified ground data, and named sources.
+            Space intelligence technology and spatial commerce for the Philippines. Architectural briefings, source-labeled facts, and named records.
           </p>
 
 
@@ -472,7 +472,7 @@ export default function HomeClient() {
 
           {/* Primary action path — gives first-time visitors clear cascading doors in */}
           <div className="hero-cta-row">
-            <Link href="/property" className="hero-cta-primary">Discover Spaces</Link>
+            <Link href="/property" className="hero-cta-primary">Browse Spaces</Link>
             <Link href="/showcase" className="hero-cta-secondary">Orbit Showcase</Link>
             <Link href="/layer/orbit" className="hero-cta-secondary">6-Layer Descent</Link>
           </div>
@@ -487,7 +487,7 @@ export default function HomeClient() {
               )
             }
           >
-            ◈ Founding access · Lock your rate before launch
+            ◈ Founding waitlist · Early cohort updates
           </button>
         </div>
 
@@ -515,8 +515,8 @@ export default function HomeClient() {
           <Link href="/layer/orbit" className="text-left group relative bg-surface/80 backdrop-blur-md border border-border rounded-xl p-8 overflow-hidden hover:border-gold-accent/50 transition-all duration-500 hover:-translate-y-1 block">
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(var(--accent-rgb),0.1),transparent_50%)] opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
             <div className="font-mono text-[12px] text-gold-accent tracking-widest mb-4">LAYER 01 // ORBIT</div>
-            <h3 className="font-display text-2xl text-on-surface mb-2">Orbit: Top Demand</h3>
-            <p className="text-sm text-text-secondary">Properties ranked by real buyer and seeker inquiry demand across the market.</p>
+            <h3 className="font-display text-2xl text-on-surface mb-2">Orbit: Featured Showcase</h3>
+            <p className="text-sm text-text-secondary">Featured spaces organized by category and active interest.</p>
           </Link>
 
           {/* Card 02: Stratosphere */}
@@ -524,7 +524,7 @@ export default function HomeClient() {
             <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(var(--accent-rgb),0.1),transparent_50%)] opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
             <div className="font-mono text-[12px] text-gold-accent tracking-widest mb-4">LAYER 02 // STRATOSPHERE</div>
             <h3 className="font-display text-2xl text-on-surface mb-2">Stratosphere: Market Intel</h3>
-            <p className="text-sm text-text-secondary">Independent neighborhood reports, pricing trends, and zoning analysis.</p>
+            <p className="text-sm text-text-secondary">Neighborhood briefings, district context, and local signals.</p>
           </Link>
 
           {/* Card 03: Metropolis */}

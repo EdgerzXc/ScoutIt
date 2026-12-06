@@ -380,7 +380,7 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
               {url ? (
                 <img
                   src={url}
-                  alt={`${unitDisplayName} at ${property.title} - ${property.location || property.city || 'Philippines'} | Unit Photo ${i + 1} of ${displayPhotos.length}`}
+                  alt={`${unitDisplayName} at ${property?.title || "Property"} - ${property?.location || property?.city || 'Philippines'} | Unit Photo ${i + 1} of ${displayPhotos.length}`}
                   style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0 }}
                   itemProp="image"
                 />
@@ -598,7 +598,7 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
                 />
               ) : (
                 <div style={{ position: "relative", width: "100%", padding: "24px", borderRadius: "8px", background: "linear-gradient(160deg, var(--surface), var(--bg))", border: "0.5px solid var(--border)", overflow: "hidden", minHeight: "220px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
-                  <div style={{ position: "absolute", inset: 0, backgroundImage: "url(/grid-pattern.svg)", opacity: 0.05 }} />
+                  <div style={{ position: "absolute", inset: 0, backgroundImage: "radial-gradient(rgba(255,255,255,0.22) 1px, transparent 1px)", backgroundSize: "18px 18px", opacity: 0.16 }} />
                   <div style={{ position: "relative", zIndex: 2, display: "flex", flexDirection: "column", alignItems: "center", gap: "16px", textAlign: "center", padding: "20px" }}>
                     <div style={{ width: "48px", height: "48px", borderRadius: "50%", background: "color-mix(in srgb, var(--accent) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--accent) 30%, transparent)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--accent)" }}>
                       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
@@ -934,7 +934,7 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
           <div className="lightbox-content" onClick={(e) => e.stopPropagation()}>
             <img 
               src={displayPhotos[currentImageIndex]} 
-              alt={`${unitDisplayName} fullscreen view`}
+              alt={`${unitDisplayName || "Unit"} fullscreen view`}
               className={`lightbox-image ${photoMode}`} 
               loading="lazy"
             />

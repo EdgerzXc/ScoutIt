@@ -68,6 +68,7 @@ function ClaimWorkspace({ propertyId, propertyTitle, actor }) {
   const [state, setState] = useState(null); // server truth
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [notSyncedDraft, setNotSyncedDraft] = useState(false);
   const [open, setOpen] = useState(false);
   const [relationship, setRelationship] = useState(null);
   const [agreed, setAgreed] = useState(false);
@@ -131,6 +132,7 @@ function ClaimWorkspace({ propertyId, propertyTitle, actor }) {
     }
     setLoading(true);
     setLoadFailed(false);
+    setNotSyncedDraft(false);
     try {
       const auth = actor ? await buildActorAuthHeaders(actor) : null;
       const res = await fetch(
@@ -138,6 +140,10 @@ function ClaimWorkspace({ propertyId, propertyTitle, actor }) {
         auth ? {headers: auth} : undefined
       );
       const json = await res.json().catch(() => ({}));
+      if (res.status === 404) {
+        setNotSyncedDraft(true);
+        return;
+      }
       if (!res.ok || !json.success) {
         setLoadFailed(true);
         return;
@@ -202,6 +208,19 @@ function ClaimWorkspace({ propertyId, propertyTitle, actor }) {
   // ERROR — the panel failed to load. Say so; never silently vanish, because
   // an absent claim CTA is indistinguishable from "this listing isn't
   // claimable", which is a claim of its own.
+  if (notSyncedDraft) {
+    return (
+      <section className="cp-root">
+        <ClaimStyles />
+        <div className="cp-card">
+          <p className="cp-body">
+            Ownership claim checks are not yet available for this draft listing.
+          </p>
+        </div>
+      </section>
+    );
+  }
+
   if (loadFailed) {
     return (
       <section className="cp-root">
@@ -499,7 +518,9 @@ function ClaimWorkspace({ propertyId, propertyTitle, actor }) {
                     I declare under penalty of perjury and applicable Philippine laws (RA 8792 E-Commerce Act,
                     RA 9646 RESA Law, and Arts. 171, 183 &amp; 315 of the Revised Penal Code) that I am the lawful
                     Torrens title owner or duly authorized representative of this property. I warrant that all attached
-                    documents are authentic, and I accept the 72-hour review terms and legal indemnity under
+                    documents are authentic, and I accept the review terms,{" "}
+                    <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline text-[var(--accent)] hover:text-[var(--accent-bright)]">Privacy Policy</a>,
+                    and legal indemnity under
                     <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline text-[var(--accent)] hover:text-[var(--accent-bright)] ml-1">Terms of Service Section 08</a>.
                   </span>
                 </label>

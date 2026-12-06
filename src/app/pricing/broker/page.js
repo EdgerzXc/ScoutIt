@@ -17,7 +17,7 @@ const TIERS = [
   {
     name: "Starry Closer",
     price: "₱0",
-    period: "forever",
+    period: "free",
     description: "Get listed on the intelligence roster and build your profile.",
     connects: "1 Connect / month",
     features: [
@@ -32,7 +32,6 @@ const TIERS = [
   {
     name: "Solar Advisor",
     price: "₱999",
-    originalPrice: "₱2,499",
     period: "monthly",
     description: "Boost your visibility and start pitching owners directly.",
     connects: "8 Connects / month",
@@ -48,7 +47,6 @@ const TIERS = [
   {
     name: "Cluster Strategist",
     price: "₱1,999",
-    originalPrice: "₱6,499",
     period: "monthly",
     description: "Full platform power with priority lead routing.",
     connects: "20 Connects / month",
@@ -65,15 +63,14 @@ const TIERS = [
   {
     name: "Universe Elite",
     price: "₱7,999",
-    originalPrice: "₱18,000",
     period: "monthly",
-    description: "Maximum routing eligibility and white-glove curation for large brokerages.",
+    description: "Maximum routing eligibility and portfolio curation support for brokerages.",
     connects: "50 Connects / month",
     features: [
       "Unlimited premium listings",
-      "White-Glove Listing Curation by ScoutIt",
+      "Portfolio listing curation support",
       "Direct access to Universe Principal buyers",
-      "Dedicated account scout",
+      "Account onboarding coordination",
       "Off-market deal pipeline access"
     ],
     highlight: false,
@@ -111,6 +108,9 @@ export default function BrokerPricingPage() {
         </header>
 
         <PilotPaymentNotice />
+        <p className="text-center text-xs font-mono text-text-muted max-w-2xl mx-auto px-4 mb-8">
+          Planned monthly launch rates and post-pilot tier features, paused during pilot and subject to change before billing opens.
+        </p>
 
         <div className="pricing-grid z-10 relative w-full max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-6 px-4">
           {TIERS.map((tier) => (
@@ -122,9 +122,6 @@ export default function BrokerPricingPage() {
               {tier.highlight && (
                 <>
                   <div className={`${styles.accentBar} absolute top-0 left-0 w-full h-1`}></div>
-                  <div className={`${styles.badge} absolute top-4 right-4 text-[12px] font-bold uppercase tracking-widest px-3 py-1 rounded-full`}>
-                    Most Popular
-                  </div>
                   <div className={`${styles.ambient} absolute -bottom-24 -right-24 w-48 h-48 bg-gold-accent/10 rounded-full blur-3xl`}></div>
                 </>
               )}
@@ -134,11 +131,6 @@ export default function BrokerPricingPage() {
                   {tier.name}
                 </h2>
                 <div className="flex flex-col gap-1 mb-3">
-                  {tier.originalPrice && (
-                    <span className="text-sm font-mono text-text-muted line-through decoration-red-500/50">
-                      {tier.originalPrice}
-                    </span>
-                  )}
                   <div className="flex items-baseline gap-2">
                     <span className="text-3xl font-display-md text-text-primary">{tier.price}</span>
                     {tier.price !== "₱0" && <span className="text-xs font-mono text-text-muted uppercase tracking-wider">/ {tier.period}</span>}

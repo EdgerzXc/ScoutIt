@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { getSession } from "@/lib/authClient";
 import InfoTip from "@/components/ui/InfoTip";
+import PrivacyNotice from "@/components/ui/PrivacyNotice";
 
 // ─────────────────────────────────────────────────────────────────────────
 // PER-PROPERTY 3-TIER FAQ  (NEW_IDEAS.md §4)
@@ -166,6 +167,7 @@ function QuestionThread({ faq, onAnswered, canAnswer }) {
                 {busy ? "Posting…" : "Post Answer"}
               </button>
             </div>
+            <PrivacyNotice />
           </div>
         ) : (
           <button className="faq-btn faq-btn--ghost faq-btn--block" onClick={() => setOpen(true)}>
@@ -533,6 +535,7 @@ export default function PropertyFAQSection({ propertySlug, propertyTitle }) {
           >
             {asking ? "Posting…" : "Post Question"}
           </button>
+          <PrivacyNotice />
         </div>
       ) : (
         <div className="faq-signin">

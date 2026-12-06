@@ -78,7 +78,7 @@ export default function PhotographerPanel({ projects = [], userId, isAvailable, 
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-            <Image size={12} strokeWidth={1.5} color="var(--text-secondary)" />
+            <Image size={12} strokeWidth={1.5} color="var(--text-secondary)" aria-hidden="true" />
             <span style={{ fontFamily: "var(--font-body)", fontSize: 12, color: "var(--text-secondary)" }}>
               {projects.length} project{projects.length !== 1 ? "s" : ""}
             </span>
@@ -90,7 +90,7 @@ export default function PhotographerPanel({ projects = [], userId, isAvailable, 
                 {p.cover_image ? (
                   <img
                     src={p.cover_image}
-                    alt={p.title}
+                    alt={p.title || "Portfolio project cover"}
                     style={{ width: "100%", height: "100%", objectFit: "cover" }}
                   />
                 ) : (

@@ -20,8 +20,8 @@ import "./cinematic.css";
 
 // The 6 layers, matched to the homepage's active descent launchpad cards.
 export const CINEMATIC_LAYERS = [
-  { sel: 'a[href="/layer/orbit"]', label: "01 · ORBIT", mission: "Properties ranked by real buyer and seeker inquiry demand across the market." },
-  { sel: 'a[href="/layer/stratosphere"]', label: "02 · STRATOSPHERE", mission: "Independent neighborhood reports, pricing trends, and zoning analysis." },
+  { sel: 'a[href="/layer/orbit"]', label: "01 · ORBIT", mission: "Featured spaces organized by category and active interest." },
+  { sel: 'a[href="/layer/stratosphere"]', label: "02 · STRATOSPHERE", mission: "Neighborhood briefings, district context, and local signals." },
   { sel: 'a[href="/layer/metropolis"]', label: "03 · METROPOLIS", mission: "Search commercial, residential, and event spaces building by building across the Philippines." },
   { sel: 'a[href="/layer/crust"]', label: "04 · THE CRUST", mission: "The Service Ecosystem: licensed brokers, spatial photographers, site researchers, and event planners." },
   { sel: 'a[href="/layer/mantle"]', label: "05 · THE MANTLE", mission: "Platform truth: data philosophy, architectural disclosures, and verification standards." },

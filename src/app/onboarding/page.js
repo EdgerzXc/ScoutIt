@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Script from "next/script";
+import PrivacyNotice from "@/components/ui/PrivacyNotice";
 import { BadgeCheck, Building2, Search } from "lucide-react";
 import {
   getSession,
@@ -452,6 +453,7 @@ export default function OnboardingPage() {
           <span className="text-xs text-text-muted">Loading secure Google sign-in…</span>
         )}
       </div>
+      <PrivacyNotice />
     </div>
   );
 

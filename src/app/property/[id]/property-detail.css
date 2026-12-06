@@ -21,7 +21,7 @@
  flex-direction: column;
  height: 100dvh;
  overflow: hidden; }
-.zone-photo { flex: 0 0 36%;
+.zone-photo { flex: 0 0 clamp(350px, 38%, 430px);
  position: relative;
  overflow: hidden;
  background: #0a0907;
@@ -81,15 +81,15 @@
 }
 .hero-intel { position: absolute;
  top: 0; left: 0; right: 0;
- padding: 72px 88px 20px 22px;
+ padding: 64px 88px 60px 22px;
  z-index: 13;
- display: flex; flex-direction: column; gap: 6px;
+ display: flex; flex-direction: column; gap: 5px;
  pointer-events: none; }
 .hero-intel > * { pointer-events: auto; }
 .hero-label { font-size: 12px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); cursor: text; user-select: text !important; -webkit-user-select: text !important; display: inline-block; width: max-content; }
 .hero-title { font-family: var(--font-display); font-size: clamp(26px, 4.2vw, 36px); font-weight: 400; line-height: 1.05; letter-spacing: -0.02em; color: #ffffff; text-shadow: 0 2px 24px rgba(0,0,0,0.75); cursor: text; user-select: text !important; -webkit-user-select: text !important; width: max-content; max-width: 100%; }
 .hero-location { font-size: 14px; font-weight: 400; color: var(--text-secondary); letter-spacing: 0.02em; line-height: 1.4; cursor: text; user-select: text !important; -webkit-user-select: text !important; width: max-content; max-width: 100%; }
-.hero-hook { font-family: var(--font-display); font-size: clamp(17px, 2.6vw, 22px); font-weight: 400; font-style: italic; line-height: 1.45; color: #ffffff; margin-top: 6px; max-width: 36em; text-shadow: 0 1px 20px rgba(0,0,0,0.75); cursor: text; user-select: text !important; -webkit-user-select: text !important; width: max-content; }
+.hero-hook { font-family: var(--font-display); font-size: clamp(16px, 2.4vw, 21px); font-weight: 400; font-style: italic; line-height: 1.35; color: #ffffff; margin-top: 4px; max-width: 36em; text-shadow: 0 1px 20px rgba(0,0,0,0.75); cursor: text; user-select: text !important; -webkit-user-select: text !important; width: max-content; }
 .platform-back-btn {
   position: fixed;
   top: 16px;
@@ -135,8 +135,8 @@
   .platform-dropdown a:hover { background: rgba(255,255,255,0.06); color: var(--text-primary); }
 }
 .platform-dropdown .dropdown-brand { font-size: 12px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); padding: 8px 12px 4px; pointer-events: none; }
-.photo-controls { position: absolute; bottom: 14px; left: 14px; right: 14px; display: flex; align-items: center; justify-content: space-between; z-index: 12; gap: 12px; }
-.photo-controls-left { display: flex; align-items: center; gap: 10px; }
+.photo-controls { position: absolute; bottom: 14px; left: 14px; right: 14px; display: flex; align-items: center; justify-content: space-between; z-index: 14; gap: 12px; max-width: calc(100% - 28px); box-sizing: border-box; }
+.photo-controls-left { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; gap: 6px 10px; }
 .photo-toggle { position: relative; top: auto; right: auto; display: flex; background: rgba(10,10,10,0.72); border: 0.5px solid var(--border-mid); border-radius: 20px; padding: 3px; backdrop-filter: blur(10px); z-index: 10; gap: 2px; }
 .toggle-btn { font-family: var(--font-body); font-size: 12px; font-weight: 500; letter-spacing: 0.07em; padding: 5px 14px; border-radius: 16px; border: none; cursor: pointer; transition: color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease, opacity 0.25s ease, filter 0.25s ease; }
 .toggle-btn.active { background: var(--accent-fill); color: var(--on-accent); }
@@ -552,6 +552,17 @@
   }
   .zone-photo .hero-intel {
     display: none !important;
+  }
+  .photo-controls {
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    max-width: calc(100% - 20px);
+    gap: 8px;
+  }
+  .photo-controls .toggle-btn {
+    padding: 5px 9px;
+    font-size: 12px;
   }
   
   .mobile-hero-intel {
@@ -2318,4 +2329,10 @@ body.light-mode .nav-chapter--cta.active .chapter-icon {
 
 body.light-mode .nav-chapter--cta.active::after {
   background: transparent !important;
+}
+
+@media (max-width: 480px) {
+  .photo-dots {
+    display: none;
+  }
 }

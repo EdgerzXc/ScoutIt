@@ -13,6 +13,7 @@ import { floodLens } from "@/components/maps/lenses/flood";
 import { transitLens } from "@/components/maps/lenses/transit";
 import { isWebglSupported } from "@/lib/webglCheck";
 import MapFallback2D from "@/components/ui/MapFallback2D";
+import { resolveVectorBasemap } from "@/components/maps/basemapVector";
 
 // Registry of available lenses
 const LENS_LABELS = {
@@ -351,7 +352,8 @@ export default function SpatialCanvas({
       // cross the massing. Applying it to every symbol layer also hit ones
       // CARTO draws in dark type — house numbers and the like — where a dark
       // halo erases them instead of rescuing them.
-      const HALO_SOURCE_LAYERS = new Set(["transportation_name", "place", "water_name"]);
+      const vectorBasemap = resolveVectorBasemap(map);
+      const HALO_SOURCE_LAYERS = vectorBasemap?.haloSourceLayers || new Set(["transportation_name", "place", "water_name"]);
       try {
         for (const layer of map.getStyle().layers) {
           if (layer.type !== "symbol" || !layer.layout?.["text-field"]) continue;
@@ -383,38 +385,42 @@ export default function SpatialCanvas({
         typeof window.matchMedia === "function" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+      const baseHeightExpr = vectorBasemap?.heightExpr || ["coalesce", ["get", "height"], ["get", "render_height"], 6];
+      const baseMinHeightExpr = vectorBasemap?.minHeightExpr || ["coalesce", ["get", "min_height"], ["get", "render_min_height"], 0];
       const massHeight = reduceMotion
-        ? ["coalesce", ["get", "render_height"], 6]
-        : ["interpolate", ["linear"], ["zoom"], 13, 0, 15.2, ["coalesce", ["get", "render_height"], 6]];
+        ? baseHeightExpr
+        : ["interpolate", ["linear"], ["zoom"], 13, 0, 15.2, baseHeightExpr];
 
-      map.addLayer(
-        {
-          id: "buildings-3d",
-          type: "fill-extrusion",
-          source: "carto",
-          "source-layer": "building",
-          minzoom: 13,
-          filter: ["!=", ["get", "hide_3d"], true],
-          paint: {
-            "fill-extrusion-color": [
-              "interpolate",
-              ["linear"],
-              ["coalesce", ["get", "render_height"], 6],
-              0,
-              tokens.INK_SURFACE,
-              55,
-              tokens.GOLD_MUTED,
-              110,
-              tokens.GOLD,
-            ],
-            "fill-extrusion-height": massHeight,
-            "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
-            "fill-extrusion-opacity": 0.95,
-            "fill-extrusion-vertical-gradient": true,
+      if (vectorBasemap?.sourceId) {
+        map.addLayer(
+          {
+            id: "buildings-3d",
+            type: "fill-extrusion",
+            source: vectorBasemap.sourceId,
+            "source-layer": vectorBasemap.buildingLayer,
+            minzoom: 13,
+            filter: ["!=", ["get", "hide_3d"], true],
+            paint: {
+              "fill-extrusion-color": [
+                "interpolate",
+                ["linear"],
+                baseHeightExpr,
+                0,
+                tokens.INK_SURFACE,
+                55,
+                tokens.GOLD_MUTED,
+                110,
+                tokens.GOLD,
+              ],
+              "fill-extrusion-height": massHeight,
+              "fill-extrusion-base": baseMinHeightExpr,
+              "fill-extrusion-opacity": 0.95,
+              "fill-extrusion-vertical-gradient": true,
+            },
           },
-        },
-        firstLabelId
-      );
+          firstLabelId
+        );
+      }
 
       // ── The Star Property (Glow + Outline + Extruded Core) ───────────────────
       map.addSource("star-building", {
@@ -465,7 +471,7 @@ export default function SpatialCanvas({
           source: "star-building",
           paint: {
             "fill-extrusion-color": tokens.GOLD_BRIGHT,
-            "fill-extrusion-height": ["*", 1.18, ["coalesce", ["get", "render_height"], 14]],
+            "fill-extrusion-height": ["*", 1.18, ["coalesce", ["get", "height"], ["get", "render_height"], 14]],
             "fill-extrusion-base": 0,
             "fill-extrusion-opacity": 0.22,
           },
@@ -480,7 +486,7 @@ export default function SpatialCanvas({
           source: "star-building",
           paint: {
             "fill-extrusion-color": tokens.GOLD_BRIGHT,
-            "fill-extrusion-height": ["coalesce", ["get", "render_height"], 14],
+            "fill-extrusion-height": ["coalesce", ["get", "height"], ["get", "render_height"], 14],
             "fill-extrusion-base": 0,
             "fill-extrusion-opacity": 1,
             "fill-extrusion-vertical-gradient": false,
@@ -542,7 +548,7 @@ export default function SpatialCanvas({
         if (starLocked) return;
         try {
           const src = map.getSource("star-building");
-          if (!src) return;
+          if (!src || !map.getLayer("buildings-3d")) return;
           const target = [targetLng, targetLat];
           const pt = map.project(target);
           const hits = map.queryRenderedFeatures(

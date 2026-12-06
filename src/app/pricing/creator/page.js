@@ -17,7 +17,7 @@ const TIERS = [
   {
     name: "Starry Lens",
     price: "₱0",
-    period: "forever",
+    period: "free",
     description: "Start contributing and verifying platform intelligence.",
     connects: "1 Connect / month + earn per submission",
     features: [
@@ -32,14 +32,13 @@ const TIERS = [
   {
     name: "Solar Shooter",
     price: "₱199",
-    originalPrice: "₱499",
     period: "monthly",
     description: "Build your client base with a verified identity.",
     connects: "5 Connects / month + earn per submission",
     features: [
       "Up to 30 portfolio photos / 10 active jobs",
       "Priority Bounty Task Access",
-      "Downloadable Verified Creator ID Card",
+      "Verified portfolio profile badge",
       "Pitch directly to owner listings"
     ],
     highlight: false,
@@ -48,13 +47,12 @@ const TIERS = [
   {
     name: "Cluster Architect",
     price: "₱599",
-    originalPrice: "₱1,499",
     period: "monthly",
     description: "For serious visual professionals & data officers.",
     connects: "12 Connects / month + earn per submission",
     features: [
       "Up to 100 portfolio photos / 30 active jobs",
-      "CDN-Hosted Portfolio Delivery",
+      "Managed portfolio media hosting",
       "Priority Roster Placement",
       "Full Job Analytics Dashboard",
       "Read access to Deep Intel (for research)"
@@ -65,15 +63,14 @@ const TIERS = [
   {
     name: "Universe Visual",
     price: "₱1,499",
-    originalPrice: "₱3,499",
     period: "monthly",
     description: "The backbone of ScoutIt intelligence & visuals.",
     connects: "25 Connects / month + earn per submission",
     features: [
       "Unlimited portfolio photos / active jobs",
       "Video & 360 Virtual Tour support",
-      "Direct pipeline to ScoutIt Editorial Team",
-      "Universe Principal client referrals",
+      "Editorial feature consideration",
+      "Qualified project routing eligibility",
       "Bounty creation rights"
     ],
     highlight: false,
@@ -103,14 +100,17 @@ export default function CreatorPricingPage() {
             COMMERCIAL ARCHITECTURE // SPECIALIST PLANS
           </span>
           <h1 className="page-title text-2xl sm:text-4xl md:text-5xl font-display-md text-text-primary mb-3 sm:mb-6 drop-shadow-lg px-4 max-w-3xl mx-auto">
-            Showcase Your <span className="text-gold-accent">Spatial Work</span>
+            Present Your <span className="text-gold-accent">Spatial Work</span>
           </h1>
           <p className="page-subtitle text-xs sm:text-base md:text-lg text-text-secondary max-w-2xl mx-auto leading-relaxed mb-6 px-4">
-            Photographers, researchers, and event specialists bring spaces to life. Higher tiers add portfolio hosting, verified identity credentials, and direct client project referrals.
+            Photographers, researchers, and event specialists bring spaces to life. Higher tiers add portfolio hosting, verified identity credentials, and project routing eligibility.
           </p>
         </header>
 
         <PilotPaymentNotice />
+        <p className="text-center text-xs font-mono text-text-muted max-w-2xl mx-auto px-4 mb-8">
+          Planned monthly launch rates and post-pilot tier features, paused during pilot and subject to change before billing opens.
+        </p>
 
         <div className="pricing-grid z-10 relative w-full max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-6 px-4">
           {TIERS.map((tier) => (
@@ -122,9 +122,6 @@ export default function CreatorPricingPage() {
               {tier.highlight && (
                 <>
                   <div className={`${styles.accentBar} absolute top-0 left-0 w-full h-1`}></div>
-                  <div className={`${styles.badge} absolute top-4 right-4 text-[12px] font-bold uppercase tracking-widest px-3 py-1 rounded-full`}>
-                    Most Popular
-                  </div>
                   <div className={`${styles.ambient} absolute -bottom-24 -right-24 w-48 h-48 bg-gold-accent/10 rounded-full blur-3xl`}></div>
                 </>
               )}
@@ -134,11 +131,6 @@ export default function CreatorPricingPage() {
                   {tier.name}
                 </h2>
                 <div className="flex flex-col gap-1 mb-3">
-                  {tier.originalPrice && (
-                    <span className="text-sm font-mono text-text-muted line-through decoration-red-500/50">
-                      {tier.originalPrice}
-                    </span>
-                  )}
                   <div className="flex items-baseline gap-2">
                     <span className="text-3xl font-display-md text-text-primary">{tier.price}</span>
                     {tier.price !== "₱0" && <span className="text-xs font-mono text-text-muted uppercase tracking-wider">/ {tier.period}</span>}

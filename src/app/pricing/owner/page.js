@@ -19,7 +19,7 @@ const TIERS = [
   {
     name: "Starry Holder",
     price: "₱0",
-    period: "forever",
+    period: "free",
     description: "Get your first space on the map.",
     connects: "1 Connect / month",
     features: [
@@ -35,16 +35,15 @@ const TIERS = [
   {
     name: "Solar Landlord",
     price: "₱899",
-    originalPrice: "₱1,999",
     period: "monthly",
     description: "Serious about your asset visibility.",
     connects: "6 Connects / month",
     features: [
       "Up to 5 active live market listings",
-      "Unlimited free off-market cloud storage",
+      "Off-market draft storage",
       "Full 10-chapter edit capacity",
       "Attach unlimited brokers",
-      "Spatial Queue Priority Level 3"
+      "Priority Spatial Studio queue review"
     ],
     highlight: false,
     buttonText: "Upgrade to Solar"
@@ -52,17 +51,16 @@ const TIERS = [
   {
     name: "Cluster Developer",
     price: "₱2,499",
-    originalPrice: "₱7,999",
     period: "monthly",
     description: "Multi-asset management with deep intelligence.",
     connects: "18 Connects / month",
     features: [
       "Up to 20 active live market listings",
-      "Unlimited free off-market cloud storage",
-      "Accelerated QuestIT Spatial Scanning",
+      "Off-market draft storage",
+      "Guided QuestIT spatial intake",
       "Full inquiry analytics & lead funnel",
       "Market intelligence for your area",
-      "AI copy optimization on all listings"
+      "Structured listing copy review"
     ],
     highlight: true,
     buttonText: "Upgrade to Cluster"
@@ -70,17 +68,16 @@ const TIERS = [
   {
     name: "Universe Portfolio",
     price: "₱9,999",
-    originalPrice: "₱25,000",
     period: "monthly",
     description: "Institutional-grade presence.",
     connects: "40 Connects / month",
     features: [
       "Unlimited active live market listings",
-      "Unlimited free off-market cloud storage",
-      "Dedicated white-glove curation officer",
+      "Off-market draft storage",
+      "Portfolio curation coordination",
       "Discreet off-market whisper promotion",
       "Universe Principal buyer direct access",
-      "CDN-hosted media for massive portfolios"
+      "Managed portfolio media storage"
     ],
     highlight: false,
     buttonText: "Contact Sales"
@@ -119,11 +116,14 @@ export default function OwnerPricingPage() {
             Manage Your <span className="text-gold-accent">Properties</span>
           </h1>
           <p className="page-subtitle text-xs sm:text-base md:text-lg text-text-secondary max-w-2xl mx-auto leading-relaxed mb-6 px-4">
-            Publish your spaces with verified accuracy. Off-market digital cloud storage is always free and unlimited across all tiers. Listing limits apply strictly to active live directory publications. <InfoTip tipId="listingCapCloudStorage" label="About listing quotas and cloud storage" />
+            Publish your spaces with owner-attested accuracy. Off-market draft cloud storage is included across all tiers. Listing limits apply strictly to active live directory publications. <InfoTip tipId="listingCapCloudStorage" label="About listing quotas and cloud storage" />
           </p>
         </header>
 
         <PilotPaymentNotice />
+        <p className="text-center text-xs font-mono text-text-muted max-w-2xl mx-auto px-4 mb-8">
+          Planned monthly launch rates and post-pilot tier features, paused during pilot and subject to change before billing opens.
+        </p>
 
         <div className="pricing-grid z-10 relative w-full max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-6 px-4">
           {TIERS.map((tier) => (
@@ -135,9 +135,6 @@ export default function OwnerPricingPage() {
               {tier.highlight && (
                 <>
                   <div className={`${styles.accentBar} absolute top-0 left-0 w-full h-1`}></div>
-                  <div className={`${styles.badge} absolute top-4 right-4 text-[12px] font-bold uppercase tracking-widest px-3 py-1 rounded-full`}>
-                    Most Popular
-                  </div>
                   <div className={`${styles.ambient} absolute -bottom-24 -right-24 w-48 h-48 bg-gold-accent/10 rounded-full blur-3xl`}></div>
                 </>
               )}
@@ -147,11 +144,6 @@ export default function OwnerPricingPage() {
                   {tier.name}
                 </h2>
                 <div className="flex flex-col gap-1 mb-3">
-                  {tier.originalPrice && (
-                    <span className="text-sm font-mono text-text-muted line-through decoration-red-500/50">
-                      {tier.originalPrice}
-                    </span>
-                  )}
                   <div className="flex items-baseline gap-2">
                     <span className="text-3xl font-display-md text-text-primary">{tier.price}</span>
                     {tier.price !== "₱0" && <span className="text-xs font-mono text-text-muted uppercase tracking-wider">/ {tier.period}</span>}

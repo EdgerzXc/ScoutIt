@@ -1414,7 +1414,13 @@
   .search-action-controls .mobile-filters-trigger,
   .search-action-controls .directory-radar-btn {
     flex: 1 1 50%;
+    min-width: 0;
+    padding: 0 8px;
+    font-size: 12px;
+    letter-spacing: 0.04em;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .property-action-btn {

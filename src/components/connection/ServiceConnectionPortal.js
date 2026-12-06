@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import PrivacyNotice from "@/components/ui/PrivacyNotice";
 
 function inferTargetRole(targetRole, serviceType) {
   const raw = String(targetRole || serviceType || "").trim().toLowerCase();
@@ -300,6 +301,7 @@ export default function ServiceConnectionPortal({
             <button type="submit" className="portal-submit-btn" disabled={submitting}>
               {submitting ? "Sending Request..." : `Request ${roleHeadline} (1 Connect) →`}
             </button>
+            <PrivacyNotice />
           </form>
         )}
       </div>

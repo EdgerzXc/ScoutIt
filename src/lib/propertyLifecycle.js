@@ -125,6 +125,8 @@ export function buildFirstPublicationUpdate({
     pipeline_status: "approved",
     published_at: current.published_at || now,
     last_verified_date: current.last_verified_date || now,
+    withdrawn_at: null,
+    archived_at: null,
   };
 
   if (resolvedRecordId) {

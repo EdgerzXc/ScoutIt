@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import TurnstileGate from "@/components/ui/TurnstileGate";
+import PrivacyNotice from "@/components/ui/PrivacyNotice";
 import {
   createPasswordRecoveryClient,
   sendPasswordRecovery,
@@ -148,6 +149,7 @@ export default function PasswordRecoveryForm({ enterCode }) {
                 <button type="submit" disabled={requesting && !captchaToken} className="min-h-11 w-full rounded bg-gold-accent px-4 py-3 font-mono text-xs font-bold uppercase tracking-wider text-background hover:bg-gold-bright disabled:opacity-50">
                   {busy ? "Please wait…" : requesting ? "Email a reset code" : "Save new password"}
                 </button>
+                <PrivacyNotice />
               </fieldset>
             </form>
             {stage !== "request" && <button type="button" disabled={busy} className={linkClass} onClick={startOver}>Request a new code</button>}

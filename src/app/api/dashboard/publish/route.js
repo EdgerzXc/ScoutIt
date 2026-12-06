@@ -32,6 +32,7 @@ import { clientIp } from "@/lib/clientIp";
 import { parsePointToLatLng } from "@/lib/geoPoint.mjs";
 import { isReservedPublicationAddress } from "@/lib/publicationAddress";
 import { reservePublicationAccount } from "@/lib/publicationAccount.mjs";
+import { loadPublicPropertyUnits } from "@/lib/unitsSync";
 
 export const checkPublishRate = createRateLimiter({
   limit: 20,
@@ -448,6 +449,7 @@ export async function POST(request) {
           seo_json_ld: currentSubmission.seo_json_ld || undefined,
           details: mergedDetails,
           approved_for_scoutit: false,
+          ...(typeof currentSubmission.is_building_shell === "boolean" ? { is_building_shell: false } : {}),
           last_verified_date: currentSubmission.last_verified_date || new Date().toISOString(),
           // photoFields() falls back to data.media_link when no array is
           // present. Without this forward the fallback is unreachable and a
@@ -459,6 +461,8 @@ export async function POST(request) {
         finalSlug = currentSubmission.canonical_slug || priorBinding?.computedSlug || currentSubmission.slug || finalSlug;
         let resolvedAirtableRecordId = boundRecordId;
         let stageReceipt = null;
+        const unitsOverride = await loadPublicPropertyUnits(supabaseAdmin, submissionId);
+        const optionalUnitsArgs = Array.isArray(unitsOverride) ? [unitsOverride] : [];
 
         // Airtable's Slug is a FORMULA field (computed from Title) — the
         // app-side slug can drift from it. Both paths read Airtable's computed
@@ -481,7 +485,7 @@ export async function POST(request) {
               updatePayload.expected_current_approval = false;
               delete updatePayload.title;
             }
-            const updated = await updateProperty(apiKey, baseId, lookupSlug, updatePayload);
+            const updated = await updateProperty(apiKey, baseId, lookupSlug, updatePayload, ...optionalUnitsArgs);
             stageReceipt = updated;
             if (bindingSchemaPresent && (updated?.id !== boundRecordId || updated?.fields?.Slug !== lookupSlug)) {
               throw new Error("Airtable did not confirm the verified publication record and address");
@@ -513,7 +517,7 @@ export async function POST(request) {
               }, { status: 409 });
             }
             // Record doesn't exist, insert instead
-            const created = await insertProperty(apiKey, baseId, payload);
+            const created = await insertProperty(apiKey, baseId, payload, ...optionalUnitsArgs);
             stageReceipt = created;
             const computedSlug = created?.fields?.Slug || currentSubmission.slug;
             finalSlug = currentSubmission.canonical_slug || computedSlug;
@@ -545,7 +549,7 @@ export async function POST(request) {
             }
           }
         } else {
-          const created = await insertProperty(apiKey, baseId, payload);
+          const created = await insertProperty(apiKey, baseId, payload, ...optionalUnitsArgs);
           stageReceipt = created;
           if (bindingSchemaPresent && !getPublicationBinding({
             canonical_slug: created?.fields?.Slug,

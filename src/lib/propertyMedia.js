@@ -6,7 +6,6 @@ const KNOWN_PLACEHOLDERS = new Set([
 
 const IMAGE_HOSTS = new Set([
   "images.unsplash.com",
-  "picsum.photos",
 ]);
 
 function httpsUrl(value) {

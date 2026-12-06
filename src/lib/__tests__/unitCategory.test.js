@@ -8,9 +8,11 @@ import {
   isUnitCategory,
   isStrCategory,
   unitCategoryLabel,
+  listingPurposeLabel,
   usesNightlyPricing,
   getAdaptivePriceBands,
   matchesPropertyCategory,
+  matchesUnitCategory,
 } from "@/lib/unitCategory.js";
 
 // A-154 foundation — the child-space vocabulary contract plus the one wire
@@ -150,6 +152,25 @@ describe("A-154 Pillar 5 — Adaptive price bands & multi-category discovery", (
     expect(matchesPropertyCategory(mallWithDining, ["Food & Dining"])).toBe(true);
     expect(matchesPropertyCategory(mallWithDining, ["Commercial"])).toBe(true);
     expect(matchesPropertyCategory(mallWithDining, ["STR"])).toBe(false);
+  });
+
+  it("matchesUnitCategory isolates child-unit identities inside mixed-use mother properties and inherits parent when unset", () => {
+    const residentialCondo = { spaceCategory: "Residential" };
+    const groundCafe = { id: "u-cafe", unit_category: "cafe" };
+    const condoStr = { id: "u-str", unit_category: "str" };
+    const plainUnit = { id: "u-plain", unit_category: null };
+
+    expect(matchesUnitCategory(groundCafe, residentialCondo, ["Commercial"])).toBe(true);
+    expect(matchesUnitCategory(groundCafe, residentialCondo, ["Food & Dining"])).toBe(true);
+    expect(matchesUnitCategory(groundCafe, residentialCondo, ["Residential"])).toBe(false);
+
+    expect(matchesUnitCategory(condoStr, residentialCondo, ["STR"])).toBe(true);
+    expect(matchesUnitCategory(condoStr, residentialCondo, ["Residential"])).toBe(false);
+
+    expect(matchesUnitCategory(plainUnit, residentialCondo, ["Residential"])).toBe(true);
+    expect(matchesUnitCategory(plainUnit, residentialCondo, ["Commercial"])).toBe(false);
+
+    expect(listingPurposeLabel("short_stay")).toBe("Short Stay");
   });
 });
 

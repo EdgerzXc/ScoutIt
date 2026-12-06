@@ -188,6 +188,8 @@ export default async function BrokerDetailPage({ params }) {
               <Link href={card.href} key={card.slug} className="curation-card">
                 <div
                   className="curation-card-img"
+                  role="img"
+                  aria-label={card.title || "Listed property"}
                   style={{ backgroundImage: `url(${card.image})` }}
                 ></div>
                 <div className="curation-card-body">

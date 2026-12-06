@@ -19,20 +19,7 @@ function isPublicUnitInventory(property) {
     !isPermanentlyRemoved(property) && !isStaffSuspended(property);
 }
 
-export async function syncPropertyUnitsToAirtable(serviceClient, property, {reservation, expectedUnits} = {}) {
-  if (!isPublicUnitInventory(property)) return null;
-  const apiKey = process.env.AIRTABLE_API_KEY;
-  const baseId = process.env.AIRTABLE_BASE_ID;
-  if (!apiKey || !baseId) throw new Error("Airtable configuration is missing");
-
-  const { data: units, error } = await serviceClient
-    .from("property_units")
-    .select("*")
-    .eq("property_id", property.id)
-    .order("sort_order", { ascending: true });
-  if (error) throw error;
-  if (reservation && !sameUnitInventory(units, expectedUnits)) throw new Error("Reserved inventory changed before public synchronization");
-
+async function mapUnitsForPublicAirtable(serviceClient, units) {
   const operatorIds = [...new Set(units.map((u) => u.operator_id).filter(Boolean))];
   const displayNames = {};
   if (operatorIds.length > 0) {
@@ -49,7 +36,7 @@ export async function syncPropertyUnitsToAirtable(serviceClient, property, {rese
     }
   }
 
-  const airtableUnits = units.map((u) => ({
+  return units.map((u) => ({
     id: u.id,
     name: u.name || "",
     size: u.size_sqm ?? "",
@@ -68,6 +55,35 @@ export async function syncPropertyUnitsToAirtable(serviceClient, property, {rese
     details: u.details || {},
     subdivision_scenarios: u.subdivision_scenarios || [],
   }));
+}
+
+export async function loadPublicPropertyUnits(serviceClient, propertyId) {
+  if (!serviceClient || !propertyId) return null;
+  const query = serviceClient.from("property_units");
+  const selected = query?.select?.("*");
+  const filtered = selected?.eq?.("property_id", propertyId);
+  if (!filtered || typeof filtered.order !== "function") return null;
+  const { data: units, error } = await filtered.order("sort_order", { ascending: true });
+  if (error) throw error;
+  if (!Array.isArray(units) || units.length === 0) return null;
+  return mapUnitsForPublicAirtable(serviceClient, units);
+}
+
+export async function syncPropertyUnitsToAirtable(serviceClient, property, {reservation, expectedUnits} = {}) {
+  if (!isPublicUnitInventory(property)) return null;
+  const apiKey = process.env.AIRTABLE_API_KEY;
+  const baseId = process.env.AIRTABLE_BASE_ID;
+  if (!apiKey || !baseId) throw new Error("Airtable configuration is missing");
+
+  const { data: units, error } = await serviceClient
+    .from("property_units")
+    .select("*")
+    .eq("property_id", property.id)
+    .order("sort_order", { ascending: true });
+  if (error) throw error;
+  if (reservation && !sameUnitInventory(units, expectedUnits)) throw new Error("Reserved inventory changed before public synchronization");
+
+  const airtableUnits = await mapUnitsForPublicAirtable(serviceClient, units);
 
   const { data: current, error: propertyError } = await serviceClient
     .from("properties")

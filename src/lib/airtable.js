@@ -316,6 +316,7 @@ export async function fetchProperties(apiKey, baseId, options = {}) {
         // Reading `Is_Sample` from Airtable; absent field → `false`, so this is
         // inert until the column exists and nothing changes for real listings.
         is_sample:       f.Is_Sample === true || f.Is_Sample === "true" || isSamplePropertySlug(f.Slug),
+        is_building_shell: f.Is_Building_Shell === true || f.Is_Building_Shell === "true" || f.SpaceTypography === "Building Shell",
         property_type:   f.SpaceTypography || "",
         tenure:          f.Tenure          || "",
         // Freshness Engine (NEW_IDEAS.md §21). Without this the public
@@ -717,6 +718,7 @@ export async function insertProperty(apiKey, baseId, data, unitsOverride = null)
             "Unknown",
           Units_JSON: unitsJson,
           Approved_For_ScoutIt: data.approved_for_scoutit ?? true,
+          ...(typeof data.is_building_shell === "boolean" ? { Is_Building_Shell: data.is_building_shell } : {}),
           // Insert must carry what update carries: a first-published row that
           // omits SEO ships without it until an update happens. Conditional so
           // an absent value writes nothing (never a blank claim).
@@ -847,6 +849,9 @@ export async function updateProperty(apiKey, baseId, slug, data = {}, unitsOverr
   if (data.seo_json_ld) fieldsToUpdate.SEO_JSON_LD = data.seo_json_ld;
   if (typeof data.approved_for_scoutit === "boolean") {
     fieldsToUpdate.Approved_For_ScoutIt = data.approved_for_scoutit;
+  }
+  if (typeof data.is_building_shell === "boolean") {
+    fieldsToUpdate.Is_Building_Shell = data.is_building_shell;
   }
   if (data.last_verified_date) {
     fieldsToUpdate.Last_Verified_Date = data.last_verified_date;

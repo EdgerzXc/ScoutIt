@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   X,
   ArrowLeft,
@@ -23,6 +24,7 @@ import {
   TRANSACTION_REQUIRED_SIGNAL_TYPES,
   TRANSACTION_TYPES,
   SIGNAL_EXPIRY_DAYS,
+  allowedSignalTypesForProfile,
 } from "@/lib/communityPosting";
 import SignalMediaUpload from "./SignalMediaUpload";
 import "./signal-composer.css";
@@ -173,6 +175,7 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
   const [step, setStep] = useState(0);
   const [form, setForm] = useState(EMPTY);
   const [identity, setIdentity] = useState(null);
+  const [authState, setAuthState] = useState("checking");
   const [errors, setErrors] = useState([]);
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(null);
@@ -185,21 +188,58 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
     setErrors([]);
     setPublishing(false);
     setPublished(null);
+    setIdentity(null);
+    setAuthState("checking");
     let alive = true;
     (async () => {
       try {
         const { data: { session } } = await getSession().catch(() => ({ data: {} }));
         const token = session?.access_token;
-        if (!token) return;
+        if (!token) {
+          if (alive) setAuthState("signed_out");
+          return;
+        }
         const res = await fetch("/api/community/me", {
           headers: { Authorization: `Bearer ${token}` },
         });
+        if (!alive) return;
+        if (res.status === 401) {
+          setAuthState("signed_out");
+          return;
+        }
         const json = await res.json().catch(() => ({}));
-        if (alive && json.ok) setIdentity(json);
-      } catch {}
+        if (json.ok) {
+          setIdentity(json);
+          setAuthState("signed_in");
+        } else {
+          setAuthState("signed_out");
+        }
+      } catch {
+        if (alive) setAuthState("signed_out");
+      }
     })();
     return () => { alive = false; };
   }, [isOpen]);
+
+  const allowedTypes = useMemo(
+    () => new Set(allowedSignalTypesForProfile(identity)),
+    [identity]
+  );
+
+  const visibleGroups = useMemo(
+    () =>
+      SIGNAL_GROUPS.map((group) => ({
+        ...group,
+        types: group.types.filter((item) => allowedTypes.has(item.type)),
+      })).filter((group) => group.types.length > 0),
+    [allowedTypes]
+  );
+
+  useEffect(() => {
+    if (authState === "signed_in" && form.signalType && !allowedTypes.has(form.signalType)) {
+      setForm((prev) => ({ ...prev, signalType: "" }));
+    }
+  }, [authState, allowedTypes, form.signalType]);
 
   const set = useCallback((key, value) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -427,7 +467,7 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
           </button>
         </div>
 
-        {!published && (
+        {!published && authState === "signed_in" && (
           <>
             <p className="scp-mobile-step" role="status">Step {step + 1} of {STEPS.length} · {STEPS[step]}</p>
             <ol className="scp-steps" aria-label="Posting progress">
@@ -464,6 +504,29 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
               </button>
             </div>
           </div>
+        ) : authState === "checking" ? (
+          <div className="scp-auth-gate" role="status">
+            <p className="scp-success-desc">Checking your ScoutIt account...</p>
+          </div>
+        ) : authState === "signed_out" ? (
+          <div className="scp-auth-gate" role="region" aria-label="Account required to post a signal">
+            <ShieldCheck size={34} className="scp-success-icon" aria-hidden="true" />
+            <h4 className="scp-success-title">Sign in to post a signal</h4>
+            <p className="scp-success-desc">
+              Browsing public signals stays open to everyone. Posting requires a ScoutIt account so inquiries stay permissioned through Connect.
+            </p>
+            <div className="scp-actions">
+              <Link
+                href="/onboarding?next=%2Fstratosphere%3Fview%3Dradar"
+                className="scp-primary-btn"
+                onClick={onClose}
+              >
+                <span>SIGN IN OR CREATE ACCOUNT</span>
+                <ArrowRight size={12} aria-hidden="true" />
+              </Link>
+            </div>
+            <PrivacyNotice />
+          </div>
         ) : (
           <>
             {/* STEP 0: PICK CATEGORY */}
@@ -474,7 +537,7 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
                 </div>
 
                 <div className="scp-groups-container">
-                  {SIGNAL_GROUPS.map((group) => (
+                  {visibleGroups.map((group) => (
                     <div key={group.role} className={`scp-group-block scp-group-${group.role}`}>
                       <div className="scp-group-header">
                         <span className="scp-group-label">{group.label}</span>
@@ -506,6 +569,16 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
                     </div>
                   ))}
                 </div>
+
+                {!allowedTypes.has(SIGNAL_TYPES.COMMERCIAL_PROMOTION) && (
+                  <p className="scp-role-note">
+                    Showing demand and market options for your Buyer/Seeker role. Have spaces to supply or promote?{" "}
+                    <Link href="/settings" className="scp-role-link" onClick={onClose}>
+                      Add Owner, Broker, or Operator in Settings
+                    </Link>
+                    .
+                  </p>
+                )}
               </div>
             )}
 

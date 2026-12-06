@@ -25,8 +25,8 @@ const TOPICS = [
   },
   {
     id: "vip_support",
-    label: "VIP Pioneer SLA",
-    desc: "Fast-track resolution for charter holders",
+    label: "Priority Support",
+    desc: "Priority queue routing for charter holders",
   },
   {
     id: "general",
@@ -61,7 +61,7 @@ export default function ContactClient({ initialTopic = "general", initialVertica
   const verticalLabel = initialVertical ? (VERTICAL_LABELS[initialVertical] || initialVertical) : "";
   const defaultSubject =
     validInitialTopic === "enterprise" && verticalLabel
-      ? `Enterprise Intake — ${verticalLabel}`
+      ? `Enterprise Intake: ${verticalLabel}`
       : "";
 
   const [topic, setTopic] = useState(validInitialTopic);
@@ -137,7 +137,7 @@ export default function ContactClient({ initialTopic = "general", initialVertica
             : isSupportTicket
             ? `Your direct support inquiry has been received and routed to our technical triage queue. ${
                 vipPioneer
-                  ? "As an accredited Pioneer Charter holder, your ticket is prioritized under our VIP Support SLA."
+                  ? "As an accredited Pioneer Charter holder, your ticket is flagged for priority queue review."
                   : "A person will read it and respond."
               } Expect a reply at `
             : "Your message is in the queue and a person will read it. If you asked something we can answer quickly, expect a reply at "}
@@ -187,15 +187,15 @@ export default function ContactClient({ initialTopic = "general", initialVertica
         </div>
       </div>
 
-      {/* ── VIP Pioneer SLA Notice ── */}
+      {/* ── Pioneer Charter Priority Notice ── */}
       {topic === "vip_support" && (
         <div className="contact-vip-banner" role="status">
           <div className="contact-vip-badge">
             <span className="contact-vip-dot" aria-hidden="true" />
-            VIP PRIORITY ROUTING (TERMS §09)
+            PRIORITY QUEUE ROUTING (TERMS §09)
           </div>
           <p className="contact-vip-body">
-            Fast-track engineering resolution for accredited Pioneer Charter holders. Routed directly to on-call operational triage with accelerated response.
+            Priority queue routing for accredited Pioneer Charter holders. Reviewed by our operations desk.
           </p>
         </div>
       )}
@@ -213,7 +213,7 @@ export default function ContactClient({ initialTopic = "general", initialVertica
               onClick={() => setPriority("normal")}
               disabled={sending}
             >
-              Standard Resolution (24–48h)
+              Standard Queue
             </button>
             <button
               type="button"
@@ -272,7 +272,7 @@ export default function ContactClient({ initialTopic = "general", initialVertica
           disabled={sending}
           placeholder={
             isEnterpriseTopic
-              ? "e.g., Enterprise Intake — 4 F&B sites in BGC & Makati"
+              ? "e.g., Enterprise Intake - 4 F&B sites in BGC & Makati"
               : isSupportTopic
               ? "e.g., Cannot publish listing in BGC / Map error"
               : undefined

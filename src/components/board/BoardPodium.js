@@ -155,6 +155,8 @@ export default function BoardPodium({ headingLevel = 2 }) {
               <div className="orbit-apex-link">
                 <div
                   className="orbit-apex-media"
+                  role="img"
+                  aria-label={hero.title ? `${hero.title} featured image` : "Featured space image"}
                   style={hero.photo ? { backgroundImage: `url(${hero.photo})` } : undefined}
                 >
                   <div className="orbit-media-gradient" />

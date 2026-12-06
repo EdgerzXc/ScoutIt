@@ -142,6 +142,9 @@ export default function BundlesPricingPage() {
         </header>
 
         <PilotPaymentNotice />
+        <p className="text-center text-xs font-mono text-text-muted max-w-2xl mx-auto px-4 mb-8">
+          Planned post-pilot bundle rates and features, paused during pilot and subject to change before billing opens.
+        </p>
 
         <div className="bundles-grid z-10 relative w-full max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6 px-4 mb-16">
           {BUNDLES.map((bundle) => (
@@ -152,17 +155,6 @@ export default function BundlesPricingPage() {
             >
               {/* Top accent bar */}
               <div className={`${styles.accentBar} absolute top-0 left-0 w-full h-[2px] opacity-80`} />
-
-              {bundle.flagship && (
-                <div className={`${styles.badge} absolute top-4 right-4 text-[12px] font-bold uppercase tracking-widest px-3 py-1 rounded-full`}>
-                  Best Value
-                </div>
-              )}
-              {bundle.highlight && !bundle.flagship && (
-                <div className={`${styles.badge} absolute top-4 right-4 text-[12px] font-bold uppercase tracking-widest px-3 py-1 rounded-full`}>
-                  Most Popular
-                </div>
-              )}
 
               {/* Bundle name + roles */}
               <div className="mb-5">
@@ -228,7 +220,7 @@ export default function BundlesPricingPage() {
         {/* Bottom note */}
         <div className="z-10 relative text-center max-w-xl mx-auto px-4 pb-8">
           <p className="text-xs text-text-muted font-mono leading-relaxed">
-            All bundles are at <span className="text-gold-accent">Cluster tier</span> for every included role. Connects pool is shared across roles. Pioneer rates are locked for the lifetime of your account.
+            All bundles are modeled at <span className="text-gold-accent">Cluster tier</span> for every included role with a shared Connects pool. Planned launch terms are paused during the pilot.
           </p>
           <Link href="/pricing" className="inline-block mt-4 text-xs font-mono text-text-muted uppercase tracking-widest hover:text-gold-accent transition-colors">
             ← View single-role pricing

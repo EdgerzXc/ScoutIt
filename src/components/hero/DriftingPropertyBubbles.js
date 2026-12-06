@@ -13,7 +13,7 @@ export const CELESTIAL_SPACES = [
     id: "commercial",
     type: "Commercial",
     label: "Offices",
-    subtitle: "Class-A HQ Sky Towers",
+    subtitle: "Offices & Commercial Towers",
     zone: "ZONE 02 // COM",
     diorama: "commercial",
   },
@@ -53,7 +53,7 @@ export const CELESTIAL_SPACES = [
     id: "hospitality",
     type: "Hospitality",
     label: "Hospitality",
-    subtitle: "5-Star Resorts & Hotels",
+    subtitle: "Hotels & Resort Properties",
     zone: "ZONE 06 // HOS",
     diorama: "hospitality",
   },
@@ -90,7 +90,7 @@ function CategoryDiorama({ dioramaType }) {
       /* eslint-disable-next-line @next/next/no-img-element */
       <img
         src={imgPath}
-        alt={`${dioramaType} architectural diorama`}
+        alt=""
         className={styles.blender3dImage}
         style={{ "--diorama-scale": DIORAMA_SCALE[dioramaType] ?? 1.28 }}
         onError={() => setImgError(true)}

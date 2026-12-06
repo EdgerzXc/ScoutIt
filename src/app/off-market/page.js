@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
 import InfoTip from "@/components/ui/InfoTip";
+import PrivacyNotice from "@/components/ui/PrivacyNotice";
 import entrance from "@/components/ui/OverlayEntrance.module.css";
 import {
   MONETIZATION_PHASES,
@@ -224,6 +225,7 @@ export default function OffMarketPage() {
               <p className="mt-4 text-sm text-text-secondary">The owner has enabled Quietly open to offers. Decline, non-response, or timeout does not create an automatic refund.</p>
               <textarea value={message} onChange={(event) => setMessage(event.target.value)} className="mt-4 min-h-28 w-full rounded border border-surface-variant bg-background p-3 text-base md:text-sm text-on-surface" placeholder="What would you like to ask?" required />
               <button type="submit" disabled={sendState === "sending" || sendState === "sent"} className="mt-4 min-h-11 w-full rounded bg-gold-accent px-4 py-3 font-label-caps text-xs font-bold tracking-widest text-background disabled:opacity-50">{sendState === "sending" ? "SENDING…" : sendState === "sent" ? "REQUEST SENT" : "SEND REQUEST · 1 CONNECT"}</button>
+              <PrivacyNotice />
               {sendState === "error" && <p className="mt-3 text-sm text-error">The request could not be sent. No successful delivery should be treated as a completed contact.</p>}
             </form>
           </div>

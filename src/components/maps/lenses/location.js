@@ -6,6 +6,7 @@
 // with class / subclass / name / rank.
 import maplibregl from "@/lib/maplibre";
 import { registerMapIcons, iconImageExpression } from "@/components/maps/mapIcons";
+import { POI_CATEGORY_EXPR, resolveVectorBasemap } from "@/components/maps/basemapVector";
 
 // ~900 features per tile in the sample are pure infrastructure clutter — the
 // map must never show a bollard next to a restaurant.
@@ -47,7 +48,7 @@ const GROUP_CLASSES = {
 //
 // The expression form of "not in" is ["!", ["in", ...]]. There is no "!in"
 // expression.
-const NOT_NOISE = ["!", ["in", ["get", "class"], ["literal", NOISE_CLASSES]]];
+const NOT_NOISE = ["!", ["in", POI_CATEGORY_EXPR, ["literal", NOISE_CLASSES]]];
 
 /**
  * Builds the POI filter.
@@ -63,7 +64,7 @@ export function buildPoiFilter(group, reachGeometry) {
   const parts = [NOT_NOISE, ["has", "name"]];
 
   const classes = GROUP_CLASSES[group];
-  if (classes) parts.push(["in", ["get", "class"], ["literal", classes]]);
+  if (classes) parts.push(["in", POI_CATEGORY_EXPR, ["literal", classes]]);
 
   if (reachGeometry) {
     parts.push(["within", reachGeometry]);
@@ -189,13 +190,15 @@ export const locationLens = {
 
     registerMapIcons(map, { world: SOFT_GREY, ours: GOLD });
 
-    if (!map.getLayer("carto-pois-symbol")) {
+    const vectorBasemap = resolveVectorBasemap(map);
+
+    if (vectorBasemap?.sourceId && !map.getLayer("carto-pois-symbol")) {
       map.addLayer(
         {
           id: "carto-pois-symbol",
           type: "symbol",
-          source: "carto",
-          "source-layer": "poi",
+          source: vectorBasemap.sourceId,
+          "source-layer": vectorBasemap.poiLayer,
           minzoom: 14,
           filter: baseFilter,
           layout: {

@@ -61,11 +61,10 @@ describe("A-196 · Spatial Studio UI Components & Source Contracts", () => {
       expect(src).toContain('aria-modal="true"');
     });
 
-    it("includes targeted elements selection and express turnaround SLA", () => {
+    it("includes targeted elements selection and pilot scheduling notice", () => {
       expect(src).toContain("REVISION_ELEMENTS");
-      expect(src).toContain("SPATIAL_SLA_HOURS");
-      expect(src).toContain("Express {SPATIAL_SLA_HOURS.express}h SLA");
-      expect(src).toContain("4 to 12 Hours");
+      expect(src).toContain("Priority Queue Request");
+      expect(src).toContain("Queued for studio scene update");
       expect(src).toContain('/api/spatial/revision');
     });
   });

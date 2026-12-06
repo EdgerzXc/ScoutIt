@@ -21,6 +21,8 @@
 // Bright gold is never used here. It belongs to exactly one thing on the page:
 // the listing being viewed, which is a lit building, not a mark.
 
+import { POI_CATEGORY_EXPR } from "@/components/maps/basemapVector";
+
 const SIZE = 22; // CSS px; drawn at devicePixelRatio for crispness
 
 /**
@@ -195,7 +197,7 @@ export function registerMapIcons(map, { world, ours }) {
 export function iconImageExpression(tier, groupClasses) {
   const cases = [];
   for (const [group, classes] of Object.entries(groupClasses)) {
-    cases.push(["in", ["get", "class"], ["literal", classes]], `icon-${group}-${tier}`);
+    cases.push(["in", POI_CATEGORY_EXPR, ["literal", classes]], `icon-${group}-${tier}`);
   }
   return ["case", ...cases, `icon-place-${tier}`];
 }

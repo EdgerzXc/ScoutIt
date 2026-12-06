@@ -41,7 +41,7 @@ export const TOUR_CLIPS = [
     totalSeconds: 60,
     telemetry: "RESA-RA9646 // PRC-VERIFIED // DIRECT",
     description:
-      "Every licensed broker receives a personal VIA link (/property/[id]/via/[broker]). 100% of tenant inquiries route directly to their private inbox with no middleman fees and no commission cuts.",
+      "Every licensed broker receives a personal VIA link (/property/[id]/via/[broker]). Tenant inquiries route directly to their private inbox with no middleman commission cuts.",
     statutoryBasis: "Republic Act No. 9646 (RESA Law)",
     embedUrl: null,
     videoUrl: "/video/scoutit-60s-commercial.mp4",

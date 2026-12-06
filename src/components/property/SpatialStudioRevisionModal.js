@@ -4,7 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { getSession } from "@/lib/authClient";
 import { useModalDialog } from "@/components/ui/useModalDialog";
-import { SPATIAL_SLA_HOURS } from "@/lib/spatialStudio";
+import PrivacyNotice from "@/components/ui/PrivacyNotice";
 import { Wrench, Clock, Check, AlertCircle, X } from "lucide-react";
 
 const REVISION_ELEMENTS = [
@@ -107,7 +107,7 @@ export default function SpatialStudioRevisionModal({
               </span>
               <span className="text-[12px] font-mono uppercase tracking-wider text-emerald-400 font-semibold flex items-center gap-1">
                 <Clock size={12} />
-                Express {SPATIAL_SLA_HOURS.express}h SLA
+                Priority Queue Request
               </span>
             </div>
             <h2 id="spatial-revision-title" className="text-xl sm:text-2xl font-bold font-editorial text-text-primary">
@@ -170,12 +170,12 @@ export default function SpatialStudioRevisionModal({
             />
           </div>
 
-          {/* SLA Notice */}
+          {/* Scheduling Notice */}
           <div className="p-3.5 rounded-xl bg-surface-alt border border-border flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Clock size={16} className="text-[var(--accent)]" />
               <span className="font-mono text-[12px] uppercase tracking-wider text-text-secondary">
-                Turnaround SLA: <strong className="text-[var(--accent-bright)]">4 to 12 Hours</strong>
+                Queued for studio scene update <strong className="text-[var(--accent-bright)]">(pilot timeline varies)</strong>
               </span>
             </div>
             <span className="px-2 py-0.5 rounded font-mono text-[12px] uppercase tracking-wider bg-emerald-500/10 text-emerald-400 font-bold border border-emerald-500/30">
@@ -207,6 +207,7 @@ export default function SpatialStudioRevisionModal({
               {isSubmitting ? "Queueing..." : "Submit Express Revision"}
             </button>
           </div>
+          <PrivacyNotice />
         </form>
       </div>
     </div>,

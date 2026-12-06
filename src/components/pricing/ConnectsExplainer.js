@@ -14,13 +14,13 @@ const POINTS = [
     icon: Sparkles,
     title: "How you get them",
     body:
-      "Every tier includes a monthly Connects allowance. You can also buy Connect packs anytime, or earn them by completing bounties. Purchased and earned Connects never expire.",
+      "Once paid plans launch, optional Connect packs and bounty rewards will stay in your wallet until used. Payments are paused during the pilot.",
   },
   {
     icon: RefreshCw,
     title: "Monthly reset",
     body:
-      "Your tier allowance refreshes on the 1st of each month; it doesn&apos;t roll over. Connects you bought or earned stay in your wallet until you use them.",
+      "Your tier allowance refreshes on the 1st of each month; it doesn't roll over. Purchased or earned Connects stay in your wallet until you use them.",
   },
 ];
 

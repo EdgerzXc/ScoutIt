@@ -63,7 +63,7 @@ export function PilotPaymentNotice() {
         </div>
       )}
       <p className="mt-2 text-xs sm:text-sm leading-relaxed text-text-secondary">
-        Pioneer Members keep their rates. 20 slots per role.
+        Planned launch pricing shown below for reference; no charges occur during the pilot.
       </p>
     </aside>
   );
