@@ -23,7 +23,8 @@
 // same ~90 fields from the same code.
 // ═══════════════════════════════════════════════════════════════
 
-import { EDITOR_DETAIL_ALIASES } from "./detailKeyAliases";
+import { EDITOR_DETAIL_ALIASES, resolveDetailKey } from "./detailKeyAliases";
+import { categoryKeyFor } from "./propertyFieldRegistry";
 import { deriveNumericTwins } from "./numericTwins";
 
 export function toBool(val) {
@@ -83,13 +84,27 @@ export function withFallbackVerticalPrice(details, price, category = null) {
   const spec = FALLBACK_PRICE_FIELD_BY_CATEGORY[normCat];
   if (!spec) return base;
 
-  const alreadyHasPrice = spec.aliases.some(
-    (k) => base[k] !== undefined && base[k] !== null && String(base[k]).trim() !== ""
-  );
+  const categoryKey = categoryKeyFor(category);
+  const alreadyHasPrice = Object.entries(base).some(([key, value]) =>
+    value != null && String(value).trim() !== "" &&
+    (spec.aliases.includes(key) || spec.aliases.includes(resolveDetailKey(key, categoryKey))));
   if (!alreadyHasPrice) {
     base[spec.camel] = normCat === "commercial" ? String(price).trim() : price;
   }
   return base;
+}
+
+export function mergePropertySectionDetails(current, changes, category = null) {
+  const merged = { ...current, ...changes };
+  const categoryKey = categoryKeyFor(category);
+  for (const [key, value] of Object.entries(changes)) {
+    const canonical = resolveDetailKey(key, categoryKey);
+    if (!Object.hasOwn(EDITOR_DETAIL_ALIASES, canonical)) continue;
+    for (const existingKey of Object.keys(merged)) {
+      if (resolveDetailKey(existingKey, categoryKey) === canonical) merged[existingKey] = value;
+    }
+  }
+  return merged;
 }
 
 export function reverseMapCategoryFields(details, category = null) {
@@ -105,6 +120,13 @@ export function reverseMapCategoryFields(details, category = null) {
     if (aliased[editorKey] !== undefined && aliased[camelKey] === undefined) {
       aliased[camelKey] = aliased[editorKey];
     }
+  }
+  const categoryKey = categoryKeyFor(category);
+  for (const [key, value] of Object.entries(details)) {
+    const canonical = resolveDetailKey(key, categoryKey);
+    if (!Object.hasOwn(EDITOR_DETAIL_ALIASES, canonical)) continue;
+    const writerKey = EDITOR_DETAIL_ALIASES[canonical];
+    if (aliased[writerKey] === undefined) aliased[writerKey] = value;
   }
   details = aliased;
 

@@ -48,6 +48,32 @@ describe("owner property editor contract", () => {
       expect(editor).not.toContain("const CATEGORY_FIELDS =");
     }
   });
+  it("connects both editors to confirmed-save recovery instead of clearing work before requests finish", () => {
+    for (const file of ["../../components/dashboard/LiveEditorWorkspace.js", "../../components/dashboard/DeepIntelligenceStudio.js"]) {
+      const editor = source(file);
+      expect(editor).toContain("useOwnerEditorDraft({");
+      expect(editor).toContain("if (!isEditing) return pdfImport.importPdf(file);");
+      expect(editor).toContain("useState(() => buildOwnerEditorForm(initialData))");
+      expect(editor.match(/mediaLink: ownerEditorMediaLink\(formData\)/g)).toHaveLength(2);
+      expect(editor).toContain("void submit(payload, true)");
+      expect(editor).toContain("void submit(payload, false)");
+      expect(editor).not.toContain('localStorage.removeItem("scoutit_listing_draft")');
+    }
+    const owner = source("../../components/dashboard/OwnerMode.js");
+    expect(owner).toContain("const receipt = await saveOwnerEditorListing({");
+    expect(owner).toContain('receipt.ok && !isEditing && listingData.creationSource === "pdf_assisted" && canContinue()');
+    expect(owner).toContain("existingId: isEditing ? viewingDossierId : null");
+    expect(owner.match(/key=\{ownerEditorInstanceKey\(currentUser\?\.id, showWizard, viewingDossierId\)\}/g)).toHaveLength(2);
+  });
+
+  it("updates inventory only after the server confirms the save", () => {
+    const context = source("../../context/DashboardContext.js");
+    const start = context.indexOf("const updateListing = useCallback");
+    const update = context.slice(start, context.indexOf("// Withdraw is a recoverable", start));
+    const confirmation = update.indexOf("if (!res.ok || result.success !== true)");
+    expect(confirmation).toBeGreaterThan(0);
+    expect(update.indexOf("setListings(")).toBeGreaterThan(confirmation);
+  });
 });
 
 describe("owner unit editor contract", () => {
@@ -74,7 +100,7 @@ describe("owner unit editor contract", () => {
   it("persists availability as a validated property_units column", () => {
     const api = source("../../app/api/dashboard/units/route.js");
     expect(api).toContain('availabilityStatus: z.enum(["available", "occupied", "coming_soon"])');
-    expect(api).toContain('availability_status: u.availabilityStatus || "available"');
+    expect(source("../unitInventoryEdit.js")).toContain('availability_status: u.availabilityStatus || "available"');
   });
 
   it("accepts API and live-preview aliases on the Unit Master Page", () => {

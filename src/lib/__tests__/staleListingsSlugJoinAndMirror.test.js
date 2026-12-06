@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { buildFirstPublicationUpdate } from "@/lib/propertyLifecycle";
 
 // Mock serverAuth
@@ -36,13 +36,14 @@ vi.mock("@/lib/airtable", () => ({
 
 // Mock airtableFreshness
 vi.mock("@/lib/airtableFreshness", () => ({
-  stampAirtableFreshness: vi.fn().mockResolvedValue({ ok: true }),
+  stampAirtableFreshness: vi.fn(async ({recordId}) => ({ ok: true, recordId })),
 }));
 
 // Mock cmsCache
 vi.mock("@/lib/cmsCache", () => ({
   invalidateCmsBundle: vi.fn().mockResolvedValue({ sharedCachePurged: true }),
 }));
+afterEach(() => vi.unstubAllEnvs());
 
 // Mock supabaseAdmin
 vi.mock("@/lib/supabaseAdmin", () => ({
@@ -362,17 +363,24 @@ describe("A-313: Stale Freshness Slug-Join, Supabase Mirror & Missing Verificati
 
   describe("API: /api/dashboard/verify-freshness (POST)", () => {
     it("updates Supabase last_verified_date and attempts Airtable freshness stamp", async () => {
+      vi.stubEnv("AIRTABLE_API_KEY", "fixture-key"); vi.stubEnv("AIRTABLE_BASE_ID", "appFixture");
       const { resolveUserId } = await import("@/lib/serverAuth");
       const { supabaseAdmin } = await import("@/lib/supabaseAdmin");
       const { stampAirtableFreshness } = await import("@/lib/airtableFreshness");
 
       resolveUserId.mockResolvedValueOnce("usr-owner-1");
 
-      const mockUpdate = vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({
-          in: vi.fn().mockResolvedValue({ error: null }),
-        }),
-      });
+      const row = {id: "f81d4fae-7dec-11d0-a765-00a0c91e6bf6", slug: "one-ecom", canonical_slug: "one-ecom",
+        owner_id: "usr-owner-1", pipeline_status: "approved", lifecycle_state: "live", publication_external_record_id: "recOneEcom",
+        publication_sync_state: null, publication_sync_attempt_id: null, publication_sync_started_at: null, publication_sync_error: null};
+      const updateQuery = {
+        eq: vi.fn(() => updateQuery),
+        is: vi.fn(() => updateQuery),
+        select: vi.fn(() => updateQuery),
+        maybeSingle: vi.fn(async () => ({data: {...row}})),
+      };
+      const mockUpdate = vi.fn(patch => {Object.assign(row, patch); return updateQuery;});
+      supabaseAdmin.rpc = vi.fn(async name => ({data: name === 'begin_owner_publication' ? 'reserved' : true}));
 
       supabaseAdmin.from.mockImplementation((table) => {
         if (table === "properties") {
@@ -380,20 +388,15 @@ describe("A-313: Stale Freshness Slug-Join, Supabase Mirror & Missing Verificati
             select: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
                 in: vi.fn().mockResolvedValue({
-                  data: [
-                    {
-                      id: "f81d4fae-7dec-11d0-a765-00a0c91e6bf6",
-                      slug: "one-ecom",
-                      canonical_slug: "one-ecom",
-                    },
-                  ],
+                  data: [row],
                   error: null,
-                }),
+                }), maybeSingle: vi.fn(async () => ({data: {...row}})),
               }),
             }),
             update: mockUpdate,
           };
         }
+        if (table === 'property_lifecycle_events') {const query = {select: () => query, single: async () => ({data: {id: 'fixture-intent'}})}; return {insert: () => query};}
         return {};
       });
 
@@ -417,6 +420,7 @@ describe("A-313: Stale Freshness Slug-Join, Supabase Mirror & Missing Verificati
       );
       expect(stampAirtableFreshness).toHaveBeenCalledWith({
         slug: "one-ecom",
+        recordId: "recOneEcom",
         isoDate: expect.any(String),
       });
     });

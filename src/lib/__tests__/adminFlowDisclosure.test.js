@@ -1,63 +1,89 @@
-import fs from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { MASTER_FLOW_NODES, MASTER_FLOW_EDGES } from "@/data/masterFlowGraphData";
+import { INCIDENT_SCENARIOS } from "@/lib/flow/incidentScenarios.server";
+import { BROWSER_JOURNEYS } from "@/lib/flow/generateBrowserJourneys";
+import { PUBLIC_JOURNEYS } from "@/lib/journeyGuides";
+import routes from "@/data/flow/browserFlowRoutes.json";
+import { browserFlowRoutes } from "../../../scripts/build-browser-flow.mjs";
+import { createFlowNodeResolver } from "@/lib/flow/createFlowNodeResolver";
 
-// A-093 — the layout-mounted toolbox pulled the full internal system graph
-// onto public pages (`FloatingToolbox → journeyGuides → masterFlowGraphData`,
-// ~1MB), and `/admin/flow` rendered the internal map to any signed-in user.
-// The full server gate stays with A-073 (cookie-session migration); what is
-// buildable now: (1) the verified journey loads behind the role fetch the
-// toolbox already performs, so anonymous chunks ship no internal paths, and
-// (2) the flow map renders only for staff roles behind an explicitly
-// NON-authoritative client check that names A-073 as the real gate.
-// Standing Rule 5: a client-side check presented as authorization would be
-// the defect, not the fix — the placeholder must say so.
+const { gate } = vi.hoisted(() => ({ gate: vi.fn() }));
+vi.mock("@/lib/adminGuard", () => ({ requireAdmin: gate }));
+const { GET } = await import("@/app/api/admin/flow/route");
+const request = new Request("https://www.scoutit.space/api/admin/flow");
 
-function codeOf(p) {
-  const source = fs.readFileSync(p, "utf8");
-  return {
-    source,
-    code: source
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .split(/\r?\n/)
-      .map((line) => line.replace(/(^|\s)\/\/.*/, "$1"))
-      .join("\n"),
-  };
-}
-
-const toolbox = codeOf("src/components/ui/FloatingToolbox.js");
-const flowPage = codeOf("src/app/admin/flow/page.js");
-
-describe("A-093 · the anonymous chunk ships no internal graph", () => {
-  it("guards the guard — the toolbox still owns help & display", () => {
-    expect(toolbox.code).toContain('fetch("/api/profile/me/role")');
-    expect(toolbox.code).toContain("scoutit_journey_guide_v1");
+describe("public guide loading", () => {
+  const toolbox = readFileSync("src/components/ui/FloatingToolbox.js", "utf8");
+  it("retains server-derived role selection and the help lifecycle", () => {
+    expect(toolbox).toContain('fetch("/api/profile/me/role")');
+    expect(toolbox).toContain("scoutit_journey_guide_v1");
   });
-
-  it("no static import pulls the graph into the layout chunk", () => {
-    // Static import statements only — the dynamic `import()` call and the
-    // function it invokes legitimately name the module below.
-    expect(toolbox.code).not.toMatch(/^\s*import\s.*journeyGuides/m);
-    expect(toolbox.code).not.toContain("masterFlowGraphData");
-    expect(toolbox.code).not.toMatch(/^\s*import\s*\{[^}]*guideForVerifiedRole/m);
+  it("keeps the public guide lazy and excludes static graph imports", () => {
+    expect(toolbox).not.toMatch(/^\s*import\s.*journeyGuides/m);
+    expect(toolbox).not.toContain("masterFlowGraphData");
+    expect(toolbox).not.toMatch(/^\s*import\s*\{[^}]*guideForVerifiedRole/m);
+    expect(toolbox).toContain('import("@/lib/journeyGuides")');
+    expect(toolbox).toMatch(/if \(!role\)[\s\S]{0,120}setVerifiedJourney\(null\)/);
   });
-
-  it("the verified journey loads dynamically, gated on the fetched role", () => {
-    // Dynamic import of the journey module, reached only when a role exists.
-    // Anonymous readers (role null) download no graph data at all.
-    expect(toolbox.code).toContain('import("@/lib/journeyGuides")');
-    expect(toolbox.code).toMatch(/if \(!role\)[\s\S]{0,120}setVerifiedJourney\(null\)/);
+  it("passes only the authorized response into the viewer", () => {
+    const page = readFileSync("src/app/admin/flow/page.js", "utf8");
+    expect(page).toContain("useStaffFlow()");
+    expect(page).toContain('status === "ready"');
+    expect(page).toContain("<MasterFlowGraph nodes={data.nodes} edges={data.edges} scenarios={data.scenarios}");
   });
 });
 
-describe("A-093 · the flow map is staff-scoped, honestly", () => {
-  it("renders the graph only for staff roles from the server-read role", () => {
-    expect(flowPage.code).toContain('fetch("/api/profile/me/role")');
-    expect(flowPage.code).toMatch(/role === "admin" \|\| role === "staff"/);
-    expect(flowPage.code).toContain("MasterFlowGraph");
+describe("staff flow data authorization", () => {
+  beforeEach(() => { gate.mockReset(); });
+
+  it.each([401, 403, 503])("returns %i without graph or scenarios when the staff gate denies access", async (status) => {
+    gate.mockResolvedValue({ error: "Denied", status });
+    const response = await GET(request);
+    expect(response.status).toBe(status);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({ error: "Denied" });
+    expect(gate).toHaveBeenCalledWith(request, { label: "ADMIN FLOW", minTier: 1, requireAal2: true });
   });
 
-  it("names A-073 as the real gate — never presents the check as authorization", () => {
-    expect(flowPage.source).toContain("A-073");
-    expect(flowPage.source).not.toMatch(/authoriz/i);
+  it("fails closed without leaking the provider error when verification throws", async () => {
+    gate.mockRejectedValue(new Error("private provider diagnostic"));
+    const response = await GET(request);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({ error: "Could not load the system flow map." });
+  });
+
+  it("delivers the unchanged graph and incident scenarios only after successful authorization", async () => {
+    gate.mockResolvedValue({ userId: "staff" });
+    const response = await GET(request);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({ nodes: MASTER_FLOW_NODES, edges: MASTER_FLOW_EDGES, scenarios: INCIDENT_SCENARIOS });
+  });
+});
+
+describe("public flow projection", () => {
+  it("keeps the generated public steps equal to the current verified graph adapter", () => {
+    expect(PUBLIC_JOURNEYS).toEqual(BROWSER_JOURNEYS);
+    expect(routes).toEqual(browserFlowRoutes(MASTER_FLOW_NODES));
+  });
+
+  it("excludes internal fields, API routes and staff documents from browser telemetry", () => {
+    const allowed = ["id", "canonicalId", "domain", "actorRoles", "route"];
+    for (const route of routes) {
+      expect(Object.keys(route).every((key) => allowed.includes(key))).toBe(true);
+      if (route.route) expect(route.route).not.toMatch(/^\/(?:api|admin)(?:\/|$)/);
+    }
+    const resolver = createFlowNodeResolver(routes);
+    expect(resolver.resolveFlowNode("/property/a-sample").nodeId).toBe("direct_slug");
+    const publicNode = resolver.resolveFlowNode("/dashboard/inbox");
+    expect(publicNode.nodeId).toBe("booking_modal");
+    expect(publicNode.evidencePath).toBeNull();
+    expect(publicNode.exceptions).toEqual([]);
+    expect(publicNode.recovery).toEqual([]);
+    expect(resolver.resolveFlowNode("/admin/flow")).toBeNull();
+    expect(resolver.resolveFlowNode("/", "api_publish_listing").nodeId).toBe("api_publish_listing");
+    expect(routes.some((node) => node.id === "rec_manual_approval_queue")).toBe(false);
   });
 });

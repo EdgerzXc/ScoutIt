@@ -1,5 +1,21 @@
 import { describe, it, expect } from "vitest";
-import { reverseMapCategoryFields } from "../propertyFieldMapping";
+import { mergePropertySectionDetails, reverseMapCategoryFields, withFallbackVerticalPrice } from "../propertyFieldMapping";
+
+it("mirrors legacy section fields and updates pre-existing aliases of the same fact", () => {
+  expect(reverseMapCategoryFields({ building_grade: "Grade A" }, "Commercial").CM_Building_Grade).toBe("Grade A");
+  const details = mergePropertySectionDetails(
+    { buildingGrade: "Grade C", CM_Building_Grade: "Grade B", furnishing: "Bare" },
+    { CM_Building_Grade: "Grade A" },
+    "Commercial",
+  );
+  expect(details).toEqual({ buildingGrade: "Grade A", CM_Building_Grade: "Grade A", furnishing: "Bare" });
+  expect(reverseMapCategoryFields(details, "Commercial").CM_Building_Grade).toBe("Grade A");
+});
+
+it("keeps a legacy listing's explicit rent ahead of the generic price fallback", () => {
+  const details = withFallbackVerticalPrice({ published_rent: "1200" }, 45000, "Commercial");
+  expect(reverseMapCategoryFields(details, "Commercial").CM_Rent_Per_Sqm).toBe("1200");
+});
 
 // A-146 (B3): three owner-typed restaurant facts never reached Airtable, and
 // comma-formatted numbers silently became null.

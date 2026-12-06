@@ -1,14 +1,16 @@
 import * as Sentry from "@sentry/nextjs";
 import { supabase } from "./supabaseClient";
-import { resolveFlowNode } from "./flow/flowNodeResolver";
+import browserRoutes from "@/data/flow/browserFlowRoutes.json";
+import { createFlowNodeResolver } from "./flow/createFlowNodeResolver";
+
+const { resolveFlowNode } = createFlowNodeResolver(browserRoutes);
 
 /**
  * Sends an error or user-submitted problem report to the configured Sentry
  * project. Session Replay remains disabled; reports contain only the submitted
  * text, bounded diagnostic context, the page path, and an optional verified
  * opaque Supabase user id.
- * Tags events with Master Flow Graph node ID, domain, and primary evidence path
- * to enable instant topological incident localization.
+ * Tags events with the public route identifier and domain.
  * Best-effort: never throws (we do not want the logger to cause errors).
  * @param {{ kind?: 'crash'|'user_report', message?: string, stack?: string, context?: object, nodeId?: string }} payload
  */
@@ -34,8 +36,6 @@ export async function reportError(payload = {}) {
               message,
               route: pagePath,
               severity: payload.kind === "crash" ? "CRITICAL" : "HIGH",
-              triageFile: flowNode?.evidencePath || null,
-              recoveryPlaybook: flowNode?.recovery?.[0] || null,
             },
           })
         );
@@ -62,9 +62,6 @@ export async function reportError(payload = {}) {
           node_id: flowNode.nodeId,
           canonical_id: flowNode.canonicalId,
           domain: flowNode.domain,
-          evidence_path: flowNode.evidencePath,
-          exceptions: flowNode.exceptions,
-          recovery: flowNode.recovery,
         });
       }
 

@@ -21,12 +21,15 @@ export function BulkSelectManager({ items, bulkActions = [], itemName = "items" 
   const [pendingAction, setPendingAction] = useState(null);
   const [rejectReason, setRejectReason] = useState("");
   const [bulkError, setBulkError] = useState(null);
+  const [bulkNotice, setBulkNotice] = useState(null);
+  const [completedItems, setCompletedItems] = useState(() => new Set());
+  const visibleItems = items.filter((item) => !completedItems.has(item.key));
 
   const toggleSelectAll = () => {
-    if (selectedIds.size === items.length && items.length > 0) {
+    if (selectedIds.size === visibleItems.length && visibleItems.length > 0) {
       setSelectedIds(new Set());
     } else {
-      setSelectedIds(new Set(items.map((item) => item.key)));
+      setSelectedIds(new Set(visibleItems.map((item) => item.key)));
     }
   };
 
@@ -44,9 +47,22 @@ export function BulkSelectManager({ items, bulkActions = [], itemName = "items" 
     if (selectedIds.size === 0) return;
 
     setBulkError(null);
+    setBulkNotice(null);
     setIsProcessing(true);
     try {
-      await actionFn(Array.from(selectedIds), reason);
+      const outcome = await actionFn(Array.from(selectedIds), reason);
+      if (Array.isArray(outcome?.completedIds)) {
+        const completed = new Set(outcome.completedIds);
+        setCompletedItems((previous) => new Set([...previous, ...completed]));
+        setSelectedIds((selected) => new Set([...selected].filter((id) => !completed.has(id))));
+        const count = completed.size;
+        const summary = count ? `${count} listing${count === 1 ? "" : "s"} archived.` : null;
+        setBulkNotice([summary, outcome.warning].filter(Boolean).join(" "));
+        if (outcome.error) {
+          setBulkError(outcome.error);
+          return;
+        }
+      }
       setSelectedIds(new Set());
       setPendingAction(null);
       setRejectReason("");
@@ -74,9 +90,10 @@ export function BulkSelectManager({ items, bulkActions = [], itemName = "items" 
 
   return (
     <div className="relative pb-20">
+      {bulkNotice && <p role="status" className="mb-3 text-sm text-white/80">{bulkNotice}</p>}
       {/* List */}
       <div className="space-y-3">
-        {items.length > 0 && hasBulk && (
+        {visibleItems.length > 0 && hasBulk && (
           <div className="flex items-center px-2 py-1 text-sm text-white/70">
             <button
               type="button"
@@ -84,12 +101,12 @@ export function BulkSelectManager({ items, bulkActions = [], itemName = "items" 
               className="flex items-center gap-2 hover:text-white transition-colors"
             >
               <CheckSquare className="w-4 h-4" />
-              {selectedIds.size === items.length ? "Deselect All" : "Select All"}
+              {selectedIds.size === visibleItems.length ? "Deselect All" : "Select All"}
             </button>
           </div>
         )}
 
-        {items.map((item) => {
+        {visibleItems.map((item) => {
           const isSelected = selectedIds.has(item.key);
           return (
             <div key={item.key} className="flex gap-3">
@@ -97,6 +114,7 @@ export function BulkSelectManager({ items, bulkActions = [], itemName = "items" 
                 <div className="pt-5 pl-2">
                   <input
                     type="checkbox"
+                    aria-label={item.label ? `Select ${item.label}` : "Select item"}
                     checked={isSelected}
                     onChange={() => toggleItem(item.key)}
                     className="w-4 h-4 rounded border-white/20 bg-black/50 accent-[#E8AE3C]"
@@ -114,7 +132,7 @@ export function BulkSelectManager({ items, bulkActions = [], itemName = "items" 
           );
         })}
 
-        {items.length === 0 && (
+        {visibleItems.length === 0 && (
           <div className="text-sm text-white/70 bg-[#121212] border border-white/5 rounded-xl p-8 text-center">
             No {itemName} found.
           </div>

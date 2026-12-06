@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { sanitizeError } from "@/lib/sanitizeError";
 import { getFreshness } from "@/lib/freshness";
@@ -48,30 +48,24 @@ export default function PropertyVerifyPanel() {
   const [busyId, setBusyId] = useState(null);
   const [confirmId, setConfirmId] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [reviewIds, setReviewIds] = useState(() => new Set());
+  const noticeRef = useRef(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const { data, error: qErr } = await supabase
-        .from("properties")
-        .select("id, slug, canonical_slug, title, location, last_verified_date, lifecycle_state, pipeline_status")
-        .order("last_verified_date", { ascending: true, nullsFirst: true })
-        .limit(100);
-
-      if (qErr) {
+      const {data: {session}} = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        setError("Your session expired. Sign in again."); return;
+      }
+      const response = await fetch("/api/property/verify", {headers: {Authorization: `Bearer ${session.access_token}`}});
+      const json = await response.json();
+      if (!response.ok || !Array.isArray(json.rows)) {
         setError("Couldn't load the verification queue. Check your staff access and try again.");
         return;
       }
-
-      // NULL last_verified_date means NEVER VERIFIED, and it sorts first.
-      // It is deliberately not treated as "verified today" — the same refusal
-      // as §50's NULL lister_relationship. Absence of a record is not a record.
-      const stale = (data || []).filter((p) => {
-        const age = daysSince(p.last_verified_date);
-        return age === null || age >= STALE_AFTER_DAYS;
-      });
-      setRows(stale);
+      setRows(json.rows);
     } catch (e) {
       setError(sanitizeError(e, "Couldn't load the verification queue."));
     } finally {
@@ -80,6 +74,13 @@ export default function PropertyVerifyPanel() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const node = noticeRef.current;
+    if (!notice || !node) return;
+    node.focus({preventScroll: true});
+    const bounds = node.getBoundingClientRect();
+    if (bounds.top < 80 || bounds.bottom > window.innerHeight - 96) node.scrollIntoView({block: "center"});
+  }, [notice]);
 
   const verify = async (row) => {
     setBusyId(row.id);
@@ -102,16 +103,18 @@ export default function PropertyVerifyPanel() {
         }),
       });
       const json = await res.json().catch(() => ({}));
+      if (json.retryable === false) setReviewIds(previous => new Set(previous).add(row.id));
       if (!res.ok || !json.success) {
         setNotice({ type: "error", text: json.error || "Could not verify that listing." });
         return;
       }
-      setRows((prev) => prev.filter((p) => p.id !== row.id));
-      setNotice(json.publicCachePending
-        ? { type: "error", text: `"${row.title}" was verified, but its public refresh is unconfirmed. Check the listing page.` }
+      setRows((prev) => json.reservationPending ? prev.map(p => p.id === row.id ? {...p, reviewRequired: true, last_verified_date: json.lastVerifiedDate} : p) : prev.filter((p) => p.id !== row.id));
+      setNotice(json.warning || json.reservationPending
+        ? { type: "warning", text: json.warning || `"${row.title}" was verified. Staff review is required before another listing change.` }
         : { type: "success", text: `"${row.title}" marked verified as of today.` });
       setConfirmId(null);
     } catch (e) {
+      setReviewIds(previous => new Set(previous).add(row.id));
       setNotice({ type: "error", text: sanitizeError(e, "Could not verify that listing.") });
     } finally {
       setBusyId(null);
@@ -152,6 +155,7 @@ export default function PropertyVerifyPanel() {
         }
         .pv-notice--success { color: var(--green); background: color-mix(in srgb, var(--green) 8%, transparent); }
         .pv-notice--error   { color: var(--red); background: color-mix(in srgb, var(--red) 8%, transparent); }
+        .pv-notice--warning { color: var(--accent); background: rgba(var(--accent-rgb), 0.06); }
 
         .pv-skel {
           height: 82px;
@@ -280,10 +284,11 @@ export default function PropertyVerifyPanel() {
       </div>
 
       {notice && (
-        <div className={`pv-notice pv-notice--${notice.type}`} role="status">
+        <div ref={noticeRef} tabIndex={-1} className={`pv-notice pv-notice--${notice.type}`} role={notice.type === "error" ? "alert" : "status"}>
           {notice.text}
         </div>
       )}
+      <button type="button" className="pv-btn pv-btn--ghost" onClick={load} disabled={Boolean(busyId)}>Refresh queue</button>
 
       {/* LOADING */}
       {loading && (
@@ -330,14 +335,16 @@ export default function PropertyVerifyPanel() {
                 <div className="pv-title">{row.title || "Untitled listing"}</div>
                 {row.location && <div className="pv-loc">{row.location}</div>}
                 <div className={`pv-age ${never ? "pv-age--never" : "pv-age--stale"}`}>
-                  {never
+                  {row.reviewRequired || reviewIds.has(row.id)
+                    ? "Verification needs staff review"
+                    : never
                     ? "Never verified"
                     : `Last verified ${age} day${age === 1 ? "" : "s"} ago${
                         freshness?.label ? ` · ${freshness.label}` : ""
                       }`}
                 </div>
 
-                {confirmId === row.id ? (
+                {row.reviewRequired || reviewIds.has(row.id) ? <div className="pv-confirm">Staff review is required before confirming this listing again.</div> : confirmId === row.id ? (
                   <>
                     <div className="pv-confirm">
                       Confirm that you checked the pricing, availability, and specs for this listing, and that all information is accurate today.
@@ -347,7 +354,7 @@ export default function PropertyVerifyPanel() {
                         type="button"
                         className="pv-btn pv-btn--gold"
                         onClick={() => verify(row)}
-                        disabled={busyId === row.id}
+                        disabled={Boolean(busyId)}
                       >
                         {busyId === row.id ? "Recording…" : "Yes, I checked it"}
                       </button>
@@ -366,6 +373,7 @@ export default function PropertyVerifyPanel() {
                     <button
                       type="button"
                       className="pv-btn pv-btn--ghost"
+                      disabled={Boolean(busyId)}
                       onClick={() => { setConfirmId(row.id); setNotice(null); }}
                     >
                       Mark verified

@@ -59,8 +59,9 @@ export async function generateMetadata({ params }) {
   return {
     title: seoTitle,
     description: seoDescription,
-    // A sample's children are samples too and must stay out of indexing.
-    ...(isSample ? { robots: { index: false, follow: true } } : {}),
+    // Pre-human testing lock (A-413): keep all unit detail pages noindex while
+    // testing data is live; restore `isSample ? ...` at launch.
+    robots: { index: false, follow: true },
     alternates: { canonical: url },
     ...(isSample ? {} : {
       openGraph: {

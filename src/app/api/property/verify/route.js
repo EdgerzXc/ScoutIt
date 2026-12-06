@@ -10,8 +10,33 @@ import { getFreshness } from "@/lib/freshness";
 import { findProperty } from "@/lib/propertyLookup";
 import { writeAuditLog } from "@/lib/auditTrail";
 import { sanitizeError } from "@/lib/sanitizeError";
-import { stampAirtableFreshness } from "@/lib/airtableFreshness";
-import { invalidateCmsBundle } from "@/lib/cmsCache";
+import { canConfirmPropertyFreshness, expectsPublicFreshness } from "@/lib/propertyFreshnessWrite";
+import { applyPropertyFreshness } from "@/lib/propertyFreshnessEdit";
+
+const PRIVATE_HEADERS = {"Cache-Control": "private, no-store"};
+const QUEUE_FIELDS = "id, slug, canonical_slug, title, location, last_verified_date, lifecycle_state, pipeline_status, permanently_removed_at, moderation_status, publication_sync_state, publication_sync_attempt_id";
+
+export async function GET(request) {
+  const gate = await requireAdmin(request, {label: "PROPERTY VERIFY QUEUE", minTier: 1, requireAal2: true});
+  if (gate.error) return NextResponse.json({error: gate.error}, {status: gate.status, headers: PRIVATE_HEADERS});
+  if (!supabaseAdmin) return NextResponse.json({error: "Database service unavailable"}, {status: 503, headers: PRIVATE_HEADERS});
+  try {
+    const [oldest, held] = await Promise.all([
+      supabaseAdmin.from("properties").select(QUEUE_FIELDS).order("last_verified_date", {ascending: true, nullsFirst: true}).limit(100),
+      supabaseAdmin.from("properties").select(QUEUE_FIELDS).or("publication_sync_state.not.is.null,publication_sync_attempt_id.not.is.null").limit(100),
+    ]);
+    if (oldest.error || held.error) throw new Error("Verification queue read failed");
+    const cutoff = Date.now() - 30 * 86400000;
+    const rows = [...new Map([...(held.data || []), ...(oldest.data || [])].map(row => [row.id, row])).values()]
+      .filter(row => canConfirmPropertyFreshness(row))
+      .map(row => ({id: row.id, slug: row.slug, canonical_slug: row.canonical_slug, title: row.title, location: row.location,
+        last_verified_date: row.last_verified_date, reviewRequired: Boolean(row.publication_sync_state || row.publication_sync_attempt_id)}))
+      .filter(row => row.reviewRequired || !row.last_verified_date || !Number.isFinite(Date.parse(row.last_verified_date)) || Date.parse(row.last_verified_date) <= cutoff);
+    return NextResponse.json({rows}, {headers: PRIVATE_HEADERS});
+  } catch {
+    return NextResponse.json({error: "Could not load the verification queue. Refresh and try again."}, {status: 503, headers: PRIVATE_HEADERS});
+  }
+}
 
 /**
  * POST /api/property/verify
@@ -23,138 +48,71 @@ export async function POST(request) {
     if (!userId) {
       return NextResponse.json(
         { error: "Unauthorized: Sign in to verify listing" },
-        { status: 401 }
+        { status: 401, headers: PRIVATE_HEADERS }
       );
     }
 
-    const body = await request.json().catch(() => ({}));
-    const { propertyId, verificationType } = body;
+    const body = await request.json().catch(() => null);
+    const propertyId = body?.propertyId;
 
     if (!propertyId || typeof propertyId !== "string") {
       return NextResponse.json(
         { error: "Missing or invalid propertyId" },
-        { status: 400 }
+        { status: 400, headers: PRIVATE_HEADERS }
       );
     }
 
     if (!supabaseAdmin) {
       return NextResponse.json(
         { error: "Database service unavailable" },
-        { status: 503 }
+        { status: 503, headers: PRIVATE_HEADERS }
       );
     }
 
-    // 1. Fetch property to verify ownership/lister authority
-    //
-    // ⚠️ FIXED 2026-08-06 (§55). This previously read:
-    //   .select("id, slug, owner_id, status")
-    //   .or(`id.eq.${propertyId},slug.eq.${propertyId}`)
-    // Two bugs in two lines. `properties.status` does not exist (the column is
-    // `lifecycle_state`), and `id` is a uuid — so passing a SLUG made Postgres
-    // fail to cast it, the query errored, and `propErr || !prop` reported
-    // "Property not found" for a property that exists. Every slug-based call
-    // has 404'd since the route shipped. Nobody noticed: it has no caller.
-    // See lib/propertyLookup.js for the full write-up.
-    const { property: prop, error: propErr } = await findProperty(
-      supabaseAdmin,
-      propertyId,
-      ["id", "slug", "canonical_slug", "owner_id", "lifecycle_state", "pipeline_status", "title", "last_verified_date"]
-    );
+    const { property: prop, error: propErr } = await findProperty(supabaseAdmin, propertyId, "*");
 
     if (propErr) {
       console.error("[PROPERTY VERIFY API] Lookup failed:", propErr);
       return NextResponse.json(
         { error: sanitizeError(propErr, "Could not look up that property.") },
-        { status: 500 }
+        { status: 500, headers: PRIVATE_HEADERS }
       );
     }
     if (!prop) {
       return NextResponse.json(
         { error: "Property not found" },
-        { status: 404 }
+        { status: 404, headers: PRIVATE_HEADERS }
       );
     }
 
     // Fail closed: exact owner authority requires a non-null owner_id.
     // Non-owner calls must pass the verified staff/admin gate (`admin_users`).
-    if (prop.owner_id !== userId) {
-      const gate = await requireAdmin(request, { label: "PROPERTY VERIFY", minTier: 1 });
+    const isOwner = prop.owner_id === userId;
+    if (!isOwner) {
+      const gate = await requireAdmin(request, { label: "PROPERTY VERIFY", minTier: 1, requireAal2: true });
       if (gate.error) {
         return NextResponse.json(
-          {
-            error:
-              gate.status === 401
-                ? gate.error
-                : "Forbidden: You do not have permission to verify this listing",
-          },
-          { status: gate.status }
+          { error: gate.error },
+          { status: gate.status, headers: PRIVATE_HEADERS },
         );
       }
     }
 
     const nowIso = new Date().toISOString();
-
-    // 2. Update properties table last_verified_date
-    // ⚠️ `updated_at` was here until 2026-08-06 (§58/C28). `public.properties`
-    // has NO `updated_at` column — verified against the live database, not a
-    // document. PostgREST rejects the whole statement, `updateErr` is set, and
-    // this route returned 500 "Could not update verification timestamp." for
-    // EVERY call. W12's staff re-verification panel shipped against it, so the
-    // feature was broken from its first click. Do not re-add it without adding
-    // the column first.
-    const { error: updateErr } = await supabaseAdmin
-      .from("properties")
-      .update({
-        last_verified_date: nowIso,
-      })
-      .eq("id", prop.id);
-
-    if (updateErr) {
-      return NextResponse.json(
-        { error: sanitizeError(updateErr, "Could not update verification timestamp.") },
-        { status: 500 }
-      );
+    const result = await applyPropertyFreshness({admin: supabaseAdmin, initial: prop, actorId: userId,
+      isoDate: nowIso, ownerOnly: isOwner,
+      authorize: isOwner ? undefined : async () => {
+        const gate = await requireAdmin(request, {label: "PROPERTY VERIFY", minTier: 1, requireAal2: true});
+        return gate.error ? {error: gate.error, status: gate.status} : null;
+      },
+    });
+    const receipt = result.body;
+    if (!receipt.success) {
+      return NextResponse.json({...receipt,
+        ...(expectsPublicFreshness(prop) && receipt.reservationPending ? {cmsSyncFailed: true} : {})},
+      {status: result.status, headers: PRIVATE_HEADERS});
     }
-
-    // Public pages read Airtable, not this Supabase row. A published listing is
-    // not successfully verified until both stores carry the same timestamp.
-    const publicSlug = prop.canonical_slug || prop.slug;
-    const isPublished = prop.pipeline_status === "approved" && Boolean(publicSlug);
-    let publicCachePending = false;
-    if (isPublished) {
-      const cmsSync = await stampAirtableFreshness({ slug: publicSlug, isoDate: nowIso });
-      if (!cmsSync.ok) {
-        // Compensate the private write so a failed public projection does not
-        // leave two authoritative timestamps silently diverged.
-        const { error: rollbackError } = await supabaseAdmin
-          .from("properties")
-          .update({ last_verified_date: prop.last_verified_date ?? null })
-          .eq("id", prop.id);
-
-        if (rollbackError) {
-          console.error("[PROPERTY VERIFY API] Freshness rollback failed:", rollbackError);
-        }
-
-        const missingConfig = cmsSync.reason === "missing_configuration";
-        return NextResponse.json(
-          {
-            error: missingConfig
-              ? "Public verification service is not configured. No verification was recorded."
-              : "Could not update the public verification record. No verification was recorded.",
-            cmsSyncFailed: true,
-            rollbackFailed: Boolean(rollbackError),
-          },
-          { status: missingConfig ? 503 : 502 },
-        );
-      }
-      try {
-        const purge = await invalidateCmsBundle();
-        publicCachePending = purge.sharedCachePurged === false;
-      } catch (cacheError) {
-        console.error("[PROPERTY VERIFY] Catalogue cache purge failed after verification:", cacheError?.message);
-        publicCachePending = true;
-      }
-    }
+    const saved = receipt.property;
 
     // 3. Compute new freshness status
     const freshness = getFreshness(nowIso);
@@ -170,7 +128,7 @@ export async function POST(request) {
       recordId: prop.id,
       userId,
       metadata: {
-        verification_type: verificationType || "owner_attestation",
+        verification_type: isOwner ? "owner_attestation" : "staff_attestation",
         verified_at: nowIso,
       },
     });
@@ -181,18 +139,20 @@ export async function POST(request) {
     return NextResponse.json({
       success: true,
       propertyId: prop.id,
-      slug: prop.slug,
+      slug: saved.slug,
       lastVerifiedDate: nowIso,
       freshness,
       message: "Property freshness re-verified successfully.",
-      publicCmsUpdated: isPublished,
-      publicCachePending,
-    });
+      publicCmsUpdated: receipt.publicUpdated,
+      publicCachePending: receipt.publicCachePending === true,
+      ...(receipt.warning ? {warning: receipt.warning} : {}),
+      ...(receipt.reservationPending ? {reservationPending: true, retryable: false} : {}),
+    }, {headers: PRIVATE_HEADERS});
   } catch (err) {
     console.error("[PROPERTY VERIFY API] POST failed:", err);
     return NextResponse.json(
       { error: sanitizeError(err, "Could not verify property.") },
-      { status: 500 }
+      { status: 500, headers: PRIVATE_HEADERS }
     );
   }
 }

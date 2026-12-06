@@ -1,8 +1,14 @@
-import { MASTER_FLOW_NODES, MASTER_FLOW_EDGES } from "@/data/masterFlowGraphData";
 import { calculateBlastRadius } from "./incidentSimulator";
 
 const STORAGE_KEY = "scoutit_flow_incident_signals";
 const MAX_STORED_SIGNALS = 20;
+
+function persistedSignal(signal) {
+  const stored = { ...signal };
+  delete stored.triageFile;
+  delete stored.recoveryPlaybook;
+  return stored;
+}
 
 /**
  * In-memory active signals list and subscriber set
@@ -25,8 +31,8 @@ export function createSignal({
   route = null,
   triageFile = null,
   recoveryPlaybook = null
-}) {
-  const node = MASTER_FLOW_NODES.find(n => n.id === nodeId);
+}, nodeMap) {
+  const node = nodeMap?.get(nodeId);
   const now = new Date();
 
   return {
@@ -56,7 +62,7 @@ function loadPersistedSignals() {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed.map(persistedSignal) : [];
   } catch {
     return [];
   }
@@ -68,7 +74,7 @@ function loadPersistedSignals() {
 function savePersistedSignals(signals) {
   if (typeof window === "undefined" || !window.localStorage) return;
   try {
-    const trimmed = signals.slice(0, MAX_STORED_SIGNALS);
+    const trimmed = signals.slice(0, MAX_STORED_SIGNALS).map(persistedSignal);
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
   } catch {
     // Ignore storage quota or disabled errors
@@ -97,6 +103,7 @@ export function initIncidentSignalHub() {
   isInitialized = true;
 
   activeSignals = loadPersistedSignals();
+  savePersistedSignals(activeSignals);
 
   // Listen for scoutit:flow-error events dispatched by reportError or tests
   window.addEventListener("scoutit:flow-error", (e) => {
@@ -223,8 +230,8 @@ export function parseUrlIncidentParams(search = "") {
  * @param {Map<string, object>} nodeMap
  * @returns {object} Operational status summary
  */
-export function computeSignalHealthSummary(signals, nodeMap) {
-  const map = nodeMap || new Map(MASTER_FLOW_NODES.map(n => [n.id, n]));
+export function computeSignalHealthSummary(signals, nodeMap = new Map(), edgeCount = 0) {
+  const map = nodeMap;
   const unacknowledged = (signals || []).filter(s => !s.acknowledged);
 
   if (unacknowledged.length === 0) {
@@ -234,7 +241,7 @@ export function computeSignalHealthSummary(signals, nodeMap) {
       faultedNodeIds: [],
       affectedTotalCount: 0,
       criticalSignal: null,
-      message: `All ${map.size} nodes and ${MASTER_FLOW_EDGES.length} connections are running smoothly. No active alerts.`
+      message: `All ${map.size} nodes and ${edgeCount} connections are running smoothly. No active alerts.`
     };
   }
 

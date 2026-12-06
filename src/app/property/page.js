@@ -62,12 +62,13 @@ export const dynamic = "force-dynamic";
 async function loadInitialProperties() {
   try {
     const bundle = await getCmsBundle();
-    return (bundle?.properties || []).map((p) => stripPremiumFields(p, "starry"));
+    return {
+      properties: (bundle?.properties || []).map((p) => stripPremiumFields(p, "starry")),
+      unavailable: !bundle || /^empty_fallback(?:_|$)/.test(bundle.source || ""),
+    };
   } catch (err) {
-    // Never let a CMS hiccup 500 the directory. An empty array falls straight
-    // through to the client's existing loading state — degraded, not broken.
     console.error("[/property] server CMS load failed:", err?.message);
-    return [];
+    return { properties: [], unavailable: true };
   }
 }
 
@@ -82,7 +83,7 @@ async function loadInitialIntel() {
 }
 
 export default async function PropertyRootPage() {
-  const [initialProperties, initialIntel] = await Promise.all([
+  const [{ properties: initialProperties, unavailable: initialCatalogUnavailable }, initialIntel] = await Promise.all([
     loadInitialProperties(),
     loadInitialIntel(),
   ]);
@@ -127,7 +128,7 @@ export default async function PropertyRootPage() {
         </div>
       }
     >
-      <DirectoryClient initialProperties={initialProperties} initialIntel={initialIntel} />
+      <DirectoryClient initialProperties={initialProperties} initialIntel={initialIntel} initialCatalogUnavailable={initialCatalogUnavailable} />
     </Suspense>
 
   );

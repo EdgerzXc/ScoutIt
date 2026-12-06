@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { POST } from '@/app/api/property/verify/route';
 import * as serverAuth from '@/lib/serverAuth';
 import { requireAdmin } from '@/lib/adminGuard';
@@ -32,6 +32,7 @@ vi.mock('@/lib/supabaseAdmin', () => ({
 vi.mock('@/lib/airtableFreshness', () => ({
   stampAirtableFreshness: vi.fn(),
 }));
+vi.mock('@/lib/cmsCache', () => ({invalidateCmsBundle: vi.fn(async () => ({sharedCachePurged: true}))}));
 
 const REAL_ROW = {
   id: '3f2504e0-4f89-11d3-9a0c-0305e82c3301',
@@ -41,6 +42,9 @@ const REAL_ROW = {
   owner_id: 'user-owner',
   lifecycle_state: 'live',
   pipeline_status: 'approved',
+  publication_external_record_id: 'recPublic',
+  publication_sync_state: null, publication_sync_attempt_id: null,
+  publication_sync_started_at: null, publication_sync_error: null,
   last_verified_date: '2026-07-01T00:00:00.000Z',
 };
 
@@ -61,12 +65,16 @@ export const REAL_PROPERTY_COLUMNS = new Set([
   'quietly_open_to_offers', 'permanently_removed_at', 'permanently_removed_by',
   'permanently_removed_reason', 'creation_source', 'pdf_verified',
   'pdf_source_url', 'lister_relationship', 'owner_claim_agreed',
+  'publication_sync_state', 'publication_sync_attempt_id', 'publication_sync_started_at', 'publication_sync_error',
 ]);
 
-function mockDb({ row = REAL_ROW, error = null, roles = [], updateErrors = [] } = {}) {
+function mockDb({ row = REAL_ROW, error = null, roles = [], updateErrors = [], racedWrites = [] } = {}) {
+  let current = row ? structuredClone(row) : null;
+  supabaseAdmin.rpc = vi.fn(async name => ({data: name === 'begin_owner_publication' ? 'reserved' : true}));
   const eqCalls = [];
   const updates = [];
   const audits = [];
+  const updateFilters = [];
   vi.mocked(requireAdmin).mockResolvedValue(
     roles.includes('staff')
       ? { authorized: true, user: { id: 'staff-1' }, staff: { id: 'staff-1', tier: 1, is_finance: false, active: true } }
@@ -78,7 +86,7 @@ function mockDb({ row = REAL_ROW, error = null, roles = [], updateErrors = [] } 
         select: vi.fn().mockReturnValue({
           eq: vi.fn().mockImplementation((column, value) => {
             eqCalls.push({ column, value });
-            return { maybeSingle: vi.fn().mockResolvedValue({ data: row, error }) };
+            return { maybeSingle: vi.fn(async () => ({ data: current, error })) };
           }),
         }),
         // The payload is captured now. Discarding it is what let the
@@ -87,7 +95,18 @@ function mockDb({ row = REAL_ROW, error = null, roles = [], updateErrors = [] } 
         update: vi.fn().mockImplementation((payload) => {
           updates.push(payload);
           const nextError = updateErrors[updates.length - 1] || null;
-          return { eq: vi.fn().mockResolvedValue({ error: nextError }) };
+          const filters = [];
+          updateFilters.push(filters);
+          const query = {
+            eq: vi.fn((column, value) => { filters.push([column, value]); return query; }),
+            is: vi.fn((column, value) => { filters.push([column, value]); return query; }),
+            select: vi.fn(() => query),
+            maybeSingle: vi.fn(async () => {
+              if (nextError || racedWrites.includes(updates.length)) return {data: null, error: nextError};
+              Object.assign(current, payload); return {data: structuredClone(current)};
+            }),
+          };
+          return query;
         }),
       };
     }
@@ -109,10 +128,15 @@ function mockDb({ row = REAL_ROW, error = null, roles = [], updateErrors = [] } 
         }),
       };
     }
+    if (table === 'property_lifecycle_events') {
+      const query = {select: () => query, single: async () => ({data: {id: 'fixture-intent'}})};
+      return {insert: () => query};
+    }
     return {};
   });
   eqCalls.updates = updates;
   eqCalls.audits = audits;
+  eqCalls.updateFilters = updateFilters;
   return eqCalls;
 }
 
@@ -127,10 +151,12 @@ function req(body) {
 describe('/api/property/verify API endpoint', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('AIRTABLE_API_KEY', 'fixture-key'); vi.stubEnv('AIRTABLE_BASE_ID', 'appFixture');
     vi.spyOn(serverAuth, 'resolveUserId').mockResolvedValue('user-owner');
     vi.mocked(requireAdmin).mockResolvedValue({ authorized: false, status: 403, error: 'Forbidden' });
-    vi.mocked(stampAirtableFreshness).mockResolvedValue({ ok: true, recordId: 'rec-public' });
+    vi.mocked(stampAirtableFreshness).mockResolvedValue({ ok: true, recordId: 'recPublic' });
   });
+  afterEach(() => vi.unstubAllEnvs());
 
   it('rejects unauthenticated requests with 401', async () => {
     vi.spyOn(serverAuth, 'resolveUserId').mockResolvedValue(null);
@@ -157,7 +183,7 @@ describe('/api/property/verify API endpoint', () => {
   it('looks a slug up by `slug`, never by `id`', async () => {
     const eqCalls = mockDb();
     await POST(req({ propertyId: 'bgc-condo' }));
-    expect(eqCalls.map((c) => c.column)).not.toContain('id');
+    expect(eqCalls.filter(c => c.column === 'id').every(c => c.value === REAL_ROW.id)).toBe(true);
     expect(eqCalls[0].column).toBe('slug');
   });
 
@@ -201,6 +227,7 @@ describe('/api/property/verify API endpoint', () => {
     vi.spyOn(serverAuth, 'resolveUserId').mockResolvedValue('staff-1');
     mockDb({ roles: ['staff'] });
     expect((await POST(req({ propertyId: 'bgc-condo' }))).status).toBe(200);
+    expect(requireAdmin).toHaveBeenCalledWith(expect.any(Request), expect.objectContaining({ requireAal2: true }));
   });
 
   it('allows canonical staff authority to verify an unowned listing', async () => {
@@ -217,34 +244,56 @@ describe('/api/property/verify API endpoint', () => {
     expect(stampAirtableFreshness).toHaveBeenCalledTimes(1);
     expect(stampAirtableFreshness).toHaveBeenCalledWith({
       slug: REAL_ROW.canonical_slug,
-      isoDate: calls.updates[0].last_verified_date,
+      recordId: REAL_ROW.publication_external_record_id,
+      isoDate: calls.updates.find(patch => patch.last_verified_date).last_verified_date,
     });
   });
 
-  it('rolls Supabase back and refuses public success when Airtable fails', async () => {
+  it('retains review holds without rolling back an uncertain public timestamp', async () => {
     vi.mocked(stampAirtableFreshness).mockResolvedValue({ ok: false, reason: 'patch_failed' });
     const calls = mockDb();
 
     const res = await POST(req({ propertyId: 'bgc-condo', verificationType: 'staff_attestation' }));
-    expect(res.status).toBe(502);
-    expect(calls.updates).toHaveLength(2);
-    expect(calls.updates[1]).toEqual({ last_verified_date: REAL_ROW.last_verified_date });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({reservationPending: true, retryable: false});
+    expect(calls.updates.some(patch => patch.last_verified_date === REAL_ROW.last_verified_date)).toBe(false);
+    expect(calls.updates.at(-1).publication_sync_state).toBe('reconciliation_required');
     expect(calls.audits).toHaveLength(0);
   });
 
+  it('rejects a live record with no binding before a private write', async () => {
+    const calls = mockDb({ row: { ...REAL_ROW, publication_external_record_id: null } });
+    expect((await POST(req({ propertyId: 'bgc-condo' }))).status).toBe(409);
+    expect(calls.updates).toHaveLength(0);
+  });
+
+  it('does not mirror a private update after losing the row comparison', async () => {
+    mockDb({ racedWrites: [1] });
+    expect((await POST(req({ propertyId: 'bgc-condo' }))).status).toBe(409);
+    expect(stampAirtableFreshness).not.toHaveBeenCalled();
+  });
+
+  it('retains the reservation after a lost private write receipt', async () => {
+    vi.mocked(stampAirtableFreshness).mockResolvedValue({ ok: false, reason: 'patch_unconfirmed' });
+    mockDb({ racedWrites: [2] });
+    const res = await POST(req({ propertyId: 'bgc-condo' }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ cmsSyncFailed: true, reservationPending: true, retryable: false });
+  });
+
   it('fails closed on missing Airtable credentials for a published property', async () => {
-    vi.mocked(stampAirtableFreshness).mockResolvedValue({ ok: false, reason: 'missing_configuration' });
+    vi.stubEnv('AIRTABLE_API_KEY', '');
     const calls = mockDb();
 
     const res = await POST(req({ propertyId: 'bgc-condo' }));
     expect(res.status).toBe(503);
-    expect(calls.updates).toHaveLength(2);
+    expect(calls.updates).toHaveLength(0);
     expect(calls.audits).toHaveLength(0);
   });
 
-  it('surfaces a failed update as a 500 rather than a false success', async () => {
+  it('surfaces an unconfirmed reservation as 503 rather than success', async () => {
     mockDb({ updateErrors: [new Error('write failed')] });
-    expect((await POST(req({ propertyId: 'bgc-condo' }))).status).toBe(500);
+    expect((await POST(req({ propertyId: 'bgc-condo' }))).status).toBe(503);
   });
 
   // ── §58/C28 regression guards ──────────────────────────────────────────
@@ -256,8 +305,8 @@ describe('/api/property/verify API endpoint', () => {
     const calls = mockDb();
     await POST(req({ propertyId: 'bgc-condo' }));
 
-    expect(calls.updates).toHaveLength(1);
-    for (const key of Object.keys(calls.updates[0])) {
+    expect(calls.updates).toHaveLength(3);
+    for (const key of calls.updates.flatMap(patch => Object.keys(patch))) {
       expect(REAL_PROPERTY_COLUMNS, `"${key}" is not a real properties column`).toContain(key);
     }
   });
@@ -265,13 +314,13 @@ describe('/api/property/verify API endpoint', () => {
   it('does not try to set updated_at, which properties does not have', async () => {
     const calls = mockDb();
     await POST(req({ propertyId: 'bgc-condo' }));
-    expect(calls.updates[0]).not.toHaveProperty('updated_at');
-    expect(calls.updates[0].last_verified_date).toBeTruthy();
+    expect(calls.updates.every(patch => !Object.hasOwn(patch, 'updated_at'))).toBe(true);
+    expect(calls.updates.find(patch => patch.last_verified_date)).toBeTruthy();
   });
 
   it('records the verification in audit_logs with its NOT NULL columns', async () => {
     const calls = mockDb();
-    await POST(req({ propertyId: 'bgc-condo', verificationType: 'owner_attestation' }));
+    await POST(req({ propertyId: 'bgc-condo', verificationType: 'staff_attestation' }));
 
     expect(calls.audits).toHaveLength(1);
     const audit = calls.audits[0];
@@ -280,5 +329,6 @@ describe('/api/property/verify API endpoint', () => {
     // what made every audit write in the app fail silently.
     expect(audit.table_name).toBe('properties');
     expect(audit.record_id).toBe(REAL_ROW.id);
+    expect(audit.metadata.verification_type).toBe('owner_attestation');
   });
 });

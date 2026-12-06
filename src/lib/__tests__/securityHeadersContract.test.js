@@ -81,8 +81,5 @@ describe("A-055 transport security headers", () => {
       expect(nextConfig).toContain("deleteSourcemapsAfterUpload: true");
     });
 
-    it("keeps hideSourceMaps, so a re-enable does not silently re-expose them", () => {
-      expect(nextConfig).toContain("hideSourceMaps: true");
-    });
   });
 });

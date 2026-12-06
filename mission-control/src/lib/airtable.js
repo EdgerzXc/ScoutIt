@@ -24,7 +24,7 @@ import { reverseMapCategoryFields, withFallbackVerticalPrice } from "./propertyF
 import { escapeAirtableFormulaString } from "./airtableFormula.mjs";
 import { purgePublicCatalogueCache } from "./publicCatalogueCache";
 import { parsePointToLatLng } from "./geoPoint.mjs";
-import { hasLockedCanonicalUrl } from "./canonicalSlugPolicy.mjs";
+import { matchesPublicEditReceipt } from "./publicEditReceipt.mjs";
 
 const BASE_URL = "https://api.airtable.com/v0";
 const TABLE = "PROPERTIES_CMS";
@@ -154,82 +154,70 @@ async function findRecordIdBySlug(apiKey, baseId, slug) {
   return json.records?.[0]?.id ?? null;
 }
 
-/**
- * Publish (or re-publish) a Supabase property row to the live Airtable CMS.
- * Update-first by slug, insert if it doesn't exist. Throws on any failure —
- * callers must NOT mark the property approved unless this returns.
- *
- * @param {object} property - full Supabase `properties` row
- * @returns {Promise<{slug: string, recordId: string, mode: "updated"|"created"}>}
- *          slug = Airtable's COMPUTED slug (canonical)
- */
-export async function publishPropertyToAirtable(property) {
+export async function stagePropertyApproval(property) {
   const { apiKey, baseId } = getCreds();
-  if (!property?.title) {
-    throw new Error("Property has no title — cannot publish to Airtable.");
-  }
-
-  const fields = listingFields(property);
-  const lookupSlug = property.canonical_slug || property.slug;
-
-  // 1. Update path — only if we have a slug to find the record by.
-  if (lookupSlug) {
-    const recordId = await findRecordIdBySlug(apiKey, baseId, lookupSlug);
-    if (recordId) {
-      // GAP-33: Once canonical_slug is locked, never overwrite Airtable Title if it would
-      // recompute Airtable's formula Slug and break the public URL.
-      const patchFields = { ...fields };
-      if (hasLockedCanonicalUrl(property)) {
-        delete patchFields.Title;
-      }
-
-      const res = await airtableFetch(`${BASE_URL}/${baseId}/${TABLE}/${recordId}`, {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        // typecast lets singleSelect choices auto-create instead of 422ing.
-        body: JSON.stringify({ fields: patchFields, typecast: true }),
-      });
-      if (!res.ok) {
-        await res.text().catch(() => "");
-        throw new Error(`Airtable update failed (HTTP ${res.status}).`);
-      }
-      const updated = await res.json();
-      const cache = await purgePublicCatalogueCache();
-      return {
-        slug: property.canonical_slug || updated?.fields?.Slug || lookupSlug,
-        recordId,
-        mode: "updated",
-        cache,
-      };
-    }
-  }
-
-  // 2. Insert path.
-  const res = await airtableFetch(`${BASE_URL}/${baseId}/${TABLE}`, {
+  const response = await fetch(`${BASE_URL}/${baseId}/${TABLE}`, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ records: [{ fields }], typecast: true }),
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      records: [{ fields: { ...listingFields(property), Approved_For_ScoutIt: false } }],
+      typecast: true,
+    }),
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(AIRTABLE_TIMEOUT_MS),
   });
-  if (!res.ok) {
-    await res.text().catch(() => "");
-    throw new Error(`Airtable insert failed (HTTP ${res.status}).`);
-  }
-  const json = await res.json();
-  const record = json.records?.[0];
-  if (!record?.fields?.Slug) {
-    // Record created but no computed slug back — surface loudly rather than
-    // silently persisting a broken public URL.
-    throw new Error("Airtable created the record but returned no computed Slug.");
-  }
-  const cache = await purgePublicCatalogueCache();
-  return { slug: record.fields.Slug, recordId: record.id, mode: "created", cache };
+  if (!response.ok) throw new Error("Airtable did not confirm a private stage.");
+  const payload = await response.json();
+  return payload.records?.[0];
 }
+
+export async function activatePropertyApproval(binding, property) {
+  const { apiKey, baseId } = getCreds();
+  const tableUrl = `${BASE_URL}/${baseId}/${TABLE}`;
+  const url = `${tableUrl}/${binding.recordId}`;
+  const headers = { Authorization: `Bearer ${apiKey}` };
+  const request = { headers, cache: "no-store", redirect: "error" };
+  const matches = (record) => record?.id === binding.recordId && record.fields?.Slug === binding.slug;
+  const address = encodeURIComponent(`{Slug}='${escapeAirtableFormulaString(binding.slug)}'`);
+  try {
+    const preflight = await airtableFetch(`${tableUrl}?filterByFormula=${address}&maxRecords=2`, request);
+    const records = preflight.ok ? (await preflight.json()).records : null;
+    if (!Array.isArray(records) || records.length !== 1 || !matches(records[0]) ||
+        (records[0].fields.Approved_For_ScoutIt !== undefined && records[0].fields.Approved_For_ScoutIt !== false)) {
+      throw new Error("Airtable did not confirm a unique private listing");
+    }
+  } catch {
+    const error = new Error("Airtable could not confirm the expected private listing.");
+    error.code = "AIRTABLE_APPROVAL_PREFLIGHT";
+    throw error;
+  }
+  const fields = listingFields(property);
+  delete fields.Title;
+  const result = await airtableFetch(url, {
+    ...request,
+    method: "PATCH",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ fields, typecast: true }),
+  });
+  const record = result.ok ? await result.json() : null;
+  if (!matches(record) || record.fields.Approved_For_ScoutIt !== true) {
+    throw new Error("Airtable did not confirm the exact public listing.");
+  }
+}
+
+export async function removeStagedPropertyApproval(recordId) {
+  const { apiKey, baseId } = getCreds();
+  const result = await airtableFetch(`${BASE_URL}/${baseId}/${TABLE}/${recordId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${apiKey}` },
+    cache: "no-store",
+    redirect: "error",
+  });
+  const receipt = result.ok ? await result.json() : null;
+  if (receipt?.id !== recordId || receipt.deleted !== true) throw new Error("Airtable cleanup could not be confirmed.");
+}
+
 
 /**
  * A-060 — push a corrected pin to an ALREADY-PUBLISHED Airtable record.
@@ -246,37 +234,41 @@ export async function publishPropertyToAirtable(property) {
  * @param {{slug: string, lat: number, lng: number}} input
  * @returns {Promise<{recordId: string}>}
  */
-export async function syncCoordinatesToAirtable({ slug, lat, lng }) {
+async function patchBoundPublicCorrection(binding, fields) {
   const { apiKey, baseId } = getCreds();
-
-  if (!slug) throw new Error("No published slug — nothing to correct in Airtable.");
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-    throw new Error("Latitude and longitude must both be numbers.");
-  }
-
-  const recordId = await findRecordIdBySlug(apiKey, baseId, slug);
-  if (!recordId) {
-    throw new Error(
-      `No Airtable record for slug '${slug}'. The listing is marked published in Supabase ` +
-        `but is not in the public CMS — publish it rather than correcting it.`
-    );
-  }
-
-  const res = await airtableFetch(`${BASE_URL}/${baseId}/${TABLE}/${recordId}`, {
+  if (!binding?.slug || !/^rec[A-Za-z0-9]+$/.test(binding?.recordId || "")) throw new Error("Verified public record required.");
+  const url = `${BASE_URL}/${baseId}/${TABLE}/${binding.recordId}`;
+  const headers = { Authorization: `Bearer ${apiKey}` };
+  const request = { headers, cache: "no-store", redirect: "error" };
+  const verified = (record) => record?.id === binding.recordId && record.fields?.Slug === binding.slug &&
+    record.fields?.Approved_For_ScoutIt === true;
+  const lookup = await airtableFetch(url, request);
+  if (!lookup.ok || !verified(await lookup.json())) throw new Error("Airtable did not confirm the verified live listing.");
+  const receipt = await airtableFetch(url, {
+    ...request,
     method: "PATCH",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ fields: { Latitude: lat, Longitude: lng } }),
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ fields }),
   });
+  if (!receipt.ok) throw new Error("Airtable did not accept the correction.");
+  const updated = await receipt.json();
+  if (!verified(updated) || Object.entries(fields).some(([key, value]) => {
+    const actual = updated.fields[key];
+    return value === null ? actual != null : actual !== value;
+  })) throw new Error("Airtable did not confirm the corrected values.");
+    const readback = await airtableFetch(url, request);
+    if (!readback.ok || !matchesPublicEditReceipt(binding, await readback.json(), fields)) {
+      throw new Error("Airtable did not confirm the correction on readback.");
+    }
+  return { recordId: binding.recordId };
+}
 
-  if (!res.ok) {
-    await res.text().catch(() => "");
-    throw new Error(`Airtable coordinate update failed (HTTP ${res.status}).`);
-  }
+export async function syncCoordinatesToAirtable({ binding, lat, lng }) {
+  return patchBoundPublicCorrection(binding, { Latitude: lat, Longitude: lng });
+}
 
-  return { recordId };
+export async function syncMediaToAirtable({ binding, mediaLink }) {
+  return patchBoundPublicCorrection(binding, { Image: mediaLink });
 }
 
 /**
@@ -311,6 +303,35 @@ export async function unpublishPropertyFromAirtable(slug) {
 
   const cache = await purgePublicCatalogueCache();
   return { recordId, cache };
+}
+
+export async function withdrawBoundProperty({ slug, recordId }) {
+  if (typeof slug !== "string" || !slug.trim() || !/^rec[A-Za-z0-9]+$/.test(recordId || "")) {
+    throw new Error("A verified public record is required.");
+  }
+  const { apiKey, baseId } = getCreds();
+  const url = `${BASE_URL}/${baseId}/${TABLE}/${recordId}`;
+  const headers = { Authorization: `Bearer ${apiKey}` };
+  const request = { headers, cache: "no-store", redirect: "error" };
+  const matches = (record) => record?.id === recordId && record.fields?.Slug === slug;
+  const isWithdrawn = (record) => matches(record) &&
+    (record.fields.Approved_For_ScoutIt === undefined || record.fields.Approved_For_ScoutIt === false);
+
+  const lookup = await airtableFetch(url, request);
+  const record = lookup.ok ? await lookup.json() : null;
+  if (!matches(record)) throw new Error("Airtable did not confirm the intended listing.");
+  if (!isWithdrawn(record)) {
+    const result = await airtableFetch(url, {
+      ...request,
+      method: "PATCH",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: { Approved_For_ScoutIt: false } }),
+    });
+    if (!result.ok || !isWithdrawn(await result.json())) {
+      throw new Error("Airtable did not confirm removal.");
+    }
+  }
+  return purgePublicCatalogueCache({ withdrawal: true });
 }
 
 /**
@@ -356,4 +377,46 @@ export async function updatePropertyInAirtable(slug, fields) {
 
   const cache = await purgePublicCatalogueCache();
   return { recordId, cache };
+}
+
+export async function editBoundProperty(binding, property, { privateFieldsChanged = true } = {}) {
+  if (typeof binding?.slug !== "string" || !binding.slug.trim() || !/^rec[A-Za-z0-9]+$/.test(binding.recordId || "")) {
+    throw new Error("A verified public listing is required.");
+  }
+  const { apiKey, baseId } = getCreds();
+  const url = `${BASE_URL}/${baseId}/${TABLE}/${binding.recordId}`;
+  const headers = { Authorization: `Bearer ${apiKey}` };
+  const request = { headers, cache: "no-store", redirect: "error" };
+  const isBoundAndPublic = (record) => record?.id === binding.recordId &&
+    record.fields?.Slug === binding.slug && record.fields?.Approved_For_ScoutIt === true;
+
+  const lookup = await airtableFetch(url, request);
+  if (!lookup.ok || !isBoundAndPublic(await lookup.json())) {
+    throw new Error("The verified public listing is unavailable.");
+  }
+  const fields = privateFieldsChanged ? listingFields(property) : {};
+  if (Object.hasOwn(property, "seo_title")) fields.SEO_Title = property.seo_title;
+  if (Object.hasOwn(property, "seo_description")) fields.SEO_Description = property.seo_description;
+  delete fields.Title;
+  delete fields.Approved_For_ScoutIt;
+  delete fields.Last_Verified_Date;
+  delete fields.Units_JSON;
+  delete fields.Latitude;
+  delete fields.Longitude;
+  delete fields.Image;
+  delete fields.Photos;
+  const response = await airtableFetch(url, {
+    ...request,
+    method: "PATCH",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ fields, typecast: true }),
+  });
+  if (!response.ok || !matchesPublicEditReceipt(binding, await response.json(), fields)) {
+    throw new Error("Airtable did not confirm the edited public fields.");
+  }
+  const confirmed = await airtableFetch(url, request);
+  if (!confirmed.ok || !matchesPublicEditReceipt(binding, await confirmed.json(), fields)) {
+    throw new Error("The edited public fields could not be confirmed on readback.");
+  }
+  return purgePublicCatalogueCache();
 }

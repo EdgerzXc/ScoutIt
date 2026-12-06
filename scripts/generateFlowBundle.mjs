@@ -3,6 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { execSync } from 'child_process';
+import { writeBrowserFlow } from './build-browser-flow.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -203,8 +204,10 @@ Commit Bound: \`${currentCommit}\`
 - **\`masterFlowLayout.json\`**: Decoupled visual canvas coordinates for UI rendering.
 - **\`atomicRAGChunks.json\`**: Complete internal retrieval corpus (${adminAtomicChunks.length} chunks) for Admin & Staff.
 - **\`publicRAGChunks.json\`**: Strictly sanitized public retrieval corpus (${publicAtomicChunks.length} chunks) with zero technical leakages.
-- **\`workflows.json\`**: 5 end-to-end user and system workflows with ordered milestone validation.
-- **\`linearGuides.json\`**: 3 interactive guides (1 Executable Buyer Guide + 2 Macro Guides).
+- **\`workflows.json\`**: ${Object.keys(WORKFLOW_DEFINITIONS).length} user and system workflows with ordered milestone validation.
+- **\`linearGuides.json\`**: ${Object.keys(LINEAR_GUIDE_DEFINITIONS).length} authored interactive guide definitions.
+- **\`browserJourneys.json\`**: Verified public journey copy and UI targets, without internal graph records.
+- **\`browserFlowRoutes.json\`**: Minimal non-staff telemetry identifiers and public page routes, without API paths, source evidence or playbooks.
 - **\`coverageReport.json\`**: Mathematical domain coverage metrics across 9 key lifecycles.
 - **\`auditReport.json\`**: Codebase alignment audit, state transition matrix, repository fidelity report, and overall trust score.
 - **\`checksums.json\`**: SHA-256 integrity verification hashes covering the entire release manifest.
@@ -234,6 +237,8 @@ const bundleFiles = [
   'README.md'
 ];
 
+writeBrowserFlow();
+bundleFiles.push('browserJourneys.json', 'browserFlowRoutes.json');
 const checksums = {};
 bundleFiles.forEach(file => {
   const filePath = path.join(targetDir, file);

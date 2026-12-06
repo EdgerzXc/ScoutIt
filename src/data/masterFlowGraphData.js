@@ -7854,7 +7854,8 @@ export const MASTER_FLOW_NODES = [
     "x": 2250,
     "y": 1950,
     "parents": [
-      "dashboard_owner"
+      "dashboard_owner",
+      "cron_purge_expired_property_pdf_uploads"
     ],
     "children": [
       "method_scratch",
@@ -13344,7 +13345,8 @@ export const MASTER_FLOW_NODES = [
       "cron_calendar_sync_queue",
       "mc_scan_process_cron",
       "cron_sweep_pending_requests",
-      "cron_purge_chat_messages"
+      "cron_purge_chat_messages",
+      "cron_purge_expired_property_pdf_uploads"
     ],
     "actorRoles": [
       "staff",
@@ -24563,6 +24565,188 @@ export const MASTER_FLOW_NODES = [
         "commitSha": "8a1f625f98d11bee808db9717dc76387ef497fcc"
       }
     ]
+  },
+  {
+    "id": "cron_purge_expired_property_pdf_uploads",
+    "canonicalId": "cron.purge_expired_property_pdf_uploads",
+    "name": "Cron: Expired Private PDF Uploads",
+    "label": "Cron: Expired Private PDF Uploads",
+    "type": "SYSTEM",
+    "nodeType": "SYSTEM",
+    "domain": "infrastructure",
+    "category": "architecture",
+    "route": "/api/cron/purge-expired-property-pdf-uploads",
+    "layer": "core",
+    "roles": [
+      "staff"
+    ],
+    "visibility": [
+      "STAFF",
+      "ADMIN"
+    ],
+    "goals": [
+      "remove_abandoned_pdf_uploads",
+      "preserve_referenced_review_sources"
+    ],
+    "implementationStatus": "VERIFIED",
+    "purpose": "Remove expired, unadopted private PDF uploads while preserving every source still referenced by a draft.",
+    "description": "The daily authorized worker checks expired reservations after the signing grace period, excludes referenced sources, removes abandoned private objects and reports bounded progress or failure.",
+    "actions": [
+      "Verify cron authorization",
+      "Select expired upload reservations",
+      "Preserve referenced sources",
+      "Remove abandoned objects",
+      "Report progress and backlog"
+    ],
+    "conditions": [
+      "CRON_SECRET bearer token verified",
+      "Private PDF schema and bucket require separately approved deployment",
+      "A referenced source is never removed by this expiry worker"
+    ],
+    "systems": [
+      "Vercel Cron",
+      "Supabase Storage",
+      "Supabase property_pdf_uploads",
+      "System event log"
+    ],
+    "components": [
+      "src/app/api/cron/purge-expired-property-pdf-uploads/route.js"
+    ],
+    "apis": [
+      "/api/cron/purge-expired-property-pdf-uploads"
+    ],
+    "dataRefs": [
+      "property_pdf_uploads",
+      "properties.pdf_source_url"
+    ],
+    "database": "Supabase: property_pdf_uploads; private property-documents-temp bucket",
+    "auth": "CRON_SECRET; server service client; no browser invocation",
+    "exceptions": [
+      "Missing schema or service configuration",
+      "Storage removal could not be confirmed",
+      "Bounded run leaves an expired backlog"
+    ],
+    "recovery": [
+      "Inspect the job outcome and outstanding expired reservations",
+      "Retry provider failures without deleting any adopted source",
+      "Complete the approved schema and hosted acceptance before enabling real uploads"
+    ],
+    "evidence": [
+      {
+        "kind": "API",
+        "path": "src/app/api/cron/purge-expired-property-pdf-uploads/route.js",
+        "provenance": "CURRENT_WORKTREE",
+        "confidence": 1,
+        "contentHash": "85d6e61fc9871e0dcad5555f3bc45aed46ca01a0bbb5234f07d817f5dfa1ed17"
+      },
+      {
+        "kind": "CODE",
+        "path": "src/lib/cronAuth.js",
+        "provenance": "CURRENT_WORKTREE",
+        "confidence": 1,
+        "contentHash": "82c3831e4fee288ac10be77dab565bb8e86902556df035353b15844927e276f8"
+      },
+      {
+        "kind": "TEST",
+        "path": "src/lib/__tests__/propertyPdfDirectUpload.test.js",
+        "provenance": "CURRENT_WORKTREE",
+        "confidence": 1,
+        "contentHash": "31b9721292a0e2cdc49ff0a2656d4589264ef10a55687d9866c510a53ba35d4c"
+      }
+    ],
+    "telemetry": {
+      "eventName": "cron.completed / cron.failed",
+      "properties": {
+        "job": "purge-expired-property-pdf-uploads",
+        "route": "/api/cron/purge-expired-property-pdf-uploads"
+      }
+    },
+    "terminal": false,
+    "isTerminal": false,
+    "version": "2.2.0",
+    "lastVerifiedAt": "2026-12-02",
+    "x": 4770,
+    "y": 3730,
+    "parents": [
+      "mission_control"
+    ],
+    "children": [
+      "owner_creation_pipeline"
+    ],
+    "actorRoles": [
+      "staff"
+    ],
+    "uiAudience": [
+      "STAFF"
+    ],
+    "knowledgeScope": [
+      "INTERNAL",
+      "STAFF",
+      "ADMIN"
+    ],
+    "securityClassification": "INTERNAL",
+    "claims": [
+      {
+        "id": "claim_cron_purge_expired_property_pdf_uploads_behavior",
+        "text": "The authorized expiry worker preserves referenced PDF sources and reports bounded cleanup results.",
+        "kind": "PRODUCT_BEHAVIOR",
+        "status": "VERIFIED",
+        "evidence": [
+          {
+            "kind": "API",
+            "path": "src/app/api/cron/purge-expired-property-pdf-uploads/route.js",
+            "provenance": "CURRENT_WORKTREE",
+            "confidence": 1,
+            "contentHash": "85d6e61fc9871e0dcad5555f3bc45aed46ca01a0bbb5234f07d817f5dfa1ed17"
+          },
+          {
+            "kind": "CODE",
+            "path": "src/lib/cronAuth.js",
+            "provenance": "CURRENT_WORKTREE",
+            "confidence": 1,
+            "contentHash": "82c3831e4fee288ac10be77dab565bb8e86902556df035353b15844927e276f8"
+          },
+          {
+            "kind": "TEST",
+            "path": "src/lib/__tests__/propertyPdfDirectUpload.test.js",
+            "provenance": "CURRENT_WORKTREE",
+            "confidence": 1,
+            "contentHash": "31b9721292a0e2cdc49ff0a2656d4589264ef10a55687d9866c510a53ba35d4c"
+          }
+        ],
+        "confidence": 1,
+        "machineVerifiedBy": "Focused synthetic-provider tests",
+        "humanReviewedBy": null,
+        "reviewStatus": "RESEARCHED",
+        "reviewedAt": null
+      }
+    ],
+    "legalReviewStatus": "RESEARCHED",
+    "requiredCapabilities": [],
+    "resourceRelationship": [],
+    "ownershipRequirement": false,
+    "dealParticipationRequired": false,
+    "representationRequired": false,
+    "governance": {
+      "domainOwner": "Core Product Engineering",
+      "reviewer": null,
+      "riskLevel": "STANDARD",
+      "approvedAt": null,
+      "validFrom": null,
+      "reviewAfter": null,
+      "deprecatedBy": null,
+      "changeReason": "A-372 / U-048 local PDF source lifecycle reconciliation"
+    },
+    "guideability": "NONE",
+    "machineVerifiedBy": "Focused synthetic-provider tests",
+    "humanReviewedBy": null,
+    "machineVerificationStatus": "VERIFIED",
+    "approvedAt": null,
+    "productReviewStatus": "RESEARCHED",
+    "securityReviewStatus": "RESEARCHED",
+    "productStatus": "APPROVED",
+    "evidenceStatus": "TEST_GROUNDED",
+    "releaseStatus": "NOT_DEPLOYED"
   }
 ];
 
@@ -39664,5 +39848,29 @@ export const MASTER_FLOW_EDGES = [
     ],
     "securityClassification": "INTERNAL",
     "label": "Applies the policy"
+  },
+  {
+    "id": "e_mission_control_to_cron_purge_expired_property_pdf_uploads",
+    "source": "mission_control",
+    "target": "cron_purge_expired_property_pdf_uploads",
+    "type": "SYSTEM",
+    "label": "Scheduled private PDF cleanup reporting",
+    "trigger": "Daily schedule (30 6 * * *)",
+    "conditions": [
+      "CRON_SECRET bearer token verified"
+    ],
+    "quality": "DOMAIN_DECISION"
+  },
+  {
+    "id": "e_cron_purge_expired_property_pdf_uploads_to_owner_creation_pipeline",
+    "source": "cron_purge_expired_property_pdf_uploads",
+    "target": "owner_creation_pipeline",
+    "type": "SYSTEM",
+    "label": "Preserve sources attached to owner drafts",
+    "trigger": "An expired reservation still has a draft reference",
+    "conditions": [
+      "The attached source is excluded from object deletion"
+    ],
+    "quality": "DOMAIN_DECISION"
   }
 ];

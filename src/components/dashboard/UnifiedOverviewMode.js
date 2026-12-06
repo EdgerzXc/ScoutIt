@@ -16,6 +16,14 @@ import { useDashboard } from "../../context/DashboardContext";
 import { getUniversalWalletOverview } from "../../lib/connectsWallet";
 import { loadDeals } from "../../lib/deals/dealsClient";
 import { bucketOfDeal, isDeletedDeal } from "../../lib/deals/dealStatus";
+import { normalizeLifecycleState, isPermanentlyRemoved, isStaffSuspended } from "../../lib/propertyLifecycle";
+
+function inventoryLifecycle(listing) {
+  const property = { pipeline_status: listing.pipelineStatus, lifecycle_state: listing.lifecycleState };
+  if (isPermanentlyRemoved(property)) return "permanently_removed";
+  if (isStaffSuspended(property)) return "staff_suspended";
+  return normalizeLifecycleState(property);
+}
 
 function resolveDealLensBadge(myRole) {
   const r = String(myRole || "owner").trim().toLowerCase();
@@ -29,7 +37,7 @@ function resolveDealLensBadge(myRole) {
 }
 
 export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
-  const { listings = [], pitches = [], savedIds = [], catalogue = [], currentUser } = useDashboard();
+  const { listings = [], pitches = [], savedIds = [], catalogue = [], currentUser, isLoading, inventoryError } = useDashboard();
   const [deals, setDeals] = useState([]);
   const [dealsLoading, setDealsLoading] = useState(true);
   const [dealLensFilter, setDealLensFilter] = useState("all");
@@ -59,12 +67,13 @@ export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
   const safeCatalogue = Array.isArray(catalogue) ? catalogue : [];
   const safeDeals = Array.isArray(deals) ? deals : [];
 
-  const publishedListings = safeListings.filter(
-    (item) => item?.pipelineStatus === "published" || item?.lifecycleState === "published"
-  );
-  const draftListings = safeListings.filter(
-    (item) => item?.pipelineStatus !== "published" && item?.lifecycleState !== "published"
-  );
+  const inventoryStates = safeListings
+    .filter(item => currentUser?.id && item?.ownerId === currentUser.id)
+    .map(inventoryLifecycle)
+    .filter(state => state !== "permanently_removed");
+  const liveCount = inventoryStates.filter(state => state === "live").length;
+  const draftCount = inventoryStates.filter(state => state === "draft" || state === "pdf_verification").length;
+  const otherCount = inventoryStates.length - liveCount - draftCount;
   const activePitches = safePitches.filter((p) => p?.status !== "closed" && p?.status !== "declined");
   const savedSpaces = safeCatalogue.filter((item) => safeSavedIds.includes(item?.id));
   const tier = String(currentUser?.subscription_tier || currentUser?.tier || "starry").toLowerCase();
@@ -263,10 +272,11 @@ export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
             <Building2 size={15} className="text-gold-accent" aria-hidden="true" />
           </div>
           <div className="font-mono text-2xl font-bold text-on-surface tabular-nums mt-1">
-            {safeListings.length}
+            {isLoading || inventoryError ? "—" : inventoryStates.length}
           </div>
           <div className="font-mono text-xs text-gold-accent mt-1 group-hover:underline">
-            {publishedListings.length} live · {draftListings.length} draft →
+            {isLoading ? "Loading inventory" : inventoryError ? "Inventory unavailable →" :
+              `${liveCount} live · ${draftCount} draft${otherCount ? ` · ${otherCount} other` : ""} →`}
           </div>
         </button>
 

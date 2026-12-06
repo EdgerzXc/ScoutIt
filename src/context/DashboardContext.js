@@ -23,6 +23,7 @@ import { isOnboardingComplete } from "../lib/onboardingProfile";
 import { readDevelopmentMockUser } from "../lib/developmentMock";
 import { trackEvent, GA_EVENTS } from "../lib/analytics";
 import { stripAllTags } from '../lib/sanitize';
+import { ownerEditFailureMessage } from "../lib/ownerEditFeedback";
 import { assessGeocode } from "../lib/geocodeConfidence";
 import { completenessScoreOf, mapCatalogueListing } from "@/lib/dashboardListings";
 import { sanitizeError } from "../lib/sanitizeError";
@@ -806,28 +807,8 @@ export function DashboardProvider({ children }) {
   // Pass { silent: true } when the caller renders its own save feedback
   // (e.g. the Inventory page's Save button) to avoid duplicate toasts.
   const updateListing = useCallback(async (listingId, data, options = {}) => {
-    const { silent = false } = options;
+    const { silent = false, returnReceipt = false } = options;
 
-    // Optimistic UI update (preserve details & signals.completeness when updating metadata)
-    setListings(prev => prev.map(l => {
-      if (l.id !== listingId) return l;
-      const detailUpdates = {};
-      if (data.contact_preference !== undefined) detailUpdates.contact_preference = data.contact_preference;
-      if (data.photos !== undefined) detailUpdates.photos = data.photos;
-      if (data.matterportTourUrl !== undefined) detailUpdates.matterport_tour_url = data.matterportTourUrl;
-      return {
-        ...l,
-        ...data,
-        ...(data.quietly_open_to_offers !== undefined ? { quietlyOpenToOffers: data.quietly_open_to_offers === true } : {}),
-        ...(data.quietlyOpenToOffers !== undefined ? { quietlyOpenToOffers: data.quietlyOpenToOffers === true } : {}),
-        ...(Object.keys(detailUpdates).length > 0 ? { details: { ...(l.details || {}), ...detailUpdates } } : {}),
-        hasMedia: data.mediaLink ? true : l.hasMedia,
-        signals: {
-          ...l.signals,
-          ...(data.completenessScore != null ? { completeness: `${data.completenessScore}%` } : {}),
-        },
-      };
-    }));
     // Server-side dual-database update (Supabase + Airtable if approved)
     try {
       const res = await authedFetch("/api/dashboard/update", {
@@ -840,17 +821,40 @@ export function DashboardProvider({ children }) {
       });
 
       const result = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(result.error || result.warning || "Update failed");
-      if (result.publicCachePending) {
-        addToast("Saved; public refresh unconfirmed. Check the listing page.", "⚠️");
+      if (!res.ok || result.success !== true) {
+        const error = new Error(ownerEditFailureMessage(result));
+        error.code = result.code || "OWNER_EDIT_REFUSED";
+        error.reservationPending = result.reservationPending === true;
+        throw error;
+      }
+      const { title, type, location, space_category, price, description, media_link, quietly_open_to_offers, details } = result.changes || {};
+      setListings((previous) => previous.map((listing) => listing.id !== listingId ? listing : {
+        ...listing,
+        ...(title !== undefined ? { title } : {}),
+        ...(type !== undefined ? { type } : {}),
+        ...(location !== undefined ? { location, loc: location } : {}),
+        ...(space_category !== undefined ? { spaceCategory: space_category } : {}),
+        ...(price !== undefined ? { price } : {}),
+        ...(description !== undefined ? { description, desc: description } : {}),
+        ...(media_link !== undefined ? { mediaLink: media_link, hasMedia: Boolean(media_link) } : {}),
+        ...(quietly_open_to_offers !== undefined ? { quietlyOpenToOffers: quietly_open_to_offers === true } : {}),
+        ...(details !== undefined ? { details } : {}),
+        ...(typeof details?.completenessScore === "number" ? {
+          completenessScore: details.completenessScore,
+          signals: { ...listing.signals, completeness: `${details.completenessScore}%` },
+        } : {}),
+      }));
+      if (result.warning || result.publicCachePending || result.reservationPending) {
+        addToast(result.warning || "Changes saved. ScoutIt must review the publication hold before another edit.", "⚠️");
       } else if (!silent) {
         addToast("Dossier updated", "✏️");
       }
-      return true;
+      return returnReceipt ? {ok: true, publicUpdated: result.publicUpdated === true,
+        reservationPending: result.reservationPending === true, publicCachePending: result.publicCachePending === true} : true;
     } catch (err) {
       console.error("Failed to sync listing update", err);
-      if (!silent) addToast("Failed to sync to database", "❌");
-      return false;
+      if (!silent) addToast(err.code ? ownerEditFailureMessage(err) : sanitizeError(err, "Could not confirm the update. Reopen the listing before trying again."), "❌");
+      return returnReceipt ? {ok: false, error: err} : false;
     }
   }, [authedFetch, addToast]);
 
@@ -866,13 +870,18 @@ export function DashboardProvider({ children }) {
         body: JSON.stringify({ submissionId: listingId }),
       });
       const data = await res.json().catch(() => ({}));
+      if (data.withdrawnIds?.includes(listingId)) {
+        setListings(prev => prev.map((listing) => listing.id === listingId
+          ? { ...listing, pipelineStatus: "off_market", lifecycleState: "off_market",
+            quietlyOpenToOffers: listing.pipelineStatus === "off_market" && listing.quietlyOpenToOffers }
+          : listing));
+      }
       if (!res.ok) throw new Error(data.error || "Withdrawal failed on server");
-      setListings(prev => prev.map((listing) => listing.id === listingId
-        ? { ...listing, pipelineStatus: "off_market", lifecycleState: "off_market", quietlyOpenToOffers: false }
-        : listing));
-      addToast(data.publicCachePending
-        ? "Off-market saved; public removal unconfirmed. Check the listing page."
-        : "Property moved off-market", data.publicCachePending ? "⚠️" : "◌");
+      addToast(data.reservationPending
+        ? "Off-market saved; ScoutIt must review the account before another publication."
+        : data.publicCachePending
+          ? "Off-market saved; public removal unconfirmed. Check the listing page."
+          : "Property moved off-market", data.publicCachePending || data.reservationPending ? "⚠️" : "◌");
       return true;
     } catch (err) {
       console.error("Failed to withdraw property", err);
@@ -896,7 +905,8 @@ export function DashboardProvider({ children }) {
         captchaToken,
       );
       if (reauthError || !reauthenticated?.session?.access_token) {
-        throw new Error("Password re-authentication failed");
+        addToast("Password check failed. Re-enter your password and complete a new security check.", "⚠️");
+        return false;
       }
       const token = reauthenticated.session.access_token;
       const res = await fetch("/api/dashboard/delete", {
@@ -909,11 +919,34 @@ export function DashboardProvider({ children }) {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Permanent removal failed");
+      if (!res.ok && data.retained !== true) {
+        const knownMessages = {
+          PUBLICATION_IN_PROGRESS: "Another listing change is in progress. Wait for it to finish, then try again.",
+          PUBLICATION_RECONCILIATION_REQUIRED: "Removal is unconfirmed. Contact ScoutIt for account review before another attempt.",
+          publication_binding_required: "ScoutIt must verify this listing before it can be removed.",
+        };
+        const blockers = [
+          ["open_deal", "open deals"], ["active_appointment", "active viewings"],
+          ["active_delegation", "delegated units"], ["unresolved_dispute", "unresolved disputes"],
+        ].filter(([code]) => Array.isArray(data.blockers) && data.blockers.includes(code)).map(([, label]) => label);
+        const message = data.reservationPending || data.reconciliationRequired
+          ? knownMessages.PUBLICATION_RECONCILIATION_REQUIRED
+          : knownMessages[data.code] || (blockers.length ? `Removal blocked by ${blockers.join(", ")}. Resolve these first.` : null);
+        if (message) { addToast(message, "⚠️"); return false; }
+        throw new Error(data.error || "Permanent removal failed");
+      }
       setListings(prev => prev.filter((listing) => listing.id !== listingId));
-      addToast(data.publicCachePending
-        ? "Removal saved; public refresh unconfirmed. Check the listing page."
-        : "Listing removed from the market; history retained", data.publicCachePending ? "⚠️" : "◌");
+      const savedMessage = data.reservationPending
+        ? "Removal saved; ScoutIt must review the account before another publication."
+        : data.publicCachePending
+          ? "Removal saved; public refresh unconfirmed. Check the listing page."
+          : "Listing removed from the market; history retained";
+      if (!res.ok) {
+        addToast(data.reservationPending || data.publicCachePending ? savedMessage
+          : sanitizeError(data.error, "Listing removed. The audit needs staff review."), "⚠️");
+        return true;
+      }
+      addToast(savedMessage, data.publicCachePending || data.reservationPending ? "⚠️" : "◌");
       return true;
     } catch (err) {
       console.error("Failed to permanently remove property", err);
@@ -1026,11 +1059,13 @@ export function DashboardProvider({ children }) {
       }));
       setDeclarationPrompt(null);
       setQuotaSwapPrompt(null);
-      addToast(data.publicCachePending
+      addToast(data.reservationPending
+        ? "Published; ScoutIt must review this publication before you publish again."
+        : data.publicCachePending
         ? "Published; public refresh unconfirmed. Check before sharing."
         : data.swappedPropertyId
           ? "Swapped & Published: former listing moved Off-Market, new property is LIVE"
-          : "Property is now LIVE", data.publicCachePending ? "⚠️" : "🌍");
+          : "Property is now LIVE", data.publicCachePending || data.reservationPending ? "⚠️" : "🌍");
       trackEvent(GA_EVENTS.PROPERTY_PUBLISHED, { property_id: listingId, with_declaration: Boolean(declaration), swapped: Boolean(data.swappedPropertyId) });
       return true;
     } catch (err) {

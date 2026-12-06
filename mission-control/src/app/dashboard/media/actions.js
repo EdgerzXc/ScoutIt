@@ -6,32 +6,15 @@ import { getCurrentStaff, assertTier, logActionStrict, TIERS } from "@/lib/rbac"
 import { parseSynthesis, scoreCompleteness } from "@/lib/ingestSchema";
 import { processPendingScans } from "@/lib/scanWorker";
 import { sha256Hex } from "@/lib/fileScan";
-import { updatePropertyInAirtable } from "@/lib/airtable";
-import { hasLockedCanonicalUrl, titleChangeWouldDriftCanonicalUrl } from "@/lib/canonicalSlugPolicy.mjs";
+import { syncMediaToAirtable } from "@/lib/airtable";
+import { purgePublicCatalogueCache } from "@/lib/publicCatalogueCache";
+import { getPublicCorrectionTarget } from "@/lib/propertyPublicCorrection.mjs";
+import { publicMediaUrl } from "@/lib/publicMediaUrl.mjs";
+import { applyStaffPropertyEdit } from "@/lib/staffPropertyEdit.mjs";
 import { recordSystemEvent } from "@/lib/systemEvents";
 import { EVENTS } from "@/lib/systemEventPolicy.mjs";
 
-function validateMediaLinkUrl(value) {
-  if (value === null || value === "") return null;
-  if (typeof value !== "string") {
-    throw new Error("Media link must be a valid http(s) URL.");
-  }
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  if (trimmed.length > 2048) {
-    throw new Error("Media link exceeds the maximum URL length.");
-  }
-  let parsed;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new Error("Media link must be a valid http(s) URL.");
-  }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new Error("Media link must use an https:// or http:// URL.");
-  }
-  return parsed.toString();
-}
+const LISTING_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 /** B1 Stage 1 — staff-triggered scan of the pending queue. */
 export async function runScanQueue() {
@@ -147,67 +130,64 @@ export async function saveSynthesis(formData) {
 
   const propertyId = formData.get("propertyId")?.toString().trim();
   const rawJson = formData.get("rawJson")?.toString();
-  if (!propertyId) throw new Error("Missing property id.");
+  if (!LISTING_ID.test(propertyId || "")) return { error: "Select a valid draft." };
 
   // Throws a friendly message if the pasted JSON is unusable.
-  const { patch, detailsPatch, confidence, gaps, warnings } = parseSynthesis(rawJson);
+  let parsed;
+  try {
+    parsed = parseSynthesis(rawJson);
+  } catch {
+    return { error: "Paste a valid listing synthesis object." };
+  }
+  const { patch, detailsPatch, confidence, gaps, warnings } = parsed;
 
   const admin = createAdminClient();
 
-  // Read current row so we merge (never clobber) the details blob.
   const { data: current, error: readErr } = await admin
     .from("properties")
-    .select("id, title, location, space_category, price, description, media_link, details, slug, canonical_slug, canonical_slug_locked_at, pipeline_status, lifecycle_state, moderation_status")
+    .select("*")
     .eq("id", propertyId)
     .single();
-  if (readErr || !current) throw new Error("Property record not found.");
-
-  const isLockedOrPublished =
-    current.pipeline_status === "approved" ||
-    current.lifecycle_state === "live" ||
-    hasLockedCanonicalUrl(current);
-
-  if (patch.title !== undefined && isLockedOrPublished && titleChangeWouldDriftCanonicalUrl(current, patch.title)) {
-    throw new Error("Cannot change title on an approved, live, or canonical-slug-locked property.");
-  }
-
+  if (readErr || !current) return { error: "Could not load the draft." };
   const safePatch = { ...patch };
-  if (isLockedOrPublished && safePatch.title === current.title) {
-    delete safePatch.title;
+  if (Object.hasOwn(safePatch, "media_link") && !publicMediaUrl(safePatch.media_link)) {
+    delete safePatch.media_link;
+    warnings.push("A private or invalid media link was skipped.");
   }
 
-  const mergedDetails = {
-    ...(current.details || {}),
-    ...detailsPatch,
-    ...(confidence != null ? { synthesis_confidence: confidence } : {}),
-    ...(gaps.length ? { synthesis_gaps: gaps } : {}),
-    synthesized_by: staff.email,
-    synthesized_at: new Date().toISOString(),
-  };
-
-  const nextRow = { ...current, ...safePatch, details: mergedDetails };
-  const update = {
-    ...safePatch,
-    details: mergedDetails,
-    completeness_score: scoreCompleteness(nextRow, detailsPatch),
-  };
-  if (!isLockedOrPublished) {
-    update.pipeline_status = "draft_ready_for_review";
-  }
-
-  const { error } = await admin.from("properties").update(update).eq("id", propertyId);
-  if (error) throw new Error("Failed to apply synthesis update.");
-
-  await logActionStrict({
-    staff,
-    action: "property.synthesize",
-    targetTable: "properties",
-    targetId: propertyId,
-    reason: confidence != null ? `Concierge synthesis (confidence ${confidence.toFixed(2)})` : "Concierge synthesis",
-    metadata: { fields: Object.keys(safePatch), detailKeys: Object.keys(detailsPatch), gaps, warnings },
+  let intent;
+  const result = await applyStaffPropertyEdit({
+    admin, initial: current, operation: "staff_synthesis", reasonPrefix: "staff_edit",
+    async plan(fresh, binding) {
+      if (binding || fresh.canonical_slug || fresh.published_at || fresh.archived_at || fresh.withdrawn_at ||
+          !["draft", "pending", "submitted", "draft_ready_for_review"].includes(fresh.pipeline_status)) {
+        return {error: "Apply synthesis only to an active unpublished draft."};
+      }
+      const mergedDetails = {...(fresh.details || {}), ...detailsPatch,
+        ...(confidence != null ? {synthesis_confidence: confidence} : {}),
+        ...(gaps.length ? {synthesis_gaps: gaps} : {}), synthesized_by: staff.email, synthesized_at: new Date().toISOString()};
+      return {patch: {...safePatch, details: mergedDetails,
+        completeness_score: scoreCompleteness({...fresh, ...safePatch, details: mergedDetails}, detailsPatch),
+        pipeline_status: "pending", moderation_status: "pending"}};
+    },
+    async recordIntent({attempt}) {
+      intent = await logActionStrict({staff, action: "property.synthesize.intent", targetTable: "properties", targetId: propertyId,
+        metadata: {attempt, fields: Object.keys(safePatch), detailKeys: Object.keys(detailsPatch)}});
+    },
+    async recordCompletion({attempt}) {
+      await logActionStrict({staff, action: "property.synthesize", targetTable: "properties", targetId: propertyId,
+        reason: confidence != null ? `Concierge synthesis (confidence ${confidence.toFixed(2)})` : "Concierge synthesis",
+        metadata: {intent, attempt, fields: Object.keys(safePatch), detailKeys: Object.keys(detailsPatch), gaps, warnings}});
+    },
+    async recordFailure(metadata) {
+      await logActionStrict({staff, action: "property.synthesize.failed", targetTable: "properties", targetId: propertyId,
+        metadata: {intent, ...metadata}});
+    },
   });
-
-  revalidatePath("/dashboard/media");
+  const body = result.body;
+  if (body.success) revalidatePath("/dashboard/media");
+  return {...(body.success ? {success: true, savedLink: body.property.media_link, warnings: [...warnings, ...(body.warning ? [body.warning] : [])]} : {error: body.error}),
+    ...(body.reservationPending ? {reservationPending: true, retryable: false} : {})};
 }
 
 /**
@@ -219,57 +199,52 @@ export async function updateMedia(formData) {
   assertTier(staff, TIERS.AGENT);
 
   const propertyId = formData.get("propertyId")?.toString().trim();
-  const rawMediaLink = formData.get("media_link")?.toString().trim() || null;
-  if (!propertyId) throw new Error("Missing property id.");
-
-  const mediaLink = validateMediaLinkUrl(rawMediaLink);
+  const input = formData.get("media_link");
+  if (!LISTING_ID.test(propertyId || "") || typeof input !== "string") return { error: "Select a valid listing and media link." };
+  const raw = input.trim();
+  const mediaLink = raw ? publicMediaUrl(raw) : null;
+  if (raw && !mediaLink) return { error: "Use a public HTTPS link without credentials or a signed access token." };
 
   const admin = createAdminClient();
-  const { data: prop, error: readErr } = await admin
-    .from("properties")
-    .select("slug, canonical_slug, moderation_status, pipeline_status, lifecycle_state")
-    .eq("id", propertyId)
-    .maybeSingle();
-  if (readErr || !prop) throw new Error("Property record not found.");
-
-  const { error } = await admin
-    .from("properties")
-    .update({ media_link: mediaLink })
-    .eq("id", propertyId);
-  if (error) throw new Error("Failed to update media link.");
-
-  let syncWarning = null;
-  const isLive = prop && (prop.pipeline_status === "approved" || prop.lifecycle_state === "live");
-  const slug = prop?.canonical_slug || prop?.slug;
-  if (isLive && slug) {
-    try {
-      await updatePropertyInAirtable(slug, {
-        Image: mediaLink,
-        Photos: mediaLink || "",
-      });
-    } catch (err) {
-      syncWarning = "Saved media link in Supabase, but Airtable media sync failed.";
-      await recordSystemEvent({
-        event: EVENTS.AIRTABLE_SYNC_FAILED,
-        severity: "warning",
-        subjectTable: "properties",
-        subjectId: propertyId,
-        summary: syncWarning,
-        detail: { slug, error: err?.message || "Airtable sync error" },
-      });
-    }
-  }
-
-  await logActionStrict({
-    staff,
-    action: "media.update",
-    targetTable: "properties",
-    targetId: propertyId,
-    metadata: { media_link: mediaLink, airtable_sync_warning: syncWarning },
+  const { data: prop, error: readError } = await admin.from("properties").select("*").eq("id", propertyId).maybeSingle();
+  if (readError || !prop) return { error: "Could not load the listing." };
+  const target = getPublicCorrectionTarget(prop);
+  if (target.error) return {error: target.error};
+  let intent;
+  const result = await applyStaffPropertyEdit({
+    admin, initial: prop, operation: "staff_media", reasonPrefix: "staff_edit",
+    async plan(current, binding) {
+      if (binding && (staff.tier < TIERS.OPS_MANAGER || staff.aal !== "aal2")) {
+        return {error: "An Ops Manager with verified MFA is required to change public media.", status: 403};
+      }
+      return {patch: {media_link: mediaLink}, binding};
+    },
+    async recordIntent({prepared, attempt}) {
+      intent = await logActionStrict({staff, action: "media.update.intent", targetTable: "properties", targetId: propertyId,
+        metadata: {attempt, recordId: prepared.binding?.recordId || null}});
+    },
+    async writePublic(binding) {
+      const receipt = await syncMediaToAirtable({ binding, mediaLink });
+      if (receipt.recordId !== binding.recordId) throw new Error("The public media receipt is unconfirmed");
+      let cache;
+      try {cache = await purgePublicCatalogueCache();} catch {cache = {purged: false};}
+      return {purged: cache?.purged === true};
+    },
+    async recordCompletion({prepared, attempt, publicCachePending}) {
+      await logActionStrict({staff, action: "media.update", targetTable: "properties", targetId: propertyId,
+        metadata: {intent, attempt, publicSync: prepared.binding ? publicCachePending ? "cache_pending" : "synced" : "not_published"}});
+      if (prepared.binding) await recordSystemEvent({event: publicCachePending ? EVENTS.CACHE_PURGE_FAILED : EVENTS.AIRTABLE_SYNC_OK,
+        severity: publicCachePending ? "warning" : "info", subjectTable: "properties", subjectId: propertyId,
+        summary: publicCachePending ? "Public media saved; catalogue refresh needs review." : "Airtable confirmed the public media update.",
+        detail: {intent, attempt, recordId: prepared.binding.recordId}}).catch(() => {});
+    },
+    async recordFailure(metadata) {
+      await logActionStrict({staff, action: "media.update.failed", targetTable: "properties", targetId: propertyId,
+        metadata: {intent, ...metadata}});
+    },
   });
-
-  revalidatePath("/dashboard/media");
-  if (syncWarning) {
-    return { success: true, warning: syncWarning };
-  }
+  const body = result.body;
+  return {...(body.success ? {success: true, savedLink: body.property.media_link} : {error: body.error}),
+    ...(body.warning ? {warning: body.warning} : {}),
+    ...(body.reservationPending ? {reservationPending: true, retryable: false} : {})};
 }

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { Bookmark, Compass, ShieldCheck } from "lucide-react";
 import { ReactionBadge } from "@/components/ui/ReactionButtons";
+import { writeLocalPropertyReactions } from "@/lib/localPropertyReactions";
 import AtmosphereBackground from "@/components/ui/AtmosphereBackground";
 import { getSession } from "@/lib/authClient";
 import { classifySavedItem, liveSlugSet } from "@/lib/wishlistLiveness";
@@ -274,7 +275,7 @@ export default function WishlistPage() {
       setOfflineItems((prev) => {
         const updated = prev.filter((saved) => !localKeys.has(saved.property_id) && !localKeys.has(cmsMap[saved.property_id]?.slug || saved.property_id));
         try {
-          localStorage.setItem("scoutit_reactions", JSON.stringify(updated));
+          writeLocalPropertyReactions(updated);
         } catch (e) {}
         return updated;
       });

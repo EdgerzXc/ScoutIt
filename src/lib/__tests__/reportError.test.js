@@ -85,6 +85,10 @@ describe("reportError", () => {
       expect(capturedEvent.nodeId).toBe("api_publish_listing");
       expect(capturedEvent.message).toBe("Publishing bridge timeout");
       expect(capturedEvent.severity).toBe("CRITICAL");
+      expect(capturedEvent).not.toHaveProperty("triageFile");
+      expect(capturedEvent).not.toHaveProperty("recoveryPlaybook");
+      const flowContext = scope.setContext.mock.calls.find(([name]) => name === "scoutit_flow")[1];
+      expect(Object.keys(flowContext).sort()).toEqual(["canonical_id", "domain", "node_id"]);
     } finally {
       window.removeEventListener("scoutit:flow-error", listener);
     }

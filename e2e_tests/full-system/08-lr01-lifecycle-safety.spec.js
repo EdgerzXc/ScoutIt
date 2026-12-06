@@ -58,7 +58,10 @@ test.describe('LR-01 mobile owner controls', () => {
     await page.getByRole('textbox', { name: 'Listing update' }).fill('Unit 1201 is vacant.');
     await expect(page.getByRole('button', { name: 'Review changes' })).toBeEnabled();
     await page.getByRole('button', { name: 'Upload PDF', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Choose PDF' })).toBeVisible();
+    const fileChooserPromise = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Upload a PDF brochure' }).click();
+    const fileChooser = await fileChooserPromise;
+    expect(await fileChooser.element().getAttribute('accept')).toBe('.pdf,application/pdf');
     await page.getByRole('button', { name: 'Edit a field' }).click();
     await expect(page.getByRole('textbox', { name: 'Find a listing or field' })).toBeVisible();
     const dangerToggle = page.getByRole('button', { name: /OPEN DANGER ZONE/i });

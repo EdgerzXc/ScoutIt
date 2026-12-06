@@ -6,6 +6,7 @@ import { Bookmark, Sparkles, Target, Heart } from "lucide-react";
 import { reactionFeedback } from "@/components/ui/reactionFeedback";
 import { reportError } from "@/lib/reportError";
 import { trackEvent, GA_EVENTS } from "@/lib/analytics";
+import { PROPERTY_REACTIONS_EVENT, migrateLocalPropertyReaction, readLocalPropertyReactions, writeLocalPropertyReactions } from "@/lib/localPropertyReactions";
 
 const REACTION_SHAPES = {
   "Save": {
@@ -46,28 +47,31 @@ const REACTION_SHAPES = {
   }
 };
 
-export default function ReactionButtons({ propertyId, propertyTitle, category, city, small = false, isBroker = false }) {
+export default function ReactionButtons({ propertyId, legacyPropertyId, propertyTitle, category, city, small = false, isBroker = false }) {
   const [activeReaction, setActiveReaction] = useState(null);
   // "idle" | "saved" | "removed" | "storage-failed" -- see reactionFeedback.js
   const [status, setStatus] = useState("idle");
 
-  // Read initial reaction state on mount
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem("scoutit_reactions");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          const matched = parsed.find(item => item.property_id === propertyId);
-          if (matched) {
-            setActiveReaction(matched.reaction_type);
-          }
-        }
+    const refresh = () => {
+      try {
+        const matched = readLocalPropertyReactions().find(item => item?.property_id === propertyId);
+        setActiveReaction(matched?.reaction_type || null);
+      } catch {
+        setActiveReaction(null);
       }
-    } catch (e) {
-      // ignore
-    }
-  }, [propertyId]);
+    };
+    try {
+      if (!isBroker) migrateLocalPropertyReaction(legacyPropertyId, propertyId);
+    } catch { /* Keep inaccessible device storage untouched. */ }
+    refresh();
+    window.addEventListener(PROPERTY_REACTIONS_EVENT, refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener(PROPERTY_REACTIONS_EVENT, refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, [propertyId, legacyPropertyId, isBroker]);
 
   const handleReactionClick = (type, e) => {
     if (e) {
@@ -86,7 +90,7 @@ export default function ReactionButtons({ propertyId, propertyTitle, category, c
 
       const index = parsed.findIndex(item => item.property_id === propertyId);
 
-      if (activeReaction === type) {
+      if (index > -1 && parsed[index].reaction_type === type) {
         // Deactivate / remove
         if (index > -1) {
           parsed.splice(index, 1);
@@ -112,7 +116,7 @@ export default function ReactionButtons({ propertyId, propertyTitle, category, c
         nextReaction = type;
       }
 
-      localStorage.setItem("scoutit_reactions", JSON.stringify(parsed));
+      writeLocalPropertyReactions(parsed);
       setActiveReaction(nextReaction);
       setStatus(nextReaction ? "saved" : "removed");
     } catch (error) {

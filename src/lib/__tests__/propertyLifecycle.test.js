@@ -5,6 +5,7 @@ import {
   buildWithdrawUpdate,
   canChangeDisplayTitle,
   canContactProperty,
+  getPublicationBinding,
   getRedirectSlug,
   isEntitledOffMarketViewer,
   isMarketVisible,
@@ -32,6 +33,17 @@ describe("property lifecycle contract", () => {
       pipeline_status: "approved",
     });
     expect(buildFirstPublicationUpdate({ current: { canonical_slug: "old-slug", slug: "old-slug" }, computedSlug: "new-formula-slug" }).canonical_slug).toBe("old-slug");
+  });
+
+  it("persists a verified provider record only on the binding-ready schema", () => {
+    const draft = { publication_external_record_id: null, details: { airtable_record_id: "recLegacyHint" } };
+    expect(getPublicationBinding({ ...draft, canonical_slug: "verified-slug" })).toBeNull();
+    expect(() => buildFirstPublicationUpdate({ current: draft, computedSlug: "verified-slug" })).toThrow(/confirm the publication record/);
+    const published = buildFirstPublicationUpdate({ current: draft, computedSlug: "verified-slug", airtableRecordId: "recProviderConfirmed" });
+    expect(getPublicationBinding(published)).toEqual({ slug: "verified-slug", recordId: "recProviderConfirmed" });
+    expect(published.details.airtable_record_id).toBe("recProviderConfirmed");
+    expect(buildFirstPublicationUpdate({ computedSlug: "verified-slug", airtableRecordId: "recProviderConfirmed" }))
+      .not.toHaveProperty("publication_external_record_id");
   });
 
   it("blocks title changes once a canonical URL is reserved", () => {

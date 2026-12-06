@@ -1,53 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { DashboardProvider } from "@/context/DashboardContext";
 import VerifiedWorkspaceBoundary from "@/components/auth/VerifiedWorkspaceBoundary";
 import { ArrowLeft } from "lucide-react";
 import InfoTip from "@/components/ui/InfoTip";
+import { useStaffFlow } from "@/lib/useStaffFlow";
 
-// The viewer carries the ~1MB graph source. Code-split it so the admin route
-// shell (and its role check) paints without waiting for it; staff see the
-// existing pulse skeleton meanwhile. ssr:false — the canvas viewer is
-// pointer-driven and never meaningful as server HTML.
+// Graph data arrives separately after server staff authorization.
 const MasterFlowGraph = dynamic(() => import("@/components/flow/MasterFlowGraph"), {
   ssr: false,
   loading: () => <div className="h-full w-full animate-pulse bg-surface/50" aria-label="Loading" />,
 });
 
-// A-093: the internal system map no longer renders to every signed-in user.
-// The map shows only for staff roles read from the server-side role route
-// (the same endpoint the toolbox uses — the client never names its own
-// role). This is disclosure reduction, NOT a gate: it grants and denies
-// nothing, and every endpoint behind this surface stays independently
-// staff-checked server-side. The real page-level gate ships with the
-// cookie-session migration (A-073), which alone can see a session
-// server-side on the main site.
 function AdminFlowPageInner() {
-  const [role, setRole] = useState(null);
-  const [roleChecked, setRoleChecked] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/profile/me/role")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!cancelled) {
-          setRole(d?.role ?? null);
-          setRoleChecked(true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setRoleChecked(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const isStaff = role === "admin" || role === "staff";
+  const { data, status, retry } = useStaffFlow();
+  const roleChecked = status !== "loading";
+  const isStaff = status === "ready";
 
   return (
     <div className="h-screen h-dvh w-screen overflow-hidden flex flex-col bg-background">
@@ -114,20 +84,21 @@ function AdminFlowPageInner() {
         {!roleChecked ? (
           <div className="h-full w-full animate-pulse bg-surface/50" aria-label="Loading" />
         ) : isStaff ? (
-          <MasterFlowGraph />
+          <MasterFlowGraph nodes={data.nodes} edges={data.edges} scenarios={data.scenarios} />
         ) : (
           <div className="h-full w-full flex items-center justify-center p-8">
             <div className="max-w-md text-center">
               <p className="font-mono text-xs uppercase tracking-[0.12em] text-gold-accent mb-3">
                 Staff workspace
               </p>
-              <p className="text-sm text-text-secondary leading-relaxed">
-                The system flow map is limited to staff workspaces. Page-level
-                staff checks for /admin ship with the session migration
-                (A-073). Until then, this preview hides the map without
-                granting or denying anything: every endpoint behind it stays
-                independently staff-checked server-side.
+              <p className="text-sm text-text-secondary leading-relaxed" role={status === "error" ? "alert" : undefined}>
+                {status === "error"
+                  ? "Could not load the system flow map. Try again."
+                  : "Sign in with your staff account and complete authenticator verification to open the system flow map."}
               </p>
+              <button type="button" onClick={retry} className="mt-4 min-h-11 px-4 font-mono text-xs uppercase tracking-[0.12em] text-[var(--accent-bright)] border border-[var(--accent-muted)] rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-bright)]">
+                Retry access
+              </button>
             </div>
           </div>
         )}

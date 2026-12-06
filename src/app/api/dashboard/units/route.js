@@ -2,15 +2,13 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { sanitizeObject } from "@/lib/sanitize";
-import { syncPropertyUnitsToAirtable } from "@/lib/unitsSync";
+import {applyUnitInventoryEdit} from "@/lib/unitInventoryEdit";
 import { notifyAttachedBrokers } from "@/lib/notifications";
 import { resolveUserId } from "@/lib/serverAuth";
 import { sanitizeError } from "@/lib/sanitizeError";
 
-// Matches a real Postgres uuid (property_units.id). Client-side temp ids from
-// InventoryGridManager's newId() (Date.now().toString(36) + random) never match
-// this shape, so it's a safe way to tell "existing row" from "not saved yet".
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const privateJson = (body, options = {}) => NextResponse.json(body, {...options, headers: {"Cache-Control": "private, no-store"}});
+
 
 const unitSchema = z.object({
   id: z.string().max(64),
@@ -93,26 +91,26 @@ export async function GET(request) {
     const { searchParams } = new URL(request.url);
     const propertyId = searchParams.get("propertyId");
     if (!propertyId) {
-      return NextResponse.json({ error: "Missing propertyId" }, { status: 400 });
+      return privateJson({ error: "Missing propertyId" }, { status: 400 });
     }
 
     const userId = await resolveUserId(request);
     if (!userId) {
-      return NextResponse.json({ error: "Unauthorized: Invalid session or missing token" }, { status: 401 });
+      return privateJson({ error: "Unauthorized: Invalid session or missing token" }, { status: 401 });
     }
 
     const serviceClient = serviceClientFor();
     const { data: property, error: propErr } = await serviceClient
       .from("properties")
-      .select("id, owner_id")
+      .select("*")
       .eq("id", propertyId)
       .single();
 
     if (propErr || !property) {
-      return NextResponse.json({ error: "Property not found" }, { status: 404 });
+      return privateJson({ error: "Property not found" }, { status: 404 });
     }
     if (property.owner_id !== userId) {
-      return NextResponse.json({ error: "Unauthorized: You do not own this property" }, { status: 403 });
+      return privateJson({ error: "Unauthorized: You do not own this property" }, { status: 403 });
     }
 
     const { data: units, error: unitsErr } = await serviceClient
@@ -123,16 +121,17 @@ export async function GET(request) {
 
     if (unitsErr) {
       console.error("[UNITS API] Failed to fetch units:", unitsErr);
-      return NextResponse.json({ error: "Failed to fetch units" }, { status: 500 });
+      return privateJson({ error: "Failed to fetch units" }, { status: 500 });
     }
 
     const displayNames = await resolveOperatorDisplayNames(serviceClient, units);
-    return NextResponse.json({
+    return privateJson({
       units: units.map((u) => toClientUnit({ ...u, operator_display_name: displayNames[u.operator_id] })),
+      reviewRequired: Boolean(property.publication_sync_state || property.publication_sync_attempt_id),
     });
   } catch (err) {
     console.error("[UNITS API] GET error:", err);
-    return NextResponse.json({ error: sanitizeError(err) }, { status: 500 });
+    return privateJson({ error: sanitizeError(err) }, { status: 500 });
   }
 }
 
@@ -150,187 +149,30 @@ async function resolveOperatorDisplayNames(serviceClient, units) {
 
 export async function POST(request) {
   try {
-    const body = await request.json();
-    const parsed = bodySchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid data format" }, { status: 400 });
-    }
-    const { propertyId, units: incomingRaw  } = parsed.data;
+    const parsed = bodySchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return privateJson({error: "Invalid data format"}, {status: 400});
+    const {propertyId, units: incomingRaw} = parsed.data;
     const incoming = sanitizeObject(incomingRaw);
-
+    if (new Set(incoming.map(({id}) => id)).size !== incoming.length) return privateJson({error: "Each unit can appear only once."}, {status: 400});
     const userId = await resolveUserId(request);
-    if (!userId) {
-      return NextResponse.json({ error: "Unauthorized: Invalid session or missing token" }, { status: 401 });
-    }
-
+    if (!userId) return privateJson({error: "Unauthorized: Invalid session or missing token"}, {status: 401});
     const serviceClient = serviceClientFor();
-    const { data: property, error: propErr } = await serviceClient
-      .from("properties")
-      .select("id, owner_id, slug, canonical_slug, lifecycle_state, pipeline_status, title, location, type, space_category, details")
-      .eq("id", propertyId)
-      .single();
-
-    if (propErr || !property) {
-      return NextResponse.json({ error: "Property not found" }, { status: 404 });
-    }
-    if (property.owner_id !== userId) {
-      return NextResponse.json({ error: "Unauthorized: You do not own this property" }, { status: 403 });
-    }
-
-    const { data: existingUnits, error: existingErr } = await serviceClient
-      .from("property_units")
-      .select("*")
-      .eq("property_id", propertyId);
-
-    if (existingErr) {
-      console.error("[UNITS API] Failed to fetch existing units:", existingErr);
-      return NextResponse.json({ error: "Failed to load existing units" }, { status: 500 });
-    }
-
-    // Delegated units (operator_id set) are pinned: this general owner route
-    // never edits or deletes them by omission, regardless of what the client
-    // sends. Only /api/dashboard/units/delegate can set/clear operator_id.
-    const delegatedExisting = existingUnits.filter((u) => u.operator_id);
-    const delegatedIds = new Set(delegatedExisting.map((u) => u.id));
-    const ownerManagedExisting = existingUnits.filter((u) => !u.operator_id);
-    const ownerManagedIds = new Set(ownerManagedExisting.map((u) => u.id));
-
-    const incomingOwnerManaged = incoming.filter((u) => !delegatedIds.has(u.id));
-
-    const toUpdate = incomingOwnerManaged.filter((u) => UUID_RE.test(u.id) && ownerManagedIds.has(u.id));
-    const toInsert = incomingOwnerManaged.filter((u) => !(UUID_RE.test(u.id) && ownerManagedIds.has(u.id)));
-    const incomingIds = new Set(incomingOwnerManaged.map((u) => u.id));
-    const toDelete = ownerManagedExisting.filter((u) => !incomingIds.has(u.id));
-
-    const errors = [];
-
-    // GAP-64: Execute unit updates concurrently via Promise.all to avoid O(N) serial round-trips
-    const nowIso = new Date().toISOString();
-    const updateResults = await Promise.all(
-      toUpdate.map(async (u, index) => {
-        const patch = {
-          name: u.name || "",
-          size_sqm: u.size === "" || u.size === undefined ? null : Number(u.size) || null,
-          floor: u.floor != null ? String(u.floor) : "",
-          features: u.features || [],
-          photos: u.photos || [],
-          image: u.image || (u.photos || []).find(Boolean) || "",
-          price: u.price != null ? String(u.price) : "",
-          availability_status: u.availabilityStatus || "available",
-          details: u.details || {},
-          subdivision_scenarios: u.subdivisionScenarios || [],
-          sort_order: index,
-          updated_at: nowIso,
-        };
-        if (u.unitCategory !== undefined) patch.unit_category = u.unitCategory;
-        if (u.listingPurpose !== undefined) patch.listing_purpose = u.listingPurpose;
-        const { error } = await serviceClient
-          .from("property_units")
-          .update(patch)
-          .eq("id", u.id)
-          .eq("property_id", propertyId);
-        return error || null;
-      })
-    );
-    for (const err of updateResults) {
-      if (err) errors.push(err);
-    }
-
-    const insertedIdByTempId = {};
-    if (toInsert.length > 0) {
-      const insertPayload = toInsert.map((u, i) => ({
-        property_id: propertyId,
-        name: u.name || "",
-        size_sqm: u.size === "" || u.size === undefined ? null : Number(u.size) || null,
-        floor: u.floor != null ? String(u.floor) : "",
-        features: u.features || [],
-        photos: u.photos || [],
-        image: u.image || (u.photos || []).find(Boolean) || "",
-        price: u.price != null ? String(u.price) : "",
-        availability_status: u.availabilityStatus || "available",
-        unit_category: u.unitCategory || null,
-        listing_purpose: u.listingPurpose || null,
-        details: u.details || {},
-        subdivision_scenarios: u.subdivisionScenarios || [],
-        sort_order: toUpdate.length + i,
-      }));
-      const { data: inserted, error } = await serviceClient
-        .from("property_units")
-        .insert(insertPayload)
-        .select();
-      if (error) {
-        errors.push(error);
-      } else {
-        inserted.forEach((row, i) => {
-          insertedIdByTempId[toInsert[i].id] = row.id;
-        });
+    const {data: property, error} = await serviceClient.from("properties").select("*").eq("id", propertyId).single();
+    if (error || !property) return privateJson({error: "Property not found"}, {status: 404});
+    if (property.owner_id !== userId) return privateJson({error: "Unauthorized: You do not own this property"}, {status: 403});
+    const result = await applyUnitInventoryEdit({admin: serviceClient, initial: property, actorId: userId, mode: "owner", incoming});
+    if (result.body.success) {
+      const names = await resolveOperatorDisplayNames(serviceClient, result.body.units).catch(() => ({}));
+      result.body.units = result.body.units.map(row => toClientUnit({...row, operator_display_name: names[row.operator_id]}));
+      if (property.pipeline_status === "approved" && result.structuralChange) {
+        try {await notifyAttachedBrokers(serviceClient, {propertyId, title: "Unit inventory changed",
+          desc: '"' + property.title + '" had units added or removed.', icon: "🏢", notificationType: "property_changed", excludeUserId: userId});}
+        catch (notifyError) {console.warn("[UNITS API] Broker alert not delivered:", notifyError?.message);}
       }
     }
-
-    if (toDelete.length > 0) {
-      const { error } = await serviceClient
-        .from("property_units")
-        .delete()
-        .in("id", toDelete.map((u) => u.id));
-      if (error) errors.push(error);
-    }
-
-    if (errors.length > 0) {
-      console.error("[UNITS API] Write errors:", errors);
-      return NextResponse.json({ error: "Failed to save one or more units" }, { status: 500 });
-    }
-
-    // Re-fetch the final, authoritative set (owner-managed + untouched delegated).
-    const { data: finalUnits, error: finalErr } = await serviceClient
-      .from("property_units")
-      .select("*")
-      .eq("property_id", propertyId)
-      .order("sort_order", { ascending: true });
-
-    if (finalErr) {
-      return NextResponse.json({ error: "Saved, but failed to reload units" }, { status: 500 });
-    }
-
-    const displayNames = await resolveOperatorDisplayNames(serviceClient, finalUnits);
-    const clientUnits = finalUnits.map((u) => toClientUnit({ ...u, operator_display_name: displayNames[u.operator_id] }));
-
-    let warning = null;
-    try {
-      const sync = await syncPropertyUnitsToAirtable(serviceClient, property);
-      if (sync?.publicCachePending) warning = "Units saved; public refresh unconfirmed. Check the listing page.";
-    } catch (airtableErr) {
-      console.error("[UNITS API] Airtable sync failed:", airtableErr);
-      warning = "Units saved, but Airtable sync failed: " + airtableErr.message;
-    }
-
-    // Broker-on-change alert — only for structural inventory changes (units
-    // added/removed), not every field edit on an existing unit (Track 1,
-    // PLAN_STAFF_ENTERPRISE_ANALYTICS_NOTIFICATIONS.md).
-    if (property.pipeline_status === 'approved' && (toInsert.length > 0 || toDelete.length > 0)) {
-      // A-146: isolated like the dashboard update alert.
-      try {
-        await notifyAttachedBrokers(serviceClient, {
-          propertyId: propertyId,
-          title: "Unit inventory changed",
-          desc: `"${property.title}" had units added or removed.`,
-          icon: "🏢",
-          notificationType: "property_changed",
-          excludeUserId: userId,
-        });
-      } catch (notifyError) {
-        console.warn("[UNITS API] Broker alert not delivered for", propertyId, notifyError?.message);
-      }
-    }
-
-    // Map any client temp ids back so the caller can reconcile local state.
-    return NextResponse.json({
-      success: true,
-      units: clientUnits,
-      insertedIdByTempId,
-      ...(warning ? { warning } : {}),
-    });
+    return privateJson(result.body, {status: result.status});
   } catch (err) {
     console.error("[UNITS API] POST error:", err);
-    return NextResponse.json({ error: sanitizeError(err) }, { status: 500 });
+    return privateJson({error: sanitizeError(err)}, {status: 500});
   }
 }

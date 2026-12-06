@@ -4,15 +4,48 @@ import { revalidatePath } from "next/cache";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertTier, getCurrentStaff, logActionStrict, TIERS } from "@/lib/rbac";
-import { recordSystemEvent } from "@/lib/systemEvents";
-import { EVENTS } from "@/lib/systemEventPolicy.mjs";
 import {
   OPEN_CLAIM_STATUSES,
   REVIEW_TRANSITIONS,
   validateDecision,
 } from "@/lib/propertyClaimPolicy.mjs";
 import { notifyUser } from "@/lib/notifications";
-import { unpublishPropertyFromAirtable } from "@/lib/airtable";
+import { withdrawBoundProperty } from "@/lib/airtable";
+import { reviewPropertyClaim } from "@/lib/claimReview.mjs";
+import { claimEvidenceScanReady } from "@/lib/claimEvidenceDownload.mjs";
+import { openLocalClaimScanner, processPrivateClaimDocuments } from "@/lib/claimPrivateScanner.mjs";
+
+export async function runClaimDocumentChecks() {
+  const staff = await getCurrentStaff();
+  try { assertTier(staff, TIERS.OPS_MANAGER); }
+  catch { return {ok: false, message: "Use an authorized staff session to check claim evidence."}; }
+  if (process.env.SCOUTIT_PRIVATE_CLAIM_SCANS_ENABLED !== "1" || !process.env.SCOUTIT_CLAIM_CLAMD_SOCKET) {
+    return {ok: false, message: "Private document checks are unavailable. Keep these files pending until the scanner is configured."};
+  }
+  const admin = createAdminClient();
+  try {
+    await logActionStrict({staff, action: "claim.documents.check_requested", targetTable: "property_claim_documents", targetId: "pending",
+      reason: "Staff requested private verification of pending claim evidence"});
+    const scan = await openLocalClaimScanner(process.env.SCOUTIT_CLAIM_CLAMD_SOCKET);
+    const counts = await processPrivateClaimDocuments(admin, scan);
+    await logActionStrict({staff, action: "claim.documents.check_completed", targetTable: "property_claim_documents", targetId: "pending", metadata: counts});
+    revalidatePath("/dashboard/claims");
+    return {ok: counts.pending === 0 && counts.unconfirmed === 0, counts,
+      message: `${counts.clean} verified; ${counts.blocked} blocked; ${counts.pending + counts.unconfirmed} still pending.`};
+  } catch {
+    return {ok: false, message: "Document checks could not be confirmed. Keep the files pending and retry after the scanner is available."};
+  }
+}
+
+async function loadClaimDocuments(admin, claimIds) {
+  const columns = "id, claim_id, document_type, original_filename, private_storage_path, mime_type, file_size_bytes, malware_scan_status, ocr_status, upload_timestamp, checksum";
+  const result = await admin.from("property_claim_documents")
+    .select(columns + ", malware_scan_engine, malware_scan_object_version").in("claim_id", claimIds);
+  if (["42703", "PGRST204"].includes(result.error?.code)) {
+    return admin.from("property_claim_documents").select(columns).in("claim_id", claimIds);
+  }
+  return result;
+}
 
 /**
  * Ownership claim review.
@@ -25,19 +58,6 @@ import { unpublishPropertyFromAirtable } from "@/lib/airtable";
  * Approving a claim moves the listing. That is the whole point of the feature
  * and also the reason every guard below exists.
  */
-
-async function addClaimEvent(admin, { claimId, actorId, eventType, payload }) {
-  // actor_id is a FK to auth.users. Mission Control staff are auth users, so
-  // this is the same person — but a lookup failure must not lose the event, so
-  // it is written null-tolerant rather than skipped.
-  const { error } = await admin.from("property_claim_events").insert({
-    claim_id: claimId,
-    actor_id: actorId || null,
-    event_type: eventType,
-    payload: payload || {},
-  });
-  if (error) throw new Error(`Could not record the review step: ${error.message}`);
-}
 
 /** The claims queue, with everything a reviewer needs to judge one. Ops Manager+. */
 export async function loadClaimQueue() {
@@ -73,10 +93,7 @@ export async function loadClaimQueue() {
       .from("properties")
       .select("id, slug, canonical_slug, title, location, owner_id, lister_relationship, pipeline_status")
       .in("id", propertyIds),
-    admin
-      .from("property_claim_documents")
-      .select("id, claim_id, document_type, original_filename, private_storage_path, mime_type, file_size_bytes, malware_scan_status, ocr_status, upload_timestamp")
-      .in("claim_id", claimIds),
+    loadClaimDocuments(admin, claimIds),
     admin
       .from("property_claim_events")
       .select("id, claim_id, actor_id, event_type, payload, created_at")
@@ -128,8 +145,11 @@ export async function loadClaimQueue() {
   );
 
   // Never pre-sign unscanned documents in bulk; generate short-lived links on demand after scan verification.
+  const claimsById = new Map(claims.map(claim => [claim.id, claim]));
   const docsWithSignedUrls = (documents.data || []).map((doc) => ({
     ...doc,
+    malware_scan_status: claimEvidenceScanReady(doc, claimsById.get(doc.claim_id),
+      propertyById[claimsById.get(doc.claim_id)?.property_id]) ? "clean" : doc.malware_scan_status === "clean" ? "pending" : doc.malware_scan_status,
     previewUrl: null,
   }));
 
@@ -150,45 +170,16 @@ export async function loadClaimQueue() {
   };
 }
 
-/** Generate a short-lived signed URL on demand only for clean claim documents. Ops Manager+. */
+/** File bytes are independently authorized, version-checked and audited by the download route. */
 export async function getClaimDocumentUrlAction(docId) {
   const staff = await getCurrentStaff();
   assertTier(staff, TIERS.OPS_MANAGER);
 
   const cleanDocId = typeof docId === "string" ? docId.trim() : "";
-  if (!cleanDocId) return { ok: false, error: "Invalid document ID." };
-
-  const admin = createAdminClient();
-  const { data: doc, error } = await admin
-    .from("property_claim_documents")
-    .select("id, claim_id, private_storage_path, malware_scan_status, original_filename")
-    .eq("id", cleanDocId)
-    .maybeSingle();
-
-  if (error || !doc) return { ok: false, error: "Document record not found." };
-  if (doc.malware_scan_status !== "clean") {
-    return { ok: false, error: "Blocked: Document has not passed malware verification." };
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(cleanDocId)) {
+    return { ok: false, error: "Invalid document ID." };
   }
-  if (!doc.private_storage_path) return { ok: false, error: "Storage path missing." };
-
-  const { data: signed, error: signErr } = await admin.storage
-    .from("claim-documents")
-    .createSignedUrl(doc.private_storage_path, 120);
-
-  if (signErr || !signed?.signedUrl) {
-    return { ok: false, error: "Could not generate signed URL." };
-  }
-
-  await logActionStrict({
-    staff,
-    action: "CLAIM_DOCUMENT_VIEWED",
-    targetTable: "property_claim_documents",
-    targetId: doc.id,
-    reason: "Ops Manager inspected verified claim document",
-    metadata: { claim_id: doc.claim_id, filename: doc.original_filename || null },
-  });
-
-  return { ok: true, url: signed.signedUrl };
+  return { ok: true, url: `/api/claims/documents/${cleanDocId}` };
 }
 
 /**
@@ -205,328 +196,69 @@ export async function getClaimDocumentUrlAction(docId) {
 export async function decideClaim(formData) {
   const staff = await getCurrentStaff();
   if (!staff) return { ok: false, message: "Not authorised" };
-
-  const transition = (formData.get("transition") || "").toString();
-  if (!Object.hasOwn(REVIEW_TRANSITIONS, transition)) {
+  const transition = formData.get("transition");
+  if (typeof transition !== "string" || !Object.hasOwn(REVIEW_TRANSITIONS, transition)) {
     return { ok: false, message: "Unknown decision." };
   }
   const rule = REVIEW_TRANSITIONS[transition];
-
   try {
     assertTier(staff, rule.transfersListing ? TIERS.SUPER_ADMIN : TIERS.OPS_MANAGER);
-  } catch (err) {
-    return { ok: false, message: err.message };
+  } catch (error) {
+    return { ok: false, message: error.message };
   }
 
-  const claimId = (formData.get("claimId") || "").toString().trim();
-  const reasonCode = (formData.get("reasonCode") || "").toString().trim();
-  const note = (formData.get("note") || "").toString().trim();
-  if (!claimId) return { ok: false, message: "Missing claim." };
+  const claimId = formData.get("claimId");
+  const revision = formData.get("revision");
+  const reasonCode = String(formData.get("reasonCode") || "").trim();
+  const note = String(formData.get("note") || "").trim();
+  if (typeof claimId !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(claimId) ||
+      typeof revision !== "string" || revision.length > 50 || !Number.isFinite(Date.parse(revision)) ||
+      note.length > 2000) {
+    return { ok: false, message: "Refresh the claim and check the review note before trying again." };
+  }
 
   const admin = createAdminClient();
-
-  const { data: claim, error: readErr } = await admin
-    .from("property_claims")
-    .select("id, property_id, claimant_user_id, claimed_relationship, status")
-    .eq("id", claimId)
-    .single();
-  if (readErr || !claim) return { ok: false, message: "That claim no longer exists." };
-
-  // Re-checked against the row as it is NOW, not as the page rendered it.
-  // Two reviewers with the queue open is the ordinary case, not the edge one.
-  const verdict = validateDecision({
-    transition,
-    fromStatus: claim.status,
-    reasonCode,
-    note,
-  });
+  const { data: claim, error } = await admin.from("property_claims")
+    .select("id, property_id, claimant_user_id, status, updated_at")
+    .eq("id", claimId).maybeSingle();
+  if (error || !claim) return { ok: false, message: "Could not load this claim. Refresh the queue." };
+  const verdict = validateDecision({ transition, fromStatus: claim.status, reasonCode, note });
   if (!verdict.ok) return { ok: false, message: verdict.message };
 
-  let transfer = null;
-  let claimantProfile = null;
-  let willExceedCap = false;
-  let claimantTier = "starry";
-  let listingCap = 1;
-  let previousPropertySnapshot = null;
-  let slugToUnpublishAfterCommit = null;
-
-  if (verdict.transfersListing) {
-    const { data: property, error: propErr } = await admin
-      .from("properties")
-      .select("id, slug, canonical_slug, title, owner_id, lister_relationship, pipeline_status, lifecycle_state, verified, withdrawn_at, quietly_open_to_offers")
-      .eq("id", claim.property_id)
-      .single();
-    if (propErr || !property) {
-      return { ok: false, message: "The property this claim is about no longer exists." };
-    }
-    if (!claim.claimant_user_id) {
-      return {
-        ok: false,
-        message:
-          "This claim has no signed-in claimant, so there is nobody to transfer the listing to. Reject it or ask them to sign in.",
-      };
-    }
-
-    // Check claimant's tier and active listing count
-    const { data: fetchedClaimantProfile } = await admin
-      .from("user_profiles")
-      .select("subscription_tier, role, active_roles")
-      .eq("id", claim.claimant_user_id)
-      .maybeSingle();
-    claimantProfile = fetchedClaimantProfile || null;
-
-    claimantTier = String(claimantProfile?.subscription_tier || "starry").toLowerCase();
-    const claimantRole = String(claimantProfile?.role || "owner").toLowerCase();
-    const limits = claimantRole === "broker"
-      ? { starry: 3, solar: 15, cluster: 50, universe: Infinity }
-      : { starry: 1, solar: 5, cluster: 20, universe: Infinity };
-    listingCap = limits[claimantTier] ?? 1;
-
-    const { data: claimantLiveProps } = await admin
-      .from("properties")
-      .select("id")
-      .eq("owner_id", claim.claimant_user_id)
-      .eq("pipeline_status", "approved");
-
-    const liveCount = (claimantLiveProps || []).filter((p) => p.id !== property.id).length;
-    willExceedCap = liveCount >= listingCap;
-
-    // The previous holder is recorded BEFORE the write, on the claim event and
-    // in the audit entry. An approval is close to irreversible for the person
-    // who loses the listing, so who they were must survive the transfer.
-    previousPropertySnapshot = {
-      owner_id: property.owner_id ?? null,
-      lister_relationship: property.lister_relationship ?? null,
-      pipeline_status: property.pipeline_status ?? null,
-      lifecycle_state: property.lifecycle_state ?? null,
-      verified: property.verified ?? false,
-      withdrawn_at: property.withdrawn_at ?? null,
-      quietly_open_to_offers: property.quietly_open_to_offers ?? false,
-    };
-
-    transfer = {
-      from_owner_id: property.owner_id ?? null,
-      from_lister_relationship: property.lister_relationship ?? null,
-      to_owner_id: claim.claimant_user_id,
-      to_lister_relationship: claim.claimed_relationship,
-      slug: property.canonical_slug || property.slug,
-      defaultedToOffMarket: willExceedCap,
-    };
-
-    const transferPayload = {
-      owner_id: claim.claimant_user_id,
-      lister_relationship: claim.claimed_relationship,
-      verified: true,
-    };
-
-    if (willExceedCap) {
-      transferPayload.pipeline_status = "off_market";
-      transferPayload.lifecycle_state = "off_market";
-      transferPayload.withdrawn_at = new Date().toISOString();
-      transferPayload.quietly_open_to_offers = false;
-      slugToUnpublishAfterCommit = property.canonical_slug || property.slug || null;
-    }
-
-    const { error: transferErr } = await admin
-      .from("properties")
-      .update(transferPayload)
-      .eq("id", property.id);
-
-    if (transferErr) {
-      // Nothing is marked approved if the transfer did not happen. An
-      // "approved" claim over a listing that never moved is the worst of both:
-      // the claimant is told they won and still cannot touch it.
-      return { ok: false, message: "The listing could not be transferred." };
-    }
-  }
-
-  const { data: updatedClaim, error: updateErr } = await admin
-    .from("property_claims")
-    .update({
-      status: verdict.status,
-      reviewer_id: staff.id,
-      decision_reason_code: rule.requiresReason ? reasonCode : null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", claimId)
-    .eq("status", claim.status)
-    .select("id")
-    .maybeSingle();
-
-  if (updateErr || !updatedClaim) {
-    // Compensate if we already transferred the property row
-    if (previousPropertySnapshot) {
-      const { error: rollbackErr } = await admin
-        .from("properties")
-        .update(previousPropertySnapshot)
-        .eq("id", claim.property_id);
-      if (rollbackErr) {
-        await recordSystemEvent({
-          event: EVENTS.AIRTABLE_SYNC_FAILED,
-          severity: "error",
-          subjectTable: "properties",
-          subjectId: claim.property_id,
-          summary: "Claim optimistic update failed and property ownership rollback also failed.",
-          detail: { claimId, error: rollbackErr.message },
-        });
-      }
-    }
-    return {
-      ok: false,
-      message: updateErr
-        ? "Could not update claim status."
-        : "This claim was already updated by another reviewer. Refresh the queue.",
-    };
-  }
-
-  // Unpublish from Airtable ONLY after Supabase claim & transfer commit succeeds.
-  if (slugToUnpublishAfterCommit) {
-    try {
-      await unpublishPropertyFromAirtable(slugToUnpublishAfterCommit);
-    } catch (unpublishErr) {
-      await recordSystemEvent({
-        event: EVENTS.AIRTABLE_SYNC_FAILED,
-        severity: "error",
-        subjectTable: "properties",
-        subjectId: claim.property_id,
-        summary: "Claim transferred listing to off_market, but Airtable unpublish failed; reconciliation required.",
-        detail: { claimId, slug: slugToUnpublishAfterCommit, error: unpublishErr?.message || "unpublish error" },
-      });
-    }
-  }
-
-  if (transfer) {
-    if (claim.claimed_relationship === "owner") {
-      try {
-        const existingRoles = Array.isArray(claimantProfile?.active_roles) ? claimantProfile.active_roles : [];
-        const nextRoles = Array.from(new Set([...existingRoles, "owner"]));
-        const currentRole = String(claimantProfile?.role || "").toLowerCase();
-        const nextRole = !currentRole || currentRole === "seeker" || currentRole === "buyer"
-          ? "owner"
-          : claimantProfile.role;
-        await admin
-          .from("user_profiles")
-          .update({ role: nextRole, active_roles: nextRoles, updated_at: new Date().toISOString() })
-          .eq("id", claim.claimant_user_id);
-        transfer.grantedRoles = nextRoles;
-      } catch (roleErr) {
-        console.warn("[claims] Could not promote claimant active_roles to owner:", roleErr?.message);
-      }
-    }
-
-    if (transfer.from_owner_id && transfer.from_owner_id !== transfer.to_owner_id) {
-      const handoffAt = new Date().toISOString();
-      try {
-        const { data: revokedReps } = await admin
-          .from("property_broker_representations")
-          .update({ status: "revoked", updated_at: handoffAt })
-          .eq("property_id", claim.property_id)
-          .in("status", ["active", "pending"])
-          .select("id");
-        transfer.revokedRepresentations = Array.isArray(revokedReps) ? revokedReps.length : 0;
-      } catch (repErr) {
-        console.warn("[claims] Could not revoke previous broker representations on handoff:", repErr?.message);
-      }
-      try {
-        const { data: clearedUnits } = await admin
-          .from("property_units")
-          .update({ operator_id: null, updated_at: handoffAt })
-          .eq("property_id", claim.property_id)
-          .not("operator_id", "is", null)
-          .neq("operator_id", claim.claimant_user_id)
-          .select("id");
-        transfer.clearedUnitOperators = Array.isArray(clearedUnits) ? clearedUnits.length : 0;
-      } catch (unitErr) {
-        console.warn("[claims] Could not clear previous unit operators on handoff:", unitErr?.message);
-      }
-    }
-  }
-
-  await addClaimEvent(admin, {
-    claimId,
-    actorId: staff.id,
-    eventType: `CLAIM_${verdict.status.toUpperCase()}`,
-    payload: {
-      by: staff.email,
-      reason_code: rule.requiresReason ? reasonCode : null,
-      note: note || null,
-      from_status: claim.status,
-      transfer,
-    },
+  const result = await reviewPropertyClaim({
+    admin, claimId, staffId: staff.id, transition, expectedUpdatedAt: revision,
+    reason: rule.requiresReason ? reasonCode : null, note: note || null,
+    unpublish: async (binding) => ({ recordId: binding.recordId, cache: await withdrawBoundProperty(binding) }),
   });
-
-  await logActionStrict({
-    staff,
-    action: `claim.${transition}`,
-    targetTable: "property_claims",
-    targetId: claimId,
-    reason: note || null,
-    metadata: {
-      from_status: claim.status,
-      to_status: verdict.status,
-      reason_code: rule.requiresReason ? reasonCode : null,
-      property_id: claim.property_id,
-      transfer,
-    },
-  });
-
-  if (transfer) {
-    await recordSystemEvent({
-      event: EVENTS.LISTING_OWNERSHIP_TRANSFERRED,
-      severity: "warning",
-      subjectTable: "properties",
-      subjectId: claim.property_id,
-      summary: `Listing '${transfer.slug}' transferred to an approved claimant`,
-      detail: transfer,
-    });
-
-    await notifyUser(admin, {
-      userId: claim.claimant_user_id,
-      title: "Property claim approved",
-      desc: willExceedCap
-        ? `Your ownership claim for the listing has been approved. Because your ${claimantTier.toUpperCase()} plan is at its active live listing limit (${listingCap}), this property has been safely transferred into your private Off-Market cloud. You can swap it to live or upgrade your plan anytime in your Dashboard.`
-        : "Your ownership claim for the listing has been approved. The property has been transferred to your account.",
-      icon: "🎉",
-      propertyId: claim.property_id,
+  if (!result.ok) return result;
+  const { transfer, status, updatedAt } = result;
+  const notify = (message) => notifyUser(admin, { propertyId: claim.property_id, ...message });
+  if (transfer && claim.claimant_user_id) {
+    await notify({
+      userId: claim.claimant_user_id, title: "Property claim approved",
+      desc: transfer.defaultedToOffMarket
+        ? "The listing transferred to your account and moved off market because your active listing limit is full."
+        : "The listing transferred to your account.",
       notificationType: "claim_approved",
     });
-
-    if (transfer.from_owner_id) {
-      await notifyUser(admin, {
-        userId: transfer.from_owner_id,
-        title: "Listing ownership transferred",
-        desc: "Ownership of the listing was transferred following an approved claim review.",
-        icon: "ℹ️",
-        propertyId: claim.property_id,
-        notificationType: "claim_transferred",
-      });
-    }
-  } else if (verdict.status === "rejected") {
-    await notifyUser(admin, {
-      userId: claim.claimant_user_id,
-      title: "Property claim not approved",
-      desc: "Your ownership claim could not be approved at this time.",
-      icon: "ℹ️",
-      propertyId: claim.property_id,
-      notificationType: "claim_rejected",
+    if (transfer.from_owner_id) await notify({
+      userId: transfer.from_owner_id, title: "Listing ownership transferred",
+      desc: "Ownership of the listing transferred following an approved claim review.",
+      notificationType: "claim_transferred",
     });
-  } else if (verdict.status === "needs_information") {
-    await notifyUser(admin, {
-      userId: claim.claimant_user_id,
-      title: "Property claim needs information",
-      desc: "Reviewers have requested additional details on your property claim.",
-      icon: "📋",
-      propertyId: claim.property_id,
-      notificationType: "claim_needs_info",
-    });
+  } else if (status === "rejected" && claim.claimant_user_id) {
+    await notify({ userId: claim.claimant_user_id, title: "Property claim not approved",
+      desc: "Your ownership claim could not be approved at this time.", notificationType: "claim_rejected" });
+  } else if (status === "needs_information" && claim.claimant_user_id) {
+    await notify({ userId: claim.claimant_user_id, title: "Property claim needs information",
+      desc: "Reviewers requested additional details on your property claim.", notificationType: "claim_needs_info" });
   }
-
   revalidatePath("/dashboard/claims");
-
   return {
-    ok: true,
-    message: transfer
-      ? "Claim approved. The listing now belongs to the claimant."
-      : `Claim moved to ${verdict.status.replace(/_/g, " ")}.`,
+    ok: true, status, updatedAt,
+    message: transfer?.defaultedToOffMarket ? "Claim approved. The listing transferred and is off market."
+      : transfer ? "Claim approved. The listing transferred to the claimant."
+      : status === "human_review" ? "Claim opened for staff review."
+      : status === "needs_information" ? "Claim marked as needing more information." : "Claim rejected.",
   };
 }

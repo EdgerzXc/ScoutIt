@@ -1,8 +1,7 @@
 /**
- * Stale Queue Temp Object & Draft Purge Lifecycle
- * Cleans up abandoned or hung ai_drafting uploads older than maxAgeHours.
+ * Move stalled drafts out of processing while retaining any attached source for staff.
  */
-export async function purgeStaleQueueDocs(supabaseAdmin, { maxAgeHours = 24, tempBucket = "property_photos" } = {}) {
+export async function purgeStaleQueueDocs(supabaseAdmin, { maxAgeHours = 24 } = {}) {
   if (!supabaseAdmin) return { purged: 0, errors: [] };
 
   const cutoff = new Date(Date.now() - maxAgeHours * 60 * 60 * 1000).toISOString();
@@ -10,7 +9,7 @@ export async function purgeStaleQueueDocs(supabaseAdmin, { maxAgeHours = 24, tem
   try {
     const { data: staleRows, error: fetchErr } = await supabaseAdmin
       .from("properties")
-      .select("id, owner_id, pdf_source_url, details")
+      .select("id, details")
       .eq("pipeline_status", "ai_drafting")
       .lt("created_at", cutoff);
 
@@ -22,16 +21,7 @@ export async function purgeStaleQueueDocs(supabaseAdmin, { maxAgeHours = 24, tem
     const errors = [];
 
     for (const row of staleRows) {
-      const storagePath = row.pdf_source_url || row.details?.temp_storage_path;
-      if (storagePath) {
-        try {
-          await supabaseAdmin.storage.from(tempBucket).remove([storagePath]);
-        } catch (removeErr) {
-          errors.push(`Storage delete failed for ${row.id}: ${removeErr.message}`);
-        }
-      }
-
-      const { error: updateErr } = await supabaseAdmin
+      const { data: quarantined, error: updateErr } = await supabaseAdmin
         .from("properties")
         .update({
           pipeline_status: "quarantined",
@@ -41,11 +31,14 @@ export async function purgeStaleQueueDocs(supabaseAdmin, { maxAgeHours = 24, tem
             quarantined_at: new Date().toISOString(),
           },
         })
-        .eq("id", row.id);
+        .eq("id", row.id)
+        .eq("pipeline_status", "ai_drafting")
+        .select("id")
+        .maybeSingle();
 
       if (updateErr) {
         errors.push(`Status update failed for ${row.id}: ${updateErr.message}`);
-      } else {
+      } else if (quarantined) {
         purgedCount += 1;
       }
     }

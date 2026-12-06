@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import Link from "next/link";
 import { 
   LayoutDashboard, Building2, Users, ClipboardList, 
@@ -63,7 +63,7 @@ const NAV_ITEMS = [
   { id: "administration", icon: Settings, label: "Administration", mobileLabel: "Admin" },
 ];
 
-// Expanding editor row for the Portfolio table.
+// Editor for the selected Portfolio listing.
 //
 // The `listings` objects from DashboardContext are summaries — they carry no
 // `details`, so the full record is fetched on expand rather than up front. That
@@ -71,8 +71,14 @@ const NAV_ITEMS = [
 // row the staff member actually opens, not 200 on mount.
 //
 // Module-scoped for the same reason as NavButton below.
-function SectionEditorRow({ listing, fallbackProperty, colSpan, onClose }) {
+function SectionEditorPanel({ listing, fallbackProperty, onClose }) {
   const [state, setState] = useState({ loading: true });
+  const panel = useRef(null);
+
+  useEffect(() => {
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: "start" });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -115,10 +121,9 @@ function SectionEditorRow({ listing, fallbackProperty, colSpan, onClose }) {
   }, [listing.id, fallbackProperty]);
 
   return (
-    <tr className="bg-[rgba(var(--text-primary-rgb),0.02)]">
-      <td colSpan={colSpan} className="px-4 py-4">
-        <div className="flex items-center justify-between mb-3">
-          <span className="text-[12px] font-mono uppercase tracking-widest text-gold-accent">
+    <section ref={panel} tabIndex={-1} aria-label={`Edit ${listing.title}`} className="min-w-0 scroll-mt-24 rounded-2xl border border-white/[0.04] bg-surface/40 p-4 mt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <span className="min-w-0 break-words text-[12px] font-mono uppercase tracking-widest text-gold-accent">
             Editing · {listing.title}
           </span>
           <button onClick={onClose} className="min-h-11 px-2 text-text-secondary hover:text-white text-xs">
@@ -172,8 +177,7 @@ function SectionEditorRow({ listing, fallbackProperty, colSpan, onClose }) {
             }
           />
         )}
-      </td>
-    </tr>
+    </section>
   );
 }
 
@@ -877,11 +881,11 @@ export default function MissionControlMode() {
                   </td>
                 </tr>
               ) : (
-                scoped.flatMap((l) => {
+                scoped.map((l) => {
                   const status = statusStyle(l.pipelineStatus);
                   const isSelected = selectedIds.has(l.id);
                   const isEditing = editingId === l.id;
-                  return [
+                  return (
                     <tr key={l.id} className={`border-b border-[rgba(var(--text-primary-rgb),0.05)] hover:bg-[rgba(var(--text-primary-rgb),0.02)] transition ${isSelected ? "bg-[rgba(var(--accent-bright-rgb),0.05)]" : ""}`}>
                       <td className="px-4 py-2.5">
                         <input
@@ -947,23 +951,22 @@ export default function MissionControlMode() {
                           </button>
                         )}
                       </td>
-                    </tr>,
-                    isEditing ? (
-                      <SectionEditorRow
-                        key={`${l.id}-editor`}
-                        listing={l}
-                        fallbackProperty={inventoryMap.get(l.id) || l}
-                        colSpan={6}
-                        onClose={() => setEditingId(null)}
-                      />
-                    ) : null,
-                  ];
+                    </tr>
+                  );
                 })
               )}
             </tbody>
           </table>
         </div>
       </GlassPanel>
+      {scoped.filter(listing => listing.id === editingId).map(listing => (
+        <SectionEditorPanel
+          key={listing.id}
+          listing={listing}
+          fallbackProperty={inventoryMap.get(listing.id) || listing}
+          onClose={() => setEditingId(null)}
+        />
+      ))}
           </div>
         ) : activeTab === "projects" ? (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-200 fill-mode-both">

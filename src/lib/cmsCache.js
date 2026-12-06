@@ -68,7 +68,12 @@ export const CMS_PUBLISHER_REBUILD_KEY = "cms_publisher_rebuild_until";
 const WRITE_CURRENT_BUNDLE_SCRIPT = `
   if (redis.call('GET', KEYS[1]) or '0') ~= ARGV[1] then return 0 end
   redis.call('SET', KEYS[2], ARGV[2], 'EX', tonumber(ARGV[3]))
+  redis.call('SET', KEYS[3], ARGV[2], 'EX', tonumber(ARGV[4]))
   return 1
+`;
+const INVALIDATE_WITHDRAWAL_SCRIPT = `
+  redis.call('INCR', KEYS[1])
+  return redis.call('DEL', KEYS[2], KEYS[3])
 `;
 const RELEASE_OWN_LOCK_SCRIPT = `
   if redis.call('GET', KEYS[1]) == ARGV[1] then
@@ -99,11 +104,13 @@ let tableCache = {
   brokers: null,
   homepage: null,
 };
+let propertyTableGeneration = null;
 
 export function _resetCmsCacheForTesting() {
   cache = { bundle: null, fetchedAt: 0 };
   inflight = null;
   publisherRebuildUntil = 0;
+  propertyTableGeneration = null;
   tableCache = {
     properties: null,
     intel: null,
@@ -120,16 +127,24 @@ export function _setTableCacheForTesting(partial) {
   tableCache = { ...tableCache, ...partial };
 }
 
-export async function invalidateCmsBundle() {
+export async function invalidateCmsBundle({ withdrawal = false } = {}) {
   // Do not let a rebuild that started before the publish repopulate the cache
   // after invalidation. Wait for it, then clear both cache layers.
   if (inflight) await inflight.catch(() => null);
   cache = { bundle: null, fetchedAt: 0 };
+  if (withdrawal) {
+    tableCache.properties = null;
+    propertyTableGeneration = null;
+  }
   if (redis) {
     // Increment before deletion. A rebuild started on another instance must
     // not repopulate an older snapshot after an owner withdraws a listing.
-    await redis.incr(CMS_GENERATION_KEY);
-    await redis.del("cms_bundle");
+    if (withdrawal) {
+      await redis.eval(INVALIDATE_WITHDRAWAL_SCRIPT, [CMS_GENERATION_KEY, "cms_bundle", CMS_LAST_GOOD_KEY], []);
+    } else {
+      await redis.incr(CMS_GENERATION_KEY);
+      await redis.del("cms_bundle");
+    }
     // A publish or takedown is an explicit instruction to be fresh now. Let the
     // rebuild it triggers draw from the monthly budget regardless of the guard.
     // A-307: Budget-aware publisher window. Only grant the rebuild window
@@ -184,7 +199,7 @@ async function buildSharedBundle() {
   try {
     const BUILD_TIMEOUT_MS = 25000;
     const rawBundle = await Promise.race([
-      buildBundle(),
+      buildBundle(String(generation ?? 0)),
       new Promise((_, reject) =>
         setTimeout(() => reject(new Error("CMS build exceeded deadline (25s)")), BUILD_TIMEOUT_MS)
       ),
@@ -194,18 +209,9 @@ async function buildSharedBundle() {
     // SET lets a withdrawal land between them and leaves old data for 12h.
     const stored = await redis.eval(
       WRITE_CURRENT_BUNDLE_SCRIPT,
-      [CMS_GENERATION_KEY, "cms_bundle"],
-      [String(generation ?? 0), JSON.stringify(bundle), CMS_SHARED_TTL_S],
+      [CMS_GENERATION_KEY, "cms_bundle", CMS_LAST_GOOD_KEY],
+      [String(generation ?? 0), JSON.stringify(bundle), CMS_SHARED_TTL_S, CMS_LAST_GOOD_TTL_S],
     );
-    if (Number(stored) === 1) {
-      // Keep a long-lived copy the monthly-budget guard can fall back on after
-      // the 12-hour snapshot key itself has expired.
-      try {
-        await redis.set(CMS_LAST_GOOD_KEY, bundle, { ex: CMS_LAST_GOOD_TTL_S });
-      } catch (err) {
-        console.error("[CMS] Could not store last-good snapshot:", err.message);
-      }
-    }
     if (Number(stored) !== 1) {
       throw new Error("CMS changed during rebuild; retry on the next request");
     }
@@ -312,7 +318,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { recordSystemEvent } from "@/lib/systemEvents";
 import { EVENTS } from "@/lib/systemEventPolicy.mjs";
 
-async function buildBundle() {
+async function buildBundle(generation = null) {
   const apiKey = process.env.AIRTABLE_API_KEY;
   const baseId = process.env.AIRTABLE_BASE_ID;
 
@@ -339,12 +345,18 @@ async function buildBundle() {
     fetchHomepageConfig(apiKey, baseId, readOptions),
   ]);
 
-  let properties = propRes.status === "fulfilled" ? propRes.value : (tableCache.properties || cache.bundle?.properties || null);
+  const propertyFallback = generation === null
+    ? tableCache.properties || cache.bundle?.properties
+    : propertyTableGeneration === generation ? tableCache.properties : null;
+  let properties = propRes.status === "fulfilled" ? propRes.value : propertyFallback;
   let intel = intelRes.status === "fulfilled" ? intelRes.value : (tableCache.intel || cache.bundle?.intel || []);
   let brokers = brokerRes.status === "fulfilled" ? brokerRes.value : (tableCache.brokers || cache.bundle?.brokers || []);
   let homepage = homeRes.status === "fulfilled" ? homeRes.value : (tableCache.homepage || cache.bundle?.homepage || null);
 
-  if (propRes.status === "fulfilled") tableCache.properties = properties;
+  if (propRes.status === "fulfilled") {
+    tableCache.properties = properties;
+    propertyTableGeneration = generation;
+  }
   if (intelRes.status === "fulfilled") tableCache.intel = intel;
   if (brokerRes.status === "fulfilled") tableCache.brokers = brokers;
   if (homeRes.status === "fulfilled") tableCache.homepage = homepage;
@@ -462,12 +474,11 @@ export async function getCmsBundle() {
   if (budget?.exhausted) {
     try {
       let lastGood = redis ? await redis.get(CMS_LAST_GOOD_KEY) : null;
-      if (!lastGood && cache.bundle) {
-        lastGood = cache.bundle;
-      }
+      const useLocalSnapshot = !redis && !lastGood && cache.bundle && now - cache.fetchedAt <= MAX_STALE_AGE_MS;
+      if (useLocalSnapshot) lastGood = cache.bundle;
       if (lastGood) {
         const bundle = normalizeSampleBundle(lastGood);
-        cache = { bundle, fetchedAt: Date.now() };
+        if (!useLocalSnapshot) cache = { bundle, fetchedAt: Date.now() };
         if (Date.now() - lastBudgetGuardLogAt >= 15 * 60 * 1000) {
           lastBudgetGuardLogAt = Date.now();
           await recordSystemEvent({
@@ -491,6 +502,7 @@ export async function getCmsBundle() {
     } catch (err) {
       console.error("[CMS] Budget guard could not read the last-good snapshot:", err.message);
     }
+    return { ...EMPTY_BUNDLE, source: "empty_fallback_on_error" };
   }
 
   let isPublisherRebuild = Date.now() < publisherRebuildUntil;

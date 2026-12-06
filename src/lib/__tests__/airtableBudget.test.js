@@ -40,10 +40,15 @@ const expire = vi.fn(async (key, seconds) => {
   entry.expiresAt = Date.now() + seconds * 1000;
   return 1;
 });
-const evalScript = vi.fn(async (_script, keys, args) => {
-  if (keys.length === 2) {
+const evalScript = vi.fn(async (script, keys, args) => {
+  if (script.includes("INCR")) {
+    await incr(keys[0]);
+    return (await del(keys[1])) + (await del(keys[2]));
+  }
+  if (keys.length === 3) {
     if (String(await get(keys[0]) ?? 0) !== String(args[0])) return 0;
     await set(keys[1], JSON.parse(args[1]), { ex: args[2] });
+    await set(keys[2], JSON.parse(args[1]), { ex: args[3] });
     return 1;
   }
   if ((await get(keys[0])) === args[0]) return del(keys[0]);
@@ -155,7 +160,7 @@ describe("U-042 Airtable monthly call budget", () => {
     }));
   });
 
-  it("serves last-good without extra calls after a publish or takedown when the budget is spent (A-307)", async () => {
+  it("serves last-good without extra calls after publication invalidation when the budget is spent (A-307)", async () => {
     const { getCmsBundle, invalidateCmsBundle } = await import("@/lib/cmsCache");
     await getCmsBundle();
     await flush();
@@ -165,6 +170,18 @@ describe("U-042 Airtable monthly call budget", () => {
     const result = await getCmsBundle();
 
     expect(result.source).toBe("stale_monthly_budget");
+    expect(fetchProperties).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns an unavailable catalogue without extra calls after withdrawal clears the last-good snapshot", async () => {
+    const { getCmsBundle, invalidateCmsBundle } = await import("@/lib/cmsCache");
+    await getCmsBundle();
+    await flush();
+    await invalidateCmsBundle({ withdrawal: true });
+    const result = await getCmsBundle();
+
+    expect(result.source).toBe("empty_fallback_on_error");
+    expect(result.properties).toEqual([]);
     expect(fetchProperties).toHaveBeenCalledTimes(1);
   });
 

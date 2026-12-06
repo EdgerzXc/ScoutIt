@@ -1,59 +1,62 @@
 import { fetchWithRetry } from "@/lib/fetchWithRetry";
+import { getPublicationBinding } from "@/lib/propertyLifecycle";
 
-const AIRTABLE_BASE_URL = "https://api.airtable.com/v0";
-const TABLE = "PROPERTIES_CMS";
-
-function formulaString(value) {
-  return String(value).replaceAll("\\", "\\\\").replaceAll("'", "\\'");
-}
-
-/**
- * Mirror a verified freshness timestamp to the one public Airtable record.
- * This helper never writes Slug: Airtable's formula field is lookup-only.
- */
 export async function stampAirtableFreshness({
   slug,
+  recordId,
   isoDate,
   apiKey = process.env.AIRTABLE_API_KEY,
   baseId = process.env.AIRTABLE_BASE_ID,
 }) {
   if (!apiKey || !baseId) return { ok: false, reason: "missing_configuration" };
-  if (!slug || !isoDate) return { ok: false, reason: "missing_identity" };
+
+  const timestamp = Date.parse(isoDate);
+  const binding = getPublicationBinding({ canonical_slug: slug, publication_external_record_id: recordId });
+  if (!binding || !Number.isFinite(timestamp)) return { ok: false, reason: "missing_identity" };
+
+  const url = `https://api.airtable.com/v0/${baseId}/PROPERTIES_CMS/${binding.recordId}`;
+  const headers = { Authorization: `Bearer ${apiKey}` };
+  const request = { headers, cache: "no-store", redirect: "error" };
+  const policy = { circuit: "airtable-freshness" };
+  const isBoundListing = (record) =>
+    record?.id === binding.recordId &&
+    record.fields?.Slug === binding.slug &&
+    record.fields?.Approved_For_ScoutIt === true;
 
   try {
-    const formula = `{Slug}='${formulaString(slug)}'`;
-    const params = `filterByFormula=${encodeURIComponent(formula)}&maxRecords=1`;
-    const findRes = await fetchWithRetry(
-      `${AIRTABLE_BASE_URL}/${baseId}/${TABLE}?${params}`,
-      { headers: { Authorization: `Bearer ${apiKey}` } },
-      { circuit: "airtable-freshness" },
-    );
-    if (!findRes.ok) return { ok: false, reason: "lookup_failed", status: findRes.status };
+    const lookup = await fetchWithRetry(url, request, policy);
+    if (!lookup.ok) return { ok: false, reason: "lookup_failed" };
+    const record = await lookup.json();
+    if (!isBoundListing(record)) return { ok: false, reason: "binding_mismatch" };
+    if (Date.parse(record.fields.Last_Verified_Date) > timestamp) {
+      return { ok: false, reason: "newer_public_verification" };
+    }
 
-    const found = await findRes.json();
-    const recordId = found?.records?.[0]?.id;
-    if (!recordId) return { ok: false, reason: "record_not_found" };
-
-    const patchRes = await fetchWithRetry(
-      `${AIRTABLE_BASE_URL}/${baseId}/${TABLE}/${recordId}`,
+    const receipt = await fetchWithRetry(
+      url,
       {
+        ...request,
         method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          fields: { Last_Verified_Date: isoDate },
-          typecast: true,
-        }),
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ fields: { Last_Verified_Date: isoDate } }),
       },
-      { circuit: "airtable-freshness", idempotent: true },
+      policy,
     );
-    if (!patchRes.ok) return { ok: false, reason: "patch_failed", status: patchRes.status };
+    if (!receipt.ok) return { ok: false, reason: "patch_failed" };
 
-    return { ok: true, recordId };
+    const updated = await receipt.json();
+    if (!isBoundListing(updated) || Date.parse(updated.fields.Last_Verified_Date) !== timestamp) {
+      return { ok: false, reason: "patch_unconfirmed" };
+    }
+    const readback = await fetchWithRetry(url, request, policy);
+    if (!readback.ok) return {ok: false, reason: "readback_failed"};
+    const confirmed = await readback.json();
+    if (!isBoundListing(confirmed) || Date.parse(confirmed.fields.Last_Verified_Date) !== timestamp) {
+      return {ok: false, reason: "readback_unconfirmed"};
+    }
+    return { ok: true, recordId: binding.recordId };
   } catch (error) {
-    console.error("[airtable freshness] sync failed:", error);
+    console.error("[airtable freshness] sync failed:", error?.name);
     return { ok: false, reason: "request_failed" };
   }
 }

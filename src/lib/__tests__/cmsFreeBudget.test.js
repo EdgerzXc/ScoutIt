@@ -31,10 +31,15 @@ const expire = vi.fn(async (key, seconds) => {
   entry.expiresAt = Date.now() + seconds * 1000;
   return 1;
 });
-const evalScript = vi.fn(async (_script, keys, args) => {
-  if (keys.length === 2) {
+const evalScript = vi.fn(async (script, keys, args) => {
+  if (script.includes("INCR")) {
+    await incr(keys[0]);
+    return (await del(keys[1])) + (await del(keys[2]));
+  }
+  if (keys.length === 3) {
     if (String(await get(keys[0]) ?? 0) !== String(args[0])) return 0;
     await set(keys[1], JSON.parse(args[1]), { ex: args[2] });
+    await set(keys[2], JSON.parse(args[1]), { ex: args[3] });
     return 1;
   }
   if ((await get(keys[0])) === args[0]) return del(keys[0]);
@@ -155,7 +160,32 @@ describe("U-042 Free-plan CMS read budget", () => {
 
     expect((await pending).source).toBe("empty_fallback_on_error");
     expect(await get("cms_bundle")).toBeNull();
+    expect(await get("cms_bundle_last_good")).toBeNull();
     vi.restoreAllMocks();
+  });
+
+  it("drops both shared snapshots when a withdrawal was confirmed", async () => {
+    const { getCmsBundle, invalidateCmsBundle, _getTableCacheForTesting } = await import("@/lib/cmsCache");
+    await getCmsBundle();
+    expect(await get("cms_bundle_last_good")).not.toBeNull();
+    expect(await invalidateCmsBundle({ withdrawal: true })).toEqual({ sharedCachePurged: true });
+    expect(await get("cms_bundle")).toBeNull();
+    expect(await get("cms_bundle_last_good")).toBeNull();
+    expect(_getTableCacheForTesting().properties).toBeNull();
+  });
+
+  it("does not restore a prior property-table snapshot on a different generation", async () => {
+    const { getCmsBundle } = await import("@/lib/cmsCache");
+    await getCmsBundle();
+    await incr("cms_bundle_generation");
+    await del("cms_bundle");
+    await del("cms_bundle_last_good");
+    vi.setSystemTime(new Date("2026-10-01T00:02:01.000Z"));
+    fetchProperties.mockRejectedValueOnce(new Error("Fixture outage"));
+    const bundle = await getCmsBundle();
+    expect(bundle.source).toBe("empty_fallback_on_error");
+    expect(await get("cms_bundle")).toBeNull();
+    expect(await get("cms_bundle_last_good")).toBeNull();
   });
 
   it("waits for another instance's rebuild instead of fanning out to Airtable", async () => {

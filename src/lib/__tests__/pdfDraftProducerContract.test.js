@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { getPdfPublicationBlock } from "@/lib/propertyPdfReview";
 
 // A-076 — the PRODUCER half of the PDF verification gate.
 //
@@ -38,24 +39,37 @@ describe("A-076 · PDF-assisted drafts are tagged at creation", () => {
     expect(src).not.toMatch(/pdf_verified:/);
   });
 
-  it("the owner PDF concierge tags its draft as pdf_assisted", () => {
-    const src = read("src/components/dashboard/OwnerMode.js");
-
-    // This is the live path: read-pdf -> assimilate -> addListing. It existed
-    // and worked; it simply never labelled its output, so every PDF listing
-    // looked hand-typed to the publish gate.
-    expect(src).toMatch(/creationSource:\s*'pdf_assisted'/);
-    expect(src).toContain("/api/ai/read-pdf");
+  it("the owner PDF concierge uses the authenticated source-retaining producer", () => {
+    expect(read("src/components/dashboard/OwnerMode.js")).toContain("submitPropertyPdfDraft(selectedFile, currentUser?.id)");
+    expect(read("src/lib/propertyPdfQueueClient.js")).toContain("/api/properties/queue/intake");
+    expect(read("src/app/api/properties/queue/intake/route.js")).toContain('rpc("finalize_property_pdf_upload"');
+    expect(read("supabase/migrations/20261119000005_stage_direct_property_pdf_uploads.sql")).toContain("'pdf_assisted', 'source_queue_docs/'");
   });
 
   it("the publish gate refuses with an explanation the owner can act on", () => {
     const src = read("src/app/api/dashboard/publish/route.js");
 
-    expect(src).toMatch(/creation_source === 'pdf_assisted' && !currentSubmission\.pdf_verified/);
+    expect(src).toContain("getPdfPublicationBlock(currentSubmission)");
     // A refusal with no next step is a dead end. The owner must learn that
     // someone else is acting and that they need not resubmit.
     expect(src).toMatch(/reason:\s*"pdf_verification_pending"/);
     expect(src).toMatch(/do not need to resubmit/);
+  });
+
+  it("blocks quarantined PDFs in every publication entry point before Airtable can write", () => {
+    expect(getPdfPublicationBlock({ creation_source: "pdf_assisted", pipeline_status: "quarantined", pdf_verified: true })).toBe("pdf_source_quarantined");
+    expect(getPdfPublicationBlock({ creation_source: "pdf_assisted", pipeline_status: "pending", pdf_verified: false })).toBe("pdf_verification_pending");
+    expect(getPdfPublicationBlock({ creation_source: "pdf_assisted", pipeline_status: "pending", pdf_verified: true })).toBeNull();
+    expect(getPdfPublicationBlock({ creation_source: "manual", pipeline_status: "pending" })).toBeNull();
+    for (const [file, gate, write] of [
+      ["src/app/api/dashboard/publish/route.js", "getPdfPublicationBlock(currentSubmission)", "await insertProperty("],
+      ["src/app/api/admin/approve/route.js", "getPdfPublicationBlock(submission)", "await insertProperty("],
+      ["mission-control/src/lib/staffCatalogueApproval.js", "getPdfPublicationBlock(property)", "await approveCatalogueListing("],
+    ]) {
+      const code = read(file);
+      expect(code.indexOf(gate)).toBeGreaterThan(0);
+      expect(code.indexOf(write)).toBeGreaterThan(code.indexOf(gate));
+    }
   });
 
   it("the staff unlock is reachable from the console", () => {
@@ -69,13 +83,14 @@ describe("A-076 · PDF-assisted drafts are tagged at creation", () => {
     expect(console_).toMatch(/setActiveTab\("pdf"\)/);
   });
 
-  it("the unlock does not depend on the broken verify_pdf_draft RPC", () => {
-    // The function sets `properties.updated_at`, which does not exist, so every
-    // call throws 42703 (verified live 2026-09-05). Its repair is prepared in
-    // migration 20260905000001 but is owner-gated, so the route must keep doing
-    // the write itself — and must keep the RPC's scoping while doing so.
-    const route = read("src/app/api/admin/pdf-verify/route.js");
-    expect(route).not.toMatch(/\.rpc\(\s*["']verify_pdf_draft["']/);
-    expect(route).toMatch(/\.eq\("creation_source",\s*"pdf_assisted"\)/);
+  it("both staff consoles use the audited review and storage cleanup contract", () => {
+    const workflow = read("src/lib/propertyPdfReview.js");
+    const staffActions = read("mission-control/src/app/dashboard/submissions/actions.js");
+    expect(read("mission-control/src/lib/propertyPdfReview.js")).toBe(workflow);
+    expect(read("mission-control/src/lib/propertyQueueStorage.js")).toBe(read("src/lib/propertyQueueStorage.js"));
+    expect(workflow).toContain('.eq("creation_source", "pdf_assisted")');
+    expect(workflow).toContain('client.rpc("record_property_pdf_review"');
+    expect(staffActions).toContain("verifyPropertyPdfDraft(createAdminClient(), input, staff.id)");
+    expect(staffActions).not.toMatch(/verify_pdf_draft|\.update\(\{\s*pdf_verified:/);
   });
 });

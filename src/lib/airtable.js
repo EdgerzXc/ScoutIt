@@ -10,6 +10,8 @@ import { DEEP_INTEL_SCHEMA } from "./deepIntelSchema";
 import { reverseMapCategoryFields, withFallbackVerticalPrice } from "./propertyFieldMapping";
 import { extractPhotoUrls, imageMediaUrl, safeFloorPlans, spatialEmbedUrl, videoEmbedUrl } from "./propertyMedia";
 import { isSamplePropertySlug } from "./sampleInventory";
+import { parsePointToLatLng } from "./geoPoint.mjs";
+import { matchesPublicEditReceipt } from "./publicEditReceipt.mjs";
 
 
 export class AirtableRecordNotFoundError extends Error {
@@ -697,16 +699,11 @@ export async function insertProperty(apiKey, baseId, data, unitsOverride = null)
     data?.details?.virtual_tour_url ??
     data?.details?.matterportTourUrl;
 
-  // Parse coordinates if passed as numeric latitude/longitude OR PostGIS POINT string
-  let lat = Number.isFinite(Number(data.latitude)) ? Number(data.latitude) : null;
-  let lng = Number.isFinite(Number(data.longitude)) ? Number(data.longitude) : null;
-  if ((lat == null || lng == null) && typeof data.coordinates === "string") {
-    const pointMatch = data.coordinates.match(/POINT\(([-\d.]+)\s+([-\d.]+)\)/);
-    if (pointMatch) {
-      lng = Number(pointMatch[1]);
-      lat = Number(pointMatch[2]);
-    }
-  }
+  const explicitLat = data.latitude == null ? NaN : Number(data.latitude);
+  const explicitLng = data.longitude == null ? NaN : Number(data.longitude);
+  const { lat, lng } = Number.isFinite(explicitLat) && Number.isFinite(explicitLng)
+    ? { lat: explicitLat, lng: explicitLng }
+    : parsePointToLatLng(data.coordinates) || {};
 
   const payload = {
     records: [
@@ -719,7 +716,7 @@ export async function insertProperty(apiKey, baseId, data, unitsOverride = null)
             ((data.space_category || data.category || data.type).charAt(0).toUpperCase() + (data.space_category || data.category || data.type).slice(1)) : 
             "Unknown",
           Units_JSON: unitsJson,
-          Approved_For_ScoutIt: true,
+          Approved_For_ScoutIt: data.approved_for_scoutit ?? true,
           // Insert must carry what update carries: a first-published row that
           // omits SEO ships without it until an update happens. Conditional so
           // an absent value writes nothing (never a blank claim).
@@ -764,7 +761,10 @@ export async function insertProperty(apiKey, baseId, data, unitsOverride = null)
   return result.records[0];
 }
 
-export async function updateProperty(apiKey, baseId, slug, data = {}, unitsOverride = null) {
+export async function updateProperty(apiKey, baseId, slug, data = {}, unitsOverride = null, options = {}) {
+  if (options.unitsOnly && (!Array.isArray(unitsOverride) || !data.airtable_record_id || options.ordinaryEdit)) {
+    throw new AirtableRecordConflictError("Unit inventory requires an explicit array and verified record binding");
+  }
   // 1. Find the Airtable Record ID using the escaped slug (maxRecords=2 to detect ambiguity)
   const escapedSlug = escapeAirtableFormulaValue(slug);
   const params = `filterByFormula=${encodeURIComponent(`{Slug}='${escapedSlug}'`)}&maxRecords=2`;
@@ -772,6 +772,7 @@ export async function updateProperty(apiKey, baseId, slug, data = {}, unitsOverr
   
   const resGet = await fetch(urlGet, {
     headers: { Authorization: `Bearer ${apiKey}` },
+    cache: "no-store",
   });
   
   if (!resGet.ok) {
@@ -791,10 +792,22 @@ export async function updateProperty(apiKey, baseId, slug, data = {}, unitsOverr
   
   const recordId = records[0].id;
   const boundRecordId = data?.airtable_record_id || data?.details?.airtable_record_id || null;
-  if (boundRecordId && recordId && recordId !== boundRecordId) {
+  if (boundRecordId && (recordId !== boundRecordId || records[0].fields?.Slug !== slug)) {
     throw new AirtableRecordConflictError(
-      `Airtable record '${recordId}' for slug '${slug}' does not match bound record '${boundRecordId}'.`
+      "Airtable did not confirm the bound record and canonical address."
     );
+  }
+  if (typeof data.expected_current_approval === "boolean") {
+    const fields = records[0].fields;
+    if (!boundRecordId || fields?.Slug !== slug ||
+        (data.expected_current_approval
+          ? fields.Approved_For_ScoutIt !== true
+          : fields.Approved_For_ScoutIt !== false && fields.Approved_For_ScoutIt !== undefined)) {
+      throw new AirtableRecordConflictError("Airtable did not confirm the expected listing state");
+    }
+  }
+  if ((options.ordinaryEdit || options.unitsOnly) && (!boundRecordId || records[0].fields?.Approved_For_ScoutIt !== true)) {
+    throw new AirtableRecordConflictError("Airtable did not confirm the public listing before editing");
   }
 
   // 2. PATCH the record
@@ -851,6 +864,18 @@ export async function updateProperty(apiKey, baseId, slug, data = {}, unitsOverr
   
   Object.assign(fieldsToUpdate, photoFields(data));
 
+  if (options.unitsOnly) {
+    for (const key of Object.keys(fieldsToUpdate)) delete fieldsToUpdate[key];
+    fieldsToUpdate.Units_JSON = JSON.stringify(unitsOverride);
+  } else if (options.ordinaryEdit) {
+    for (const key of ["Title", "Slug", "Approved_For_ScoutIt", "Last_Verified_Date", "Units_JSON", "Latitude", "Longitude"]) delete fieldsToUpdate[key];
+    if (Object.hasOwn(data.details || {}, "photos")) {
+      const photos = extractPhotoUrls(data.details.photos);
+      fieldsToUpdate.Photos = photos.join(",");
+      fieldsToUpdate.Image = photos[0] || "";
+    }
+  }
+
   const payload = {
     fields: fieldsToUpdate,
     // Same rationale as insertProperty — let singleSelect choices auto-create.
@@ -871,7 +896,27 @@ export async function updateProperty(apiKey, baseId, slug, data = {}, unitsOverr
     throw new Error(`Airtable update failed: ${resPatch.status} ${errText}`);
   }
 
-  return await resPatch.json();
+  const receipt = await resPatch.json();
+  if (options.ordinaryEdit || options.unitsOnly) {
+    const binding = {slug, recordId: boundRecordId};
+    if (!matchesPublicEditReceipt(binding, receipt, fieldsToUpdate)) throw new AirtableRecordConflictError("Airtable did not confirm the edited fields");
+    const readback = await fetch(urlPatch, {headers: {Authorization: `Bearer ${apiKey}`}, cache: "no-store"});
+    if (!readback.ok || !matchesPublicEditReceipt(binding, await readback.json(), fieldsToUpdate)) {
+      throw new AirtableRecordConflictError("Airtable readback did not confirm the edited fields");
+    }
+  }
+  return receipt;
+}
+
+export async function unpublishBoundProperty(apiKey, baseId, { slug, recordId }) {
+  const record = await updateProperty(apiKey, baseId, slug, {
+    approved_for_scoutit: false,
+    airtable_record_id: recordId,
+  });
+  if (record?.id !== recordId || record.fields?.Slug !== slug ||
+      (record.fields.Approved_For_ScoutIt !== false && record.fields.Approved_For_ScoutIt !== undefined)) {
+    throw new Error("Airtable did not confirm withdrawal of the verified listing");
+  }
 }
 
 export async function deletePropertyById(apiKey, baseId, recordId) {

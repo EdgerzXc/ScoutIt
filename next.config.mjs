@@ -202,34 +202,14 @@ const nextConfig = {
   },
 };
 
-import { withSentryConfig } from '@sentry/nextjs';
+import { withSentryConfig } from '@sentry/nextjs/config';
 
 export default withSentryConfig(nextConfig, {
-  // For all available options, see:
-  // https://github.com/getsentry/sentry-webpack-plugin#options
   silent: true,
-  // Read from env rather than hardcoding. These only affect SOURCE MAP
-  // UPLOAD (which additionally needs SENTRY_AUTH_TOKEN) — error capture
-  // itself works off NEXT_PUBLIC_SENTRY_DSN alone and doesn't need either.
-  //
-  // Hardcoding them meant a mismatch with the real Sentry project would
-  // silently skip source-map upload with `silent: true` swallowing the
-  // warning: stack traces would arrive minified with no clue why.
   org: process.env.SENTRY_ORG || "scoutit",
   project: process.env.SENTRY_PROJECT || "scoutit-web",
-}, {
-  // For all available options, see:
-  // https://docs.sentry.io/platforms/javascript/guides/nextjs/manual-setup/
-  widenClientFileUpload: true,
-  transpileClientSDK: false,
-  // A-123: kept, but it is no longer what protects the source. It only removes
-  // the `sourceMappingURL` comment; with productionBrowserSourceMaps now false
-  // there is no browser map to point at in the first place. Left in place so a
-  // future re-enable of that flag does not silently re-expose them.
-  hideSourceMaps: true,
-  disableLogger: true,
-  // A-123: belt and braces. If a map is ever generated again — by this config or
-  // by the Sentry plugin itself — delete it from the client output after upload
-  // so it cannot be served. Sentry keeps its own copy for de-minification.
-  sourcemaps: { deleteSourcemapsAfterUpload: true },
+  sourcemaps: {
+    disable: !process.env.SENTRY_AUTH_TOKEN,
+    deleteSourcemapsAfterUpload: true,
+  },
 });

@@ -15,7 +15,7 @@ export default async function SubmissionsPage() {
     redirect("/dashboard?error=InsufficientTier");
   }
 
-  const { submissions = [], pdfDrafts = [] } = await loadSubmissionsQueue();
+  const { submissions = [], pdfDrafts = [], pdfQueueError, submissionQueueError } = await loadSubmissionsQueue();
 
   return (
     <div className="space-y-6">
@@ -34,6 +34,8 @@ export default async function SubmissionsPage() {
       <SubmissionsClient
         initialSubmissions={submissions}
         initialPdfDrafts={pdfDrafts}
+        pdfQueueError={pdfQueueError}
+        submissionQueueError={submissionQueueError}
         staffTier={staff.tier}
       />
     </div>

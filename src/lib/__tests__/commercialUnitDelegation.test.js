@@ -59,14 +59,16 @@ describe("Commercial Unit Operators & Tenant Ecosystem Contract", () => {
 
   it("delegate route GET and POST handle unit-specific operator requests", () => {
     const src = read("src/app/api/dashboard/units/delegate/route.js");
+    const coordinatorSrc = read("src/lib/unitDelegationEdit.js");
     // GET checks for both unassigned units and operator_request CRM activities
     expect(src).toContain("operator_request");
     expect(src).toContain("requestedUnitId");
     expect(src).toContain("requestedUnitName");
+    expect(src).toContain("applyUnitDelegation");
 
-    // POST checks resolution via status and supports default unitId from request
-    expect(src).toContain("deal.status !== \"pending\" && deal.status !== \"connected\"");
-    expect(src).toContain("effectiveUnitIds");
+    // Coordinator checks resolution via status and supports default unitId from request
+    expect(coordinatorSrc).toContain("deal.status !== \"pending\" && deal.status !== \"connected\"");
+    expect(coordinatorSrc).toContain("effectiveUnitIds");
   });
 
   it("OperatorMode connects to Operations Inbox and informs commercial operators", () => {

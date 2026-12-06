@@ -128,7 +128,7 @@ export default function BoardPodium({ headingLevel = 2 }) {
                 onClick={() => setCategory(c)}
                 aria-pressed={isActive}
               >
-                <span>{c === "All" ? "All Spaces" : c}</span>
+                {c === "All" ? "All Spaces" : c}
                 <span className="orbit-filter-count">{count}</span>
               </button>
             );

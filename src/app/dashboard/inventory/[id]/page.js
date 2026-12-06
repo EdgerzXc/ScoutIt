@@ -10,11 +10,12 @@ import InventoryGridManager from "../../../../components/dashboard/InventoryGrid
 import DelegationRequests from "../../../../components/dashboard/DelegationRequests";
 import { getSession } from "../../../../lib/authClient";
 import { getCurrentTier as getFallbackTier } from "@/lib/entitlements";
+import UnitSaveFeedback from "@/components/dashboard/UnitSaveFeedback";
 
 function InventoryInner({ params }) {
   const router = useRouter();
   const { id } = use(params);
-  const { listings, addToast, getCurrentTier } = useDashboard();
+  const { listings, getCurrentTier } = useDashboard();
   
   useEffect(() => {
     if (listings.length > 0 && !listings.find(l => String(l.id) === String(id))) {
@@ -29,8 +30,13 @@ function InventoryInner({ params }) {
   // State must be above early return
   const [localUnits, setLocalUnits] = useState([]);
   const [unitsLoaded, setUnitsLoaded] = useState(false);
+  const [loadedForId, setLoadedForId] = useState(null);
   // Save lifecycle for the button animation: idle → saving → saved → idle (or error)
   const [saveState, setSaveState] = useState("idle");
+  const [reviewRequired, setReviewRequired] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const blockedRef = useRef(false);
+  const mountedRef = useRef(true);
   const autoSaveTimeout = useRef(null);
   const savedResetTimeout = useRef(null);
 
@@ -63,43 +69,57 @@ function InventoryInner({ params }) {
   // accept stamps operator_id on units this page is currently showing.
   const fetchUnits = useCallback(async ({ silent = false } = {}) => {
     if (!listingRef.current) return;
+    const target = listingRef.current;
     try {
       const { data: { session } } = await getSession();
       const token = session?.access_token;
-      const params = new URLSearchParams({ propertyId: listingRef.current.id });
+      if (!token || session.user?.id !== target.ownerId) throw new Error("Session changed");
+      const params = new URLSearchParams({ propertyId: target.id });
 
       const res = await fetch(`/api/dashboard/units?${params.toString()}`, {
         headers: { Authorization: token ? `Bearer ${token}` : "" },
       });
       const data = await res.json();
-      if (res.ok) {
-        setLocalUnits(data.units || []);
-      } else if (!silent) {
-        console.error("Failed to load units", data.error);
-        addToast("Couldn't load units: check your connection.", "❌");
-      }
+      const active = await getSession();
+      if (listingRef.current?.id !== target.id || active.data.session?.user?.id !== target.ownerId) return;
+      if (!res.ok || !Array.isArray(data.units)) throw new Error("Inventory unavailable");
+      localUnitsRef.current = data.units;
+      setLocalUnits(data.units);
+      blockedRef.current = Boolean(data.reviewRequired);
+      setReviewRequired(blockedRef.current);
+      setSaveState(blockedRef.current ? "review" : "idle");
+      setFeedback(blockedRef.current ? "This inventory needs staff review before another save." : "");
     } catch (e) {
       if (!silent) console.error("Failed to load units", e);
+      if (listingRef.current?.id !== target.id) return;
+      blockedRef.current = true;
+      setReviewRequired(true);
+      setFeedback("Could not confirm the saved inventory. Reload it before making changes.");
     } finally {
-      setUnitsLoaded(true);
+      if (listingRef.current?.id === target.id) {setLoadedForId(target.id); setUnitsLoaded(true);}
     }
-  }, [addToast]);
+  }, []);
 
   useEffect(() => {
     if (!listing || initializedForId.current === id) return;
     initializedForId.current = id;
+    localUnitsRef.current = [];
+    setLocalUnits([]);
+    blockedRef.current = true;
     fetchUnits();
   }, [listing, id, fetchUnits]);
 
   // Clear pending timers on unmount so we never set state on a dead component.
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (autoSaveTimeout.current) clearTimeout(autoSaveTimeout.current);
       if (savedResetTimeout.current) clearTimeout(savedResetTimeout.current);
     };
   }, []);
 
-  if (!listing || !unitsLoaded) {
+  if (!listing || !unitsLoaded || loadedForId !== listing.id) {
     return (
       <div className="min-h-screen bg-background pt-24 pb-12 px-6" aria-busy="true" aria-label="Loading inventory">
         <div className="max-w-5xl mx-auto space-y-6 animate-pulse" aria-hidden="true">
@@ -120,6 +140,7 @@ function InventoryInner({ params }) {
   // Writes to the real property_units table via /api/dashboard/units, not the
   // legacy details.units_inventory blob — see SCOUTIT_MASTER_BUILD_SPEC.md §9.
   const persist = async (units) => {
+    if (blockedRef.current || !mountedRef.current) return false;
     // A save is already in flight: don't fire a concurrent request (it could
     // resend not-yet-reconciled temp ids and insert duplicate rows). Record
     // that another save is wanted; the in-flight one will pick up the latest
@@ -136,9 +157,11 @@ function InventoryInner({ params }) {
     setSaveState("saving");
 
     let ok = false;
+    const target = listingRef.current;
     try {
       const { data: { session } } = await getSession();
       const token = session?.access_token;
+      if (!token || session.user?.id !== target.ownerId) throw new Error("Session changed");
       const res = await fetch("/api/dashboard/units", {
         method: "POST",
         headers: {
@@ -146,43 +169,51 @@ function InventoryInner({ params }) {
           Authorization: token ? `Bearer ${token}` : "",
         },
         body: JSON.stringify({
-          propertyId: listingRef.current.id,
+          propertyId: target.id,
           units,
         }),
       });
       const data = await res.json();
+      const active = await getSession();
+      if (listingRef.current?.id !== target.id || active.data.session?.user?.id !== target.ownerId) throw new Error("Session changed");
       ok = res.ok && data.success;
       if (ok) {
         // Reconcile: server-assigned real ids replace client temp ids so the
         // next save updates rather than re-inserting these rows.
-        setLocalUnits(data.units || units);
-        if (data.warning) addToast(data.warning, "⚠️");
+        localUnitsRef.current = data.units || units;
+        setLocalUnits(localUnitsRef.current);
       }
+      blockedRef.current = !ok || Boolean(data.reservationPending) || data.retryable === false;
+      setReviewRequired(blockedRef.current);
+      setFeedback(data.warning || (!ok ? data.error || "Could not confirm these changes. Reload saved inventory before another save." : ""));
     } catch (e) {
       console.error("Failed to save inventory", e);
       ok = false;
+      blockedRef.current = true;
+      setReviewRequired(true);
+      setFeedback("Could not confirm these changes. Reload saved inventory before another save.");
     }
 
-    setSaveState(ok ? "saved" : "error");
-    if (!ok) {
-      addToast("Couldn't save your changes: check your connection.", "❌");
-    }
+    setSaveState(blockedRef.current ? "review" : ok ? "saved" : "error");
 
     // Settle the button back to idle after the confirmation has been seen.
-    savedResetTimeout.current = setTimeout(() => setSaveState("idle"), ok ? 1800 : 2800);
+    if (!blockedRef.current) savedResetTimeout.current = setTimeout(() => {if (!blockedRef.current) setSaveState("idle");}, ok ? 1800 : 2800);
 
     isSavingRef.current = false;
-    if (pendingSaveRef.current) {
+    if (pendingSaveRef.current && ok && !blockedRef.current && mountedRef.current) {
       pendingSaveRef.current = false;
       // Re-run against the freshest state, not the (possibly stale) `units`
       // this call closed over.
       persist(localUnitsRef.current);
     }
+    if (blockedRef.current) pendingSaveRef.current = false;
     return ok;
   };
 
   const handleAutoSave = (newUnits) => {
+    localUnitsRef.current = newUnits;
     setLocalUnits(newUnits);
+    if (blockedRef.current) return;
 
     if (autoSaveTimeout.current) {
       clearTimeout(autoSaveTimeout.current);
@@ -221,7 +252,7 @@ function InventoryInner({ params }) {
           <div className="flex flex-col items-stretch md:items-end gap-2">
             <button
               onClick={manualSave}
-              disabled={saveState === 'saving'}
+              disabled={saveState === 'saving' || reviewRequired}
               className={`w-full md:w-auto md:min-w-[150px] min-h-11 text-sm font-working-title font-bold px-6 py-2 rounded-full border transition duration-300 flex items-center justify-center gap-2 ${
                 saveState === 'saving'
                   ? 'bg-surface-variant text-text-muted border-surface-variant cursor-wait'
@@ -244,6 +275,7 @@ function InventoryInner({ params }) {
                 <><AlertTriangle size={15} /> Retry Save</>
               )}
               {saveState === 'idle' && 'Save Changes'}
+              {saveState === 'review' && <><AlertTriangle size={15} /> Review required</>}
             </button>
             <span className={`text-[12px] font-working-title uppercase tracking-wider transition ${
               saveState === 'saved' ? 'text-success' : saveState === 'error' ? 'text-error' : 'text-text-secondary'
@@ -252,11 +284,13 @@ function InventoryInner({ params }) {
               {saveState === 'saved' && 'All changes saved'}
               {saveState === 'error' && "Couldn't save: tap Retry"}
               {saveState === 'idle' && 'Auto-saves as you edit'}
+              {saveState === 'review' && 'Saving paused'}
             </span>
           </div>
         </div>
 
-        {/* Pending operator delegation requests (§9.2) — review above the grid */}
+        <UnitSaveFeedback message={feedback} held={reviewRequired} busy={saveState === "saving"} onReload={() => fetchUnits()} />
+        <fieldset disabled={reviewRequired || saveState === "saving"} className="min-w-0 border-0 p-0 m-0">
         <DelegationRequests
           propertyId={listing.id}
           units={localUnits}
@@ -266,12 +300,13 @@ function InventoryInner({ params }) {
         {/* Grid Manager */}
         <InventoryGridManager
           units={localUnits}
-          onChange={(newUnits) => setLocalUnits(newUnits)}
+          onChange={(newUnits) => {localUnitsRef.current = newUnits; setLocalUnits(newUnits);}}
           onAutoSave={handleAutoSave}
           isPro={isPro}
           propertyId={listing.slug || listing.id}
           property={listing}
         />
+        </fieldset>
 
       </div>
     </div>

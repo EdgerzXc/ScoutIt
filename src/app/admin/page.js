@@ -1,10 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
-import { supabase } from "@/lib/supabaseClient";
 import { Building2, Check, AlertCircle, ShieldCheck, ShieldOff, Sliders, FileText, ShieldAlert, Wallet, GitBranch, Radio } from "lucide-react";
 import IntelStudioPanel from "@/components/intel/IntelStudioPanel";
 import FeatureConsolePanel from "@/components/admin/FeatureConsolePanel";
@@ -14,9 +13,28 @@ import NotificationBroadcastPanel from "@/components/admin/NotificationBroadcast
 import { DashboardProvider } from "@/context/DashboardContext";
 import VerifiedWorkspaceBoundary from "@/components/auth/VerifiedWorkspaceBoundary";
 import { sanitizeError } from "@/lib/sanitizeError";
+import { useSessionActorKey, buildActorAuthHeaders } from "@/lib/useSessionActorKey";
 import InfoTip from "@/components/ui/InfoTip";
 
-function AdminPageInner() {
+function PdfReviewFacts({ reviewedDraft }) {
+  const { listing_details: details = {}, ...summary } = reviewedDraft;
+  return (
+    <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+      {[["summary", summary], ["details", details]].flatMap(([section, facts]) =>
+        Object.entries(facts).map(([key, value]) => (
+          <div key={`${section}-${key}`} className="min-w-0">
+            <dt className="font-mono text-xs uppercase text-text-secondary">{key.replaceAll("_", " ")}</dt>
+            <dd className="break-words">
+              {value == null || value === "" ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value)}
+            </dd>
+          </div>
+        ))
+      )}
+    </dl>
+  );
+}
+
+function AdminPageInner({ actorId }) {
   const [activeTab, setActiveTab] = useState("flags");
   const [pendingProperties, setPendingProperties] = useState([]);
   const [pendingError, setPendingError] = useState(null);
@@ -29,8 +47,15 @@ function AdminPageInner() {
   const [pdfLoading, setPdfLoading] = useState(true);
   const [pdfError, setPdfError] = useState(null);
   const [pdfProcessingId, setPdfProcessingId] = useState(null);
+  const [pdfReview, setPdfReview] = useState(null);
   const [processingId, setProcessingId] = useState(null);
   const [message, setMessage] = useState(null); // { type: 'success' | 'error', text: '' }
+  const messageRef = useRef(null);
+  useEffect(() => {
+    if (!message?.approval) return;
+    messageRef.current?.focus({ preventScroll: true });
+    messageRef.current?.scrollIntoView({ block: "nearest" });
+  }, [message]);
 
   // RA 9646: PRC credential verification queue
   const [prcQueue, setPrcQueue] = useState([]);
@@ -38,9 +63,7 @@ function AdminPageInner() {
   const [prcProcessingId, setPrcProcessingId] = useState(null);
 
   async function authHeaders() {
-    const { data: { session } } = await supabase.auth.getSession();
-    const token = session?.access_token;
-    return { "Content-Type": "application/json", "Authorization": token ? `Bearer ${token}` : "" };
+    return buildActorAuthHeaders(actorId);
   }
 
   async function fetchPrcQueue() {
@@ -120,17 +143,48 @@ function AdminPageInner() {
     }
   }
 
-  async function handleVerifyPdfDraft(propertyId) {
+  async function loadPdfReview(propertyId) {
     setPdfProcessingId(propertyId);
+    setPdfReview(null);
+    setMessage(null);
+    try {
+      const response = await fetch(`/api/admin/pdf-verify?propertyId=${encodeURIComponent(propertyId)}`, { headers: await authHeaders() });
+      const review = await response.json();
+      if (!response.ok) throw new Error(review.error || "Could not open the source PDF.");
+      setPdfReview({ propertyId, ...review, sourceOpened: false });
+    } catch (error) {
+      setMessage({ type: "error", text: sanitizeError(error) });
+    } finally {
+      setPdfProcessingId(null);
+    }
+  }
+
+  async function handleVerifyPdfDraft(propertyId, cleanupOnly, discard = false) {
+    setPdfProcessingId(propertyId);
+    setMessage(null);
     try {
       const res = await fetch("/api/admin/pdf-verify", {
         method: "POST",
         headers: await authHeaders(),
-        body: JSON.stringify({ propertyId }),
+        body: JSON.stringify({
+          propertyId,
+          ...(discard ? { discard: true } : {}),
+          ...(cleanupOnly ? {} : {
+            sourceReviewed: true,
+            sourceVersion: pdfReview?.sourceVersion,
+            reviewedDraft: pdfReview?.reviewedDraft,
+          }),
+        }),
       });
       const result = await res.json();
+      if (res.status === 409 && !cleanupOnly) setPdfReview(null);
       if (!res.ok) throw new Error(result.error || "Could not record the verification.");
-      setMessage({ type: "success", text: "Draft verified against its source document. The owner can now publish." });
+      setPdfReview(null);
+      const text = result.discarded
+        ? result.cleanupPending ? "Discard was recorded. You can retry deleting the stored PDF." : "Source PDF deleted. The listing remains quarantined."
+        : result.cleanupPending ? "The draft is verified. The source PDF is still stored. You can retry deletion."
+          : cleanupOnly ? "Source PDF deleted." : "Draft verified and source PDF deleted. The owner can publish.";
+      setMessage({ type: "success", text });
       await fetchPdfQueue();
     } catch (err) {
       setMessage({ type: "error", text: sanitizeError(err) });
@@ -151,34 +205,32 @@ function AdminPageInner() {
     setMessage(null);
 
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-
       const res = await fetch("/api/admin/approve", {
         method: "POST",
-        headers: { 
-          "Content-Type": "application/json",
-          "Authorization": token ? `Bearer ${token}` : ""
-        },
+        headers: await authHeaders(),
         body: JSON.stringify({ submissionId }),
       });
 
       const result = await res.json();
 
-      if (!res.ok) {
-        throw new Error(result.error || "Failed to approve property.");
+      if (!res.ok || result?.success !== true) {
+        const error = typeof result?.error === "string" ? result.error : "Couldn't approve that property.";
+        setMessage({ type: "error", approval: true, text: result?.publicCachePending
+          ? `${error} Public catalogue refresh is still unconfirmed.`
+          : error });
+        return;
       }
 
-      if (result.warning) {
-        setMessage({ type: "warning", text: `Warning: ${result.warning}. Listing retained in pending queue.` });
-      } else {
-        setMessage({ type: "success", text: "Property approved and synced to Airtable!" });
-        // Remove from list
-        setPendingProperties((prev) => prev.filter((p) => p.id !== submissionId));
-      }
+      setMessage(result.reservationPending
+        ? { type: "warning", approval: true, text: "Property approved. The account publication needs staff review before another listing can publish." +
+          (result.publicCachePending ? " Public catalogue refresh is also unconfirmed." : "") }
+        : result.publicCachePending
+        ? { type: "warning", approval: true, text: "Property approved. The public catalogue refresh is still unconfirmed." }
+        : { type: "success", approval: true, text: "Property approved and published." });
+      setPendingProperties((prev) => prev.filter((p) => p.id !== submissionId));
     } catch (err) {
       console.error(err);
-      setMessage({ type: "error", text: sanitizeError(err, "Couldn't approve that property.") });
+      setMessage({ type: "error", approval: true, text: sanitizeError(err, "Couldn't approve that property.") });
     } finally {
       setProcessingId(null);
     }
@@ -201,7 +253,8 @@ function AdminPageInner() {
         </header>
 
         {message && (
-          <div className={`admin-alert ${message.type}`}>
+          <div ref={messageRef} tabIndex={message.approval ? -1 : undefined}
+            role={message.type === "error" ? "alert" : "status"} className={`admin-alert scroll-mt-24 ${message.type}`}>
             {message.type === 'success' ? <Check size={16} /> : <AlertCircle size={16} />}
             <span>{message.text}</span>
           </div>
@@ -396,7 +449,7 @@ function AdminPageInner() {
                       <div className="submission-actions">
                         <button 
                           className="btn-approve"
-                          disabled={processingId === prop.id}
+                          disabled={processingId !== null}
                           onClick={() => handleApprove(prop.id)}
                         >
                           {processingId === prop.id ? "SYNCING..." : "APPROVE TO AIRTABLE"}
@@ -447,32 +500,55 @@ function AdminPageInner() {
                           {draft.type && <span className="info-tag">{draft.type}</span>}
                           {draft.location && <span className="info-tag">{draft.location}</span>}
                           <span className="info-tag coords">
-                            {draft.pdf_source_url ? "Source attached" : "No source file"}
+                            {draft.sourceAttached ? "Source attached" : "No source file"}
                           </span>
                         </div>
                         <div className="info-meta">
-                          {/* Says what the staff member is attesting to, not just
-                              "approve" — the attestation is the whole point. */}
-                          Compare every field against the owner&apos;s document before verifying.
-                          {draft.pdf_source_url && (
-                            <>
-                              {" "}
-                              <a href={draft.pdf_source_url} target="_blank" rel="noopener noreferrer">
-                                Open source document
-                              </a>
-                            </>
-                          )}
+                          {draft.cleanupPending ? "The staff decision was recorded. Retry source deletion."
+                            : draft.quarantined ? "Processing stopped. Review the quarantine before deleting the source."
+                            : draft.sourceAttached ? "Compare the draft with the source before confirming."
+                            : "A source PDF is required before this draft can be verified."}
                         </div>
+                        {pdfReview?.propertyId === draft.id && (
+                          <div className="mt-3 break-words">
+                            {pdfReview.quarantined ? (
+                              <>
+                                <p>{pdfReview.quarantineReason}</p>
+                                <p>The owner can upload a new file or enter the listing manually. Discarding this source keeps the listing quarantined.</p>
+                              </>
+                            ) : (
+                              <>
+                                <a href={pdfReview.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-accent underline"
+                                  onClick={() => setPdfReview((review) => ({ ...review, sourceOpened: true }))}>
+                                  Download source PDF
+                                </a>
+                                <PdfReviewFacts reviewedDraft={pdfReview.reviewedDraft} />
+                              </>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div className="submission-actions">
-                        <button
-                          className="btn-approve"
-                          disabled={pdfProcessingId === draft.id}
-                          onClick={() => handleVerifyPdfDraft(draft.id)}
-                        >
-                          {pdfProcessingId === draft.id ? "RECORDING..." : "VERIFIED AGAINST SOURCE"}
-                        </button>
+                        {draft.cleanupPending ? (
+                          <button type="button" className="btn-approve" disabled={Boolean(pdfProcessingId)}
+                            onClick={() => handleVerifyPdfDraft(draft.id, true, draft.quarantined)}>
+                            Retry PDF deletion
+                          </button>
+                        ) : draft.sourceAttached && (
+                          <>
+                            <button type="button" className="btn-approve" disabled={Boolean(pdfProcessingId)}
+                              onClick={() => loadPdfReview(draft.id)}>
+                              {draft.quarantined ? "Review quarantine" : pdfReview?.propertyId === draft.id ? "Refresh source link" : "Review draft and PDF"}
+                            </button>
+                            {pdfReview?.propertyId === draft.id && (
+                              <button type="button" className="btn-approve" disabled={Boolean(pdfProcessingId) || (!pdfReview.quarantined && !pdfReview.sourceOpened)}
+                                onClick={() => handleVerifyPdfDraft(draft.id, false, pdfReview.quarantined)}>
+                                {pdfReview.quarantined ? "Record discard and delete PDF" : "Confirm review and delete PDF"}
+                              </button>
+                            )}
+                          </>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -925,11 +1001,18 @@ function AdminPageInner() {
   );
 }
 
+function AdminActorWorkspace() {
+  const actorId = useSessionActorKey();
+  return actorId
+    ? <AdminPageInner key={actorId} actorId={actorId} />
+    : <div role="status" className="p-8 text-text-secondary">Verifying session…</div>;
+}
+
 export default function AdminPage() {
   return (
     <DashboardProvider>
       <VerifiedWorkspaceBoundary>
-        <AdminPageInner />
+        <AdminActorWorkspace />
       </VerifiedWorkspaceBoundary>
     </DashboardProvider>
   );

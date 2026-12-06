@@ -2,9 +2,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 
+const DEAL_UUID = "60000000-0000-4000-8000-000000000001";
+const PROP_UUID = "30000000-0000-4000-8000-000000000001";
+const UNIT_UUID = "40000000-0000-4000-8000-000000000001";
+
 const state = vi.hoisted(() => ({
-  unitRollbacks: [],
+  unitWrites: [],
   dealUpdates: [],
+  rpcCalls: [],
 }));
 
 vi.mock("@supabase/supabase-js", () => ({
@@ -34,6 +39,15 @@ vi.mock("@/lib/crmActivity", () => ({
 
 vi.mock("@/lib/supabaseAdmin", () => ({
   supabaseAdmin: {
+    rpc: async (name, args) => {
+      state.rpcCalls.push([name, args]);
+      if (name === "begin_owner_publication") return { data: "reserved" };
+      if (name === "update_owner_publication_attempt") return { data: true };
+      if (name === "apply_unit_delegation") {
+        return { error: { message: "simulated atomic delegation RPC unavailability" } };
+      }
+      return { data: null, error: null };
+    },
     from: (table) => {
       if (table === "user_profiles") {
         return {
@@ -41,8 +55,9 @@ vi.mock("@/lib/supabaseAdmin", () => ({
             eq: () => ({
               maybeSingle: async () => ({
                 data: {
-                  role: "owner",
-                  active_roles: ["owner"],
+                  id: "op-1",
+                  role: "operator",
+                  active_roles: ["operator"],
                   provider_type: null,
                   subscription_tier: "starry",
                 },
@@ -92,8 +107,8 @@ vi.mock("@/lib/supabaseAdmin", () => ({
         return {
           select: () => ({
             eq: () => ({
-              single: async () => ({
-                data: { id: "deal-1", property_id: "prop-1", buyer_id: "op-1", unit_id: null, status: "pending", pitch_message: "Operate" },
+              maybeSingle: async () => ({
+                data: { id: DEAL_UUID, property_id: PROP_UUID, buyer_id: "op-1", unit_id: null, status: "pending", pitch_message: "Operate" },
                 error: null,
               }),
             }),
@@ -110,8 +125,21 @@ vi.mock("@/lib/supabaseAdmin", () => ({
         return {
           select: () => ({
             eq: () => ({
-              single: async () => ({
-                data: { id: "prop-1", owner_id: "owner-1", slug: "tower-1", canonical_slug: "tower-1", title: "Tower 1", pipeline_status: "approved" },
+              maybeSingle: async () => ({
+                data: {
+                  id: PROP_UUID,
+                  owner_id: "owner-1",
+                  slug: "tower-1",
+                  canonical_slug: "tower-1",
+                  publication_external_record_id: "recTower1",
+                  title: "Tower 1",
+                  pipeline_status: "approved",
+                  lifecycle_state: "live",
+                  publication_sync_state: null,
+                  publication_sync_attempt_id: null,
+                  publication_sync_started_at: null,
+                  publication_sync_error: null,
+                },
                 error: null,
               }),
             }),
@@ -121,17 +149,31 @@ vi.mock("@/lib/supabaseAdmin", () => ({
       if (table === "property_units") {
         return {
           select: () => ({
-            in: async () => ({
-              data: [{ id: "unit-1", property_id: "prop-1", operator_id: null }],
-              error: null,
+            eq: () => ({
+              order: async () => ({
+                data: [{ id: UNIT_UUID, property_id: PROP_UUID, operator_id: null, updated_at: "2026-12-01T00:00:00.000Z" }],
+                error: null,
+              }),
             }),
           }),
-          update: (payload) => ({
-            in: async () => ({ error: null }),
-            eq: async (col, val) => {
-              state.unitRollbacks.push({ col, val, operator_id: payload.operator_id });
-              return { error: null };
-            },
+          update: (payload) => {
+            state.unitWrites.push(payload);
+            return { error: null };
+          },
+        };
+      }
+      if (table === "crm_activity_log") {
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: () => ({
+                eq: () => ({
+                  eq: () => ({
+                    limit: async () => ({ data: [{ id: "act-1" }], error: null }),
+                  }),
+                }),
+              }),
+            }),
           }),
         };
       }
@@ -146,8 +188,9 @@ const { GET: getWallet } = await import("@/app/api/wallet/route");
 const { POST: delegateUnits } = await import("@/app/api/dashboard/units/delegate/route");
 
 beforeEach(() => {
-  state.unitRollbacks = [];
+  state.unitWrites = [];
   state.dealUpdates = [];
+  state.rpcCalls = [];
 });
 
 describe("Connects, Claims & Property Handoff logic fixes", () => {
@@ -178,11 +221,15 @@ describe("Connects, Claims & Property Handoff logic fixes", () => {
     }
   });
 
-  it("rolls back property_units.operator_id when updating the deal fails in POST /api/dashboard/units/delegate", async () => {
+  it("delegates atomically through apply_unit_delegation and fails closed with zero direct unit or deal writes when unavailable", async () => {
     const origUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const origKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const origAirtableKey = process.env.AIRTABLE_API_KEY;
+    const origAirtableBase = process.env.AIRTABLE_BASE_ID;
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-test-key";
+    process.env.AIRTABLE_API_KEY = "test-airtable-key";
+    process.env.AIRTABLE_BASE_ID = "appTest";
     try {
       const res = await delegateUnits(
         new Request("https://www.scoutit.space/api/dashboard/units/delegate", {
@@ -191,14 +238,18 @@ describe("Connects, Claims & Property Handoff logic fixes", () => {
             "Content-Type": "application/json",
             Authorization: "Bearer valid-token",
           },
-          body: JSON.stringify({ dealId: "deal-1", unitIds: ["unit-1"], action: "accept" }),
+          body: JSON.stringify({ dealId: DEAL_UUID, unitIds: [UNIT_UUID], action: "accept" }),
         })
       );
-      expect(res.status).toBe(500);
-      expect(state.unitRollbacks).toEqual([{ col: "id", val: "unit-1", operator_id: null }]);
+      expect(res.status).toBe(503);
+      expect(state.unitWrites).toHaveLength(0);
+      expect(state.dealUpdates).toHaveLength(0);
+      expect(state.rpcCalls.some(([name]) => name === "apply_unit_delegation")).toBe(true);
     } finally {
       process.env.NEXT_PUBLIC_SUPABASE_URL = origUrl;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = origKey;
+      process.env.AIRTABLE_API_KEY = origAirtableKey;
+      process.env.AIRTABLE_BASE_ID = origAirtableBase;
     }
   });
 });

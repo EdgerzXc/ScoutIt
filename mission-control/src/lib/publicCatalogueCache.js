@@ -11,8 +11,8 @@ import "server-only";
  *
  * This talks to Upstash over its REST API with `fetch` rather than adding
  * `@upstash/redis` to this app, matching how `airtable.js` here already speaks
- * to a service the main app uses a client for. It clears only the one key the
- * main app owns; it never writes.
+ * to a service the main app uses a client for. A withdrawal advances the
+ * shared cache generation and clears the current and last-good snapshots.
  *
  * The main app also holds a 60-second in-process copy. That layer cannot be
  * reached from another deployment and is deliberately not chased: it expires on
@@ -21,6 +21,11 @@ import "server-only";
 
 const CMS_BUNDLE_KEY = "cms_bundle";
 const CMS_GENERATION_KEY = "cms_bundle_generation";
+const CMS_LAST_GOOD_KEY = "cms_bundle_last_good";
+const INVALIDATE_WITHDRAWAL_SCRIPT = `
+  redis.call('INCR', KEYS[1])
+  return redis.call('DEL', KEYS[2], KEYS[3])
+`;
 
 /**
  * Drop the public catalogue cache.
@@ -34,7 +39,7 @@ const CMS_GENERATION_KEY = "cms_bundle_generation";
  *
  * @returns {Promise<{purged: boolean, detail: string}>}
  */
-export async function purgePublicCatalogueCache() {
+export async function purgePublicCatalogueCache({ withdrawal = false } = {}) {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
 
@@ -49,6 +54,19 @@ export async function purgePublicCatalogueCache() {
 
   try {
     const baseUrl = url.replace(/\/$/, "");
+    if (withdrawal) {
+      const response = await fetch(baseUrl, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(["EVAL", INVALIDATE_WITHDRAWAL_SCRIPT, 3, CMS_GENERATION_KEY, CMS_BUNDLE_KEY, CMS_LAST_GOOD_KEY]),
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(2500),
+      });
+      const result = await response.json().catch(() => null);
+      const confirmed = response.ok && !result?.error && Number.isInteger(result?.result);
+      return { purged: confirmed, detail: confirmed ? "Public catalogue and fallback cleared." : "Upstash did not confirm the withdrawal purge." };
+    }
     const generation = await fetch(`${baseUrl}/incr/${CMS_GENERATION_KEY}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },

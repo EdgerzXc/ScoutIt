@@ -14,9 +14,13 @@ let updateResult = { data: null, error: null };
 let insertResult = { data: null, error: null };
 let customDownloadHandler = null;
 let customAssimilateHandler = null;
+let extractedPdfText;
+let reservationResult;
+let finalizationResult;
 
 function makeQueryBuilder() {
   let isCountQuery = false;
+  let ownerFilter;
   const builder = {
     select(fields, opts) {
       dbLog.push(["select", fields, opts]);
@@ -33,6 +37,7 @@ function makeQueryBuilder() {
     },
     eq(col, val) {
       dbLog.push(["eq", col, val]);
+      if (col === "owner_id") ownerFilter = val;
       return builder;
     },
     lte(col, val) {
@@ -55,11 +60,14 @@ function makeQueryBuilder() {
       return Promise.resolve(insertResult);
     },
     maybeSingle() {
+      if (ownerFilter && queryResult.data?.owner_id && queryResult.data.owner_id !== ownerFilter) {
+        return Promise.resolve({ data: null, error: null });
+      }
       return Promise.resolve(queryResult);
     },
     then(onFulfilled, onRejected) {
       if (isCountQuery) {
-        return Promise.resolve({ count: queryResult.count, error: null }).then(onFulfilled, onRejected);
+        return Promise.resolve({ count: queryResult.count, error: queryResult.countError || null }).then(onFulfilled, onRejected);
       }
       if (Array.isArray(queryResult.data)) {
         return Promise.resolve({ data: queryResult.data, error: null }).then(onFulfilled, onRejected);
@@ -75,6 +83,7 @@ function makeQueryBuilder() {
 }
 
 const mockStorage = {
+  getBucket: async () => ({ data: { id: "property-documents-temp", public: false, file_size_limit: 25 * 1024 * 1024, allowed_mime_types: ["application/pdf"] } }),
   from(bucket) {
     storageLog.push(["from", bucket]);
     return {
@@ -101,6 +110,10 @@ const mockStorage = {
 };
 
 const mockAdminClient = {
+  rpc(name, args) {
+    dbLog.push(["rpc", name, args]);
+    return Promise.resolve(name === "reserve_property_pdf_upload" ? reservationResult : finalizationResult);
+  },
   from(table) {
     dbLog.push(["from", table]);
     return makeQueryBuilder();
@@ -140,7 +153,7 @@ vi.mock("unpdf", () => ({
     return {};
   },
   extractText: async () => ({
-    text: "Sample Commercial Office Building in BGC Taguig. Price: 15000000. Floor: 350 sqm.",
+    text: extractedPdfText,
     totalPages: 2,
   }),
 }));
@@ -190,6 +203,8 @@ describe("Property Listing Queue · Intake & Status", () => {
       },
       error: null,
     };
+    reservationResult = { data: "10000000-0000-4000-8000-000000000001", error: null };
+    finalizationResult = { data: { propertyId: "prop-new-1", created: true }, error: null };
   });
 
   it("intake rejects unauthenticated requests", async () => {
@@ -199,6 +214,16 @@ describe("Property Listing Queue · Intake & Status", () => {
     });
     const res = await intakeRoute.POST(req);
     expect(res.status).toBe(401);
+  });
+
+  it("does not upload a PDF if the owner queue limit cannot be checked", async () => {
+    queryResult.countError = { code: "PGRST001" };
+    const req = new Request("https://scoutit.space/api/properties/queue/intake", { method: "POST" });
+
+    const res = await intakeRoute.POST(req);
+
+    expect(res.status).toBe(503);
+    expect(storageLog).toEqual([]);
   });
 
   it("intake accepts a valid PDF, stores it temporarily, registers queue, and notifies owner of queue number", async () => {
@@ -227,7 +252,34 @@ describe("Property Listing Queue · Intake & Status", () => {
     expect(notificationLog[0].notificationType).toBe("property_drafting");
 
     // Verify storage upload occurred
-    expect(storageLog.some(([op, bucket]) => op === "from" && bucket === "property_photos")).toBe(true);
+    expect(storageLog.filter(([op]) => op === "from")).toEqual([["from", "property-documents-temp"]]);
+    expect(dbLog.some(([op]) => op === "insert")).toBe(false);
+    expect(dbLog.filter(([op]) => op === "rpc").map(([, name]) => name)).toEqual([
+      "reserve_property_pdf_upload", "finalize_property_pdf_upload",
+    ]);
+  });
+
+  it("rejects a lost admission race before uploading any bytes", async () => {
+    reservationResult = { data: null, error: null };
+    const res = await intakeRoute.POST(new Request("https://scoutit.space/api/properties/queue/intake", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fileBase64: Buffer.from("%PDF-1.4 sample").toString("base64"), filename: "brochure.pdf" }),
+    }));
+    expect(res.status).toBe(429);
+    expect(storageLog).toEqual([]);
+    expect(dbLog.filter(([op]) => op === "rpc")).toHaveLength(1);
+  });
+
+  it("preserves the source when finalization returns an uncertain result", async () => {
+    finalizationResult = { data: null, error: { code: "connection_lost" } };
+    const res = await intakeRoute.POST(new Request("https://scoutit.space/api/properties/queue/intake", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fileBase64: Buffer.from("%PDF-1.4 sample").toString("base64"), filename: "brochure.pdf" }),
+    }));
+    expect(res.status).toBe(503);
+    expect(storageLog.some(([op]) => op === "upload")).toBe(true);
+    expect(storageRemoveCalls).toEqual([]);
+    expect(notificationLog).toEqual([]);
   });
 
   it("status reports in-queue position when listing is in ai_drafting", async () => {
@@ -273,9 +325,19 @@ describe("Property Listing Queue · Intake & Status", () => {
     expect(body.isDone).toBe(true);
     expect(body.pipelineStatus).toBe("pending");
   });
+
+  it("returns the same missing status for another owner's draft", async () => {
+    queryResult.data = { id: "prop-new-1", owner_id: "another-owner", pipeline_status: "pending" };
+    const req = new Request("https://scoutit.space/api/properties/queue/status?propertyId=prop-new-1");
+
+    const res = await statusRoute.GET(req);
+
+    expect(res.status).toBe(404);
+    expect(dbLog).toContainEqual(["eq", "owner_id", mockUserId]);
+  });
 });
 
-describe("Property Listing Queue · Processing & Single-Use Deletion Policy", () => {
+describe("Property Listing Queue · Processing and source retention", () => {
   beforeEach(() => {
     storageLog.length = 0;
     dbLog.length = 0;
@@ -284,6 +346,7 @@ describe("Property Listing Queue · Processing & Single-Use Deletion Policy", ()
     mockUserId = "test-owner-123";
     customDownloadHandler = null;
     customAssimilateHandler = null;
+    extractedPdfText = "Sample Commercial Office Building in BGC Taguig. Price: 15000000. Floor: 350 sqm.";
     queryResult = {
       data: {
         id: "prop-123",
@@ -301,7 +364,42 @@ describe("Property Listing Queue · Processing & Single-Use Deletion Policy", ()
     };
   });
 
-  it("downloads the PDF once, updates listing to pending with pdf_verified: false, deletes PDF from storage, and notifies owner", async () => {
+  it("rejects a signed-out process request before querying the queue", async () => {
+    mockUserId = null;
+    const req = new Request("https://scoutit.space/api/properties/queue/process", { method: "POST" });
+
+    const res = await processRoute.POST(req);
+
+    expect(res.status).toBe(401);
+    expect(dbLog).toEqual([]);
+    expect(storageLog).toEqual([]);
+  });
+
+  it("requires an explicit property ID for a non-staff owner", async () => {
+    const req = new Request("https://scoutit.space/api/properties/queue/process", { method: "POST" });
+
+    const res = await processRoute.POST(req);
+
+    expect(res.status).toBe(400);
+    expect(dbLog).toEqual([]);
+  });
+
+  it("does not read or mutate another owner's document", async () => {
+    mockUserId = "another-owner";
+    const req = new Request("https://scoutit.space/api/properties/queue/process", {
+      method: "POST",
+      body: JSON.stringify({ propertyId: "prop-123" }),
+    });
+
+    const res = await processRoute.POST(req);
+
+    expect(await res.json()).toMatchObject({ processed: 0 });
+    expect(dbLog).toContainEqual(["eq", "owner_id", "another-owner"]);
+    expect(dbLog.some(([op]) => op === "update")).toBe(false);
+    expect(storageLog).toEqual([]);
+  });
+
+  it("prepares the pending draft and retains its source for staff review", async () => {
     const req = new Request("https://scoutit.space/api/properties/queue/process", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -314,21 +412,20 @@ describe("Property Listing Queue · Processing & Single-Use Deletion Policy", ()
 
     expect(body.success).toBe(true);
     expect(body.done).toBe(true);
-    expect(body.deletedPdf).toBe(true);
+    expect(body.deletedPdf).toBe(false);
     expect(body.pdf_verified).toBe(false);
 
     // Verify single-use download happened
     expect(storageLog.some(([op]) => op === "download")).toBe(true);
 
-    // Verify CRITICAL REQUIREMENT: PDF file was permanently deleted from storage
-    expect(storageRemoveCalls).toContain("temp_queue_docs/test-owner-123/123_deck.pdf");
+    expect(storageRemoveCalls).toEqual([]);
 
     // Verify DB update transitioned pipeline_status to 'pending' with pdf_verified: false
     const updateOps = dbLog.filter(([op]) => op === "update");
     expect(updateOps.length).toBeGreaterThan(0);
     const finalPatch = updateOps[updateOps.length - 1][1];
     expect(finalPatch.pipeline_status).toBe("pending");
-    expect(finalPatch.pdf_source_url).toBe(null);
+    expect(finalPatch.pdf_source_url).toBe("temp_queue_docs/test-owner-123/123_deck.pdf");
     expect(finalPatch.pdf_verified).toBe(false); // A-302: Human verification required
     expect(finalPatch.details?.pdf_verification_required).toBe(true);
     expect(finalPatch.title).toBe("Prime BGC Commercial Tower");
@@ -340,7 +437,7 @@ describe("Property Listing Queue · Processing & Single-Use Deletion Policy", ()
     expect(notificationLog[0].userId).toBe("test-owner-123");
   });
 
-  it("quarantines corrupt PDF, purges temporary file, and unblocks queue", async () => {
+  it("quarantines a corrupt PDF and retains its source for staff", async () => {
     // Return corrupt bytes missing %PDF header
     customDownloadHandler = () => {
       const corruptBlob = new Blob(["THIS IS CORRUPT NOT A VALID PDF AT ALL"], { type: "application/pdf" });
@@ -361,14 +458,30 @@ describe("Property Listing Queue · Processing & Single-Use Deletion Policy", ()
     expect(body.quarantined).toBe(true);
     expect(body.reason).toBe("corrupt_pdf");
 
-    // Verify corrupt file was deleted from storage
-    expect(storageRemoveCalls).toContain("temp_queue_docs/test-owner-123/123_deck.pdf");
+    expect(storageRemoveCalls).toEqual([]);
 
     // Verify status was transitioned to quarantined
     const updateOps = dbLog.filter(([op]) => op === "update");
     const quarantinePatch = updateOps[updateOps.length - 1][1];
     expect(quarantinePatch.pipeline_status).toBe("quarantined");
     expect(quarantinePatch.details?.quarantine_reason).toBe("corrupt_pdf");
+  });
+
+  it("does not create a listing draft from an image-only PDF", async () => {
+    extractedPdfText = "   ";
+    customAssimilateHandler = vi.fn();
+    const req = new Request("https://scoutit.space/api/properties/queue/process", {
+      method: "POST",
+      body: JSON.stringify({ propertyId: "prop-123" }),
+    });
+
+    const res = await processRoute.POST(req);
+
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ reason: "no_readable_text", quarantined: true });
+    expect(customAssimilateHandler).not.toHaveBeenCalled();
+    expect(storageRemoveCalls).toEqual([]);
+    expect(dbLog.filter(([op]) => op === "update").at(-1)[1].pipeline_status).toBe("quarantined");
   });
 
   it("quarantines oversize PDF (> 25 MB) without memory buffering", async () => {
@@ -395,8 +508,7 @@ describe("Property Listing Queue · Processing & Single-Use Deletion Policy", ()
     expect(body.quarantined).toBe(true);
     expect(body.reason).toBe("pdf_oversize");
 
-    // Verify storage was purged
-    expect(storageRemoveCalls).toContain("temp_queue_docs/test-owner-123/123_deck.pdf");
+    expect(storageRemoveCalls).toEqual([]);
 
     // Verify status is quarantined
     const updateOps = dbLog.filter(([op]) => op === "update");
@@ -420,5 +532,6 @@ describe("Property Listing Queue · Processing & Single-Use Deletion Policy", ()
 
     expect(body.quarantined).toBe(true);
     expect(body.reason).toBe("max_retries_exceeded");
+    expect(storageRemoveCalls).toEqual([]);
   });
 });

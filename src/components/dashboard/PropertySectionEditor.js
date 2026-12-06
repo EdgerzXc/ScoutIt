@@ -25,7 +25,7 @@
 // iOS does not zoom on focus.
 // ═══════════════════════════════════════════════════════════════
 
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { groupFields, VISIBILITY } from "@/lib/propertyFieldRegistry";
 
 const EMPTY_DETAILS = {};
@@ -47,6 +47,17 @@ export default function PropertySectionEditor({
   const [draft, setDraft] = useState({});
   const [savingSection, setSavingSection] = useState(null);
   const [status, setStatus] = useState({});
+  const resultNodes = useRef(new Map());
+  const latestResult = useRef(null);
+
+  useEffect(() => {
+    const note = resultNodes.current.get(latestResult.current);
+    if (!note) return;
+    const bounds = note.getBoundingClientRect();
+    if (bounds.top < 0 || bounds.bottom > window.innerHeight - 48) {
+      note.scrollIntoView({ block: "center" });
+    }
+  }, [status]);
 
   // Group the keys this property actually has. Category filtering happens in
   // the registry so this component holds no field knowledge of its own.
@@ -100,9 +111,10 @@ export default function PropertySectionEditor({
           body: JSON.stringify({ id: property.id, details: payload }),
         });
         json = await res.json();
-        if (!res.ok) throw new Error(json.error || "Save failed");
+        if (!res.ok || json?.success !== true) throw new Error(json?.error || "Could not save this section.");
       }
 
+      latestResult.current = sectionName;
       setStatus((s) => ({
         ...s,
         // A warning is not a failure — the data saved, the public mirror lagged.
@@ -111,7 +123,9 @@ export default function PropertySectionEditor({
       // Clear only this section from the draft so other unsaved edits survive.
       setDraft((d) => {
         const next = { ...d };
-        for (const field of fields) delete next[field.key];
+        for (const field of fields) {
+          if (Object.hasOwn(payload, field.key) && d[field.key] === payload[field.key]) delete next[field.key];
+        }
         return next;
       });
       const updatedProperty =
@@ -119,6 +133,7 @@ export default function PropertySectionEditor({
       onUpdated?.(updatedProperty);
       onSaved?.(updatedProperty);
     } catch (err) {
+      latestResult.current = sectionName;
       setStatus((s) => ({ ...s, [sectionName]: { ok: false, message: err.message } }));
     } finally {
       setSavingSection(null);
@@ -149,7 +164,7 @@ export default function PropertySectionEditor({
               <h3>{staffOnly ? "Staff only (never public)" : sectionName}</h3>
               <button
                 type="button"
-                disabled={!dirty || savingSection === sectionName}
+                disabled={!dirty || savingSection !== null}
                 onClick={() => saveSection(sectionName, fields)}
               >
                 {savingSection === sectionName ? "Saving…" : dirty ? "Save section" : "Saved"}
@@ -157,7 +172,14 @@ export default function PropertySectionEditor({
             </header>
 
             {state && (
-              <p className={state.ok ? "msg ok" : "msg err"} role="status">
+              <p
+                ref={(node) => {
+                  if (node) resultNodes.current.set(sectionName, node);
+                  else resultNodes.current.delete(sectionName);
+                }}
+                className={state.ok ? "msg ok" : "msg err"}
+                role={state.ok ? "status" : "alert"}
+              >
                 {state.message}
               </p>
             )}

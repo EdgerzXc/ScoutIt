@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
+import { getPdfPublicationBlock } from "@/lib/propertyPdfReview";
 import {
   insertProperty,
+  deletePropertyById,
   isAirtableAmbiguousRecordError,
   isAirtableRecordConflictError,
   isAirtableRecordNotFoundError,
@@ -14,6 +17,8 @@ import {
   buildFirstPublicationUpdate,
   buildWithdrawUpdate,
   getActiveListingCap,
+  getPublicationBinding,
+  matchPublicationSnapshot,
   normalizeLifecycleState,
   PROPERTY_LIFECYCLE_STATES,
 } from "@/lib/propertyLifecycle";
@@ -24,6 +29,9 @@ import { recordHistoricalSlug } from "@/lib/propertyRedirects";
 import { recordSystemEvent } from "@/lib/systemEvents";
 import { createRateLimiter } from "@/lib/rateLimit";
 import { clientIp } from "@/lib/clientIp";
+import { parsePointToLatLng } from "@/lib/geoPoint.mjs";
+import { isReservedPublicationAddress } from "@/lib/publicationAddress";
+import { reservePublicationAccount } from "@/lib/publicationAccount.mjs";
 
 export const checkPublishRate = createRateLimiter({
   limit: 20,
@@ -31,9 +39,8 @@ export const checkPublishRate = createRateLimiter({
   maxKeys: 10_000,
 });
 
-// Tracks Airtable records created during publish so a retry after a failed
-// Supabase status write converges on the same Airtable record instead of
-// inserting a duplicate, and prevents cross-owner title collisions in-process.
+// These process-local hints supplement the durable account reservation.
+// Uncertain writes remain held even when the next request reaches another worker.
 const recentPublishBindings = new Map();
 const committedPublicListings = new Map();
 
@@ -47,6 +54,23 @@ function normalizeSlugKey(slug) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+async function saveOwnedPublicationState(snapshot, ownerId, changes) {
+  let query = matchPublicationSnapshot(supabaseAdmin.from("properties").update(changes)
+    .eq("id", snapshot.id).eq("owner_id", ownerId), snapshot);
+  for (const name of ["title", "location", "type", "space_category", "price", "moderation_status", "archived_at",
+    "published_at", "canonical_slug_locked_at", "creation_source", "pdf_verified", "pdf_source_url",
+    "last_verified_date", "lister_relationship", "coordinates"]) {
+    if (!Object.hasOwn(snapshot, name)) continue;
+    query = snapshot[name] == null ? query.is(name, null) : query.eq(name, snapshot[name]);
+  }
+  for (const name of ["details", "owner_claim_agreed"]) {
+    if (!Object.hasOwn(snapshot, name)) continue;
+    query = snapshot[name] == null ? query.is(name, null) : query.filter(name, "eq", JSON.stringify(snapshot[name]));
+  }
+  const {data, error} = await query.select("id").maybeSingle();
+  return !error && data?.id === snapshot.id;
 }
 
 async function findConflictingPublishedListing(currentSubmission) {
@@ -103,22 +127,22 @@ async function compensateFailedPublishSwap({
   finalSlug,
   resolvedAirtableRecordId,
   previousSubmission,
+  publishedSnapshot,
 }) {
   try {
-    if (finalSlug) {
-      await updateProperty(apiKey, baseId, finalSlug, {
+    if (finalSlug && /^rec[A-Za-z0-9]+$/.test(resolvedAirtableRecordId || "")) {
+      const receipt = await updateProperty(apiKey, baseId, finalSlug, {
         approved_for_scoutit: false,
-        ...(resolvedAirtableRecordId ? { airtable_record_id: resolvedAirtableRecordId } : {}),
+        airtable_record_id: resolvedAirtableRecordId,
       });
-    }
-    const { error: rollbackErr } = await supabaseAdmin
-      .from("properties")
-      .update({
+      if (receipt?.id !== resolvedAirtableRecordId || receipt.fields?.Slug !== finalSlug ||
+          (receipt.fields.Approved_For_ScoutIt !== false && receipt.fields.Approved_For_ScoutIt !== undefined)) return false;
+    } else return false;
+    if (!publishedSnapshot) return false;
+    return await saveOwnedPublicationState(publishedSnapshot, publishedSnapshot.owner_id, {
         pipeline_status: previousSubmission.pipeline_status || "draft",
         lifecycle_state: previousSubmission.lifecycle_state || PROPERTY_LIFECYCLE_STATES.DRAFT,
-      })
-      .eq("id", submissionId);
-    return !rollbackErr;
+      });
   } catch (err) {
     console.error("[PUBLISH SWAP] Rollback compensation failed:", err);
     return false;
@@ -126,6 +150,13 @@ async function compensateFailedPublishSwap({
 }
 
 export async function POST(request) {
+  let attempt = null;
+  let disposition = "release";
+  let finalized = false;
+  let accountLease = null;
+  async function updateAttempt(action) {
+    await accountLease.update(action, attempt);
+  }
 
   try {
     if (await isGlobalReadOnly()) {
@@ -144,7 +175,7 @@ export async function POST(request) {
     }
 
     const body = await request.json().catch(() => null);
-    if (!body || typeof body !== "object") {
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
     }
     const { submissionId, swapWithPropertyId, listerRelationship, ownerSovereigntyAgreed } = body;
@@ -170,13 +201,22 @@ export async function POST(request) {
       );
     }
 
-    if (!submissionId) {
+    if (typeof submissionId !== "string" || !submissionId || submissionId.length > 128 ||
+        (swapWithPropertyId != null && (typeof swapWithPropertyId !== "string" || swapWithPropertyId.length > 128))) {
       return NextResponse.json({ error: "Missing submissionId" }, { status: 400 });
     }
 
     if (!supabaseAdmin) {
       return NextResponse.json({ error: "Server error: missing service role configuration" }, { status: 500 });
     }
+
+    const attemptId = randomUUID();
+    const reservation = await reservePublicationAccount(supabaseAdmin, {
+      ownerId: userId, attemptId, propertyId: submissionId, swapPropertyId: swapWithPropertyId || null,
+    });
+    if (!reservation.ok) return NextResponse.json({error: reservation.error, code: reservation.code}, {status: reservation.status});
+    accountLease = reservation.lease;
+    attempt = { owner: userId, id: attemptId, stage: "checking" };
 
     // 2. Fetch the submission using Admin client and verify ownership
     const { data: currentSubmission, error: fetchError } = await supabaseAdmin
@@ -194,6 +234,10 @@ export async function POST(request) {
       return NextResponse.json({ error: "Unauthorized: You do not own this property" }, { status: 403 });
     }
 
+    if (currentSubmission.publication_sync_state || currentSubmission.publication_sync_attempt_id) {
+      return NextResponse.json({ error: "This listing already has a publication in progress or awaiting review." }, { status: 409 });
+    }
+
     const currentLifecycle = normalizeLifecycleState(currentSubmission);
     const recordedLifecycle = currentSubmission.lifecycle_state;
     if (currentSubmission.permanently_removed_at ||
@@ -209,7 +253,11 @@ export async function POST(request) {
       return NextResponse.json({ error: "Listing is already live; edit it through the lifecycle-safe update path" }, { status: 409 });
     }
 
-    if (currentSubmission.creation_source === 'pdf_assisted' && !currentSubmission.pdf_verified) {
+    const pdfBlock = getPdfPublicationBlock(currentSubmission);
+    if (pdfBlock === "pdf_source_quarantined") {
+      return NextResponse.json({ error: "This PDF could not be processed. Upload a readable source or enter the listing manually.", reason: pdfBlock }, { status: 422 });
+    }
+    if (pdfBlock) {
       // A-076: a refusal an owner cannot act on is a dead end. Say who is doing
       // what, and that no action is required from them — this draft is already
       // in the reviewer's queue (/api/admin/pdf-verify).
@@ -217,6 +265,22 @@ export async function POST(request) {
         error: "We built this listing from your document, so a reviewer checks it against that file before it goes public. It is already in the queue — you do not need to resubmit. You can keep editing while you wait.",
         reason: "pdf_verification_pending",
       }, { status: 422 });
+    }
+
+    const bindingSchemaPresent = Object.hasOwn(currentSubmission, "publication_external_record_id");
+    if (!bindingSchemaPresent) {
+      return NextResponse.json({ error: "Verified publication records are not configured yet." }, { status: 503 });
+    }
+    const verifiedBinding = bindingSchemaPresent ? getPublicationBinding(currentSubmission) : null;
+    if (bindingSchemaPresent && !verifiedBinding && (
+      currentSubmission.canonical_slug || currentSubmission.published_at ||
+      currentSubmission.canonical_slug_locked_at || currentSubmission.publication_external_record_id ||
+      currentLifecycle === PROPERTY_LIFECYCLE_STATES.OFF_MARKET
+    )) {
+      return NextResponse.json({
+        error: "ScoutIt must verify this listing's public record before it can be published again.",
+        code: "publication_binding_required",
+      }, { status: 409 });
     }
 
     // ── LISTER RELATIONSHIP DECLARATION (§34.3 / NEW_IDEAS_2 §50) ──
@@ -249,11 +313,12 @@ export async function POST(request) {
     }
 
     // ── ACTIVE LISTING CAP ENFORCEMENT & SWAP HANDLING ──
-    const { data: profile } = await supabaseAdmin
+    const { data: profile, error: profileError } = await supabaseAdmin
       .from("user_profiles")
       .select("subscription_tier, role, active_roles")
       .eq("id", userId)
       .maybeSingle();
+    if (profileError || !profile) return NextResponse.json({ error: "Could not verify your publication allowance." }, { status: 503 });
 
     const userTier = profile?.subscription_tier || "starry";
     const userRole = profile?.role || "owner";
@@ -269,9 +334,12 @@ export async function POST(request) {
       ? Infinity
       : getActiveListingCap({ tier: userTier, role: userRole });
 
+    const liveColumns = bindingSchemaPresent
+      ? "id, owner_id, title, slug, canonical_slug, publication_external_record_id, publication_sync_state, publication_sync_attempt_id, pipeline_status, lifecycle_state, archived_at, moderation_status, withdrawn_at, quietly_open_to_offers"
+      : "id, title, slug, canonical_slug";
     const { data: liveRows, error: liveCountErr } = await supabaseAdmin
       .from("properties")
-      .select("id, title, slug, canonical_slug")
+      .select(liveColumns)
       .eq("owner_id", userId)
       .eq("pipeline_status", "approved");
 
@@ -311,11 +379,19 @@ export async function POST(request) {
         );
       }
     }
+    const swapBinding = bindingSchemaPresent && toSwap ? getPublicationBinding(toSwap) : null;
+    if (bindingSchemaPresent && toSwap && !swapBinding) {
+      return NextResponse.json({
+        error: "ScoutIt must verify the selected off-market swap listing before it can be moved.",
+        code: "publication_binding_required",
+      }, { status: 409 });
+    }
 
     // 3. Sync to Airtable (Idempotent Upsert bound to verified record)
     const apiKey = process.env.AIRTABLE_API_KEY;
     const baseId = process.env.AIRTABLE_BASE_ID;
     let finalSlug = currentSubmission.canonical_slug || currentSubmission.slug || null;
+    let publishedSnapshot = null;
 
     if (apiKey && baseId) {
       // A-354: Verify no other published listing owns this display title or canonical slug
@@ -331,20 +407,21 @@ export async function POST(request) {
       }
 
       try {
+        Object.assign(attempt, { stage: "prepare_public", swapRecordId: swapBinding?.recordId });
+        await updateAttempt("start");
+        disposition = "hold";
+        attempt.stage = "publish_public";
         // Supabase stores the position as PostGIS POINT(lng lat); Airtable
         // wants two numbers. Parsed here so the public page inherits the exact
         // coordinate the owner's listing resolved to, instead of re-geocoding
         // the location text and possibly landing somewhere else.
-        const point = typeof currentSubmission.coordinates === "string"
-          ? currentSubmission.coordinates.match(/POINT\(([-\d.]+)\s+([-\d.]+)\)/)
-          : null;
+        const point = parsePointToLatLng(currentSubmission.coordinates);
 
-        const priorBinding = recentPublishBindings.get(submissionId) || null;
-        const boundRecordId =
-          currentSubmission.airtable_record_id ||
-          currentSubmission.details?.airtable_record_id ||
-          priorBinding?.recordId ||
-          null;
+        const pendingBinding = recentPublishBindings.get(submissionId);
+        const priorBinding = pendingBinding?.ownerId === userId ? pendingBinding : null;
+        const boundRecordId = bindingSchemaPresent
+          ? verifiedBinding?.recordId || priorBinding?.recordId || null
+          : currentSubmission.airtable_record_id || currentSubmission.details?.airtable_record_id || priorBinding?.recordId || null;
         const hasPriorPublication = Boolean(
           currentSubmission.canonical_slug ||
           currentSubmission.published_at ||
@@ -356,6 +433,7 @@ export async function POST(request) {
           ...(currentSubmission.details || {}),
           ...(boundRecordId ? { airtable_record_id: boundRecordId } : {}),
         };
+        if (bindingSchemaPresent && !boundRecordId) delete mergedDetails.airtable_record_id;
 
         const payload = {
           title: currentSubmission.title,
@@ -363,21 +441,24 @@ export async function POST(request) {
           type: currentSubmission.type,
           space_category: currentSubmission.space_category,
           price: currentSubmission.price ?? null,
-          seo_title: currentSubmission.seo_title || undefined,
-          seo_description: currentSubmission.seo_description || undefined,
+          seo_title: currentSubmission.seo_title ||
+            (typeof currentSubmission.details?.seo_title === "string" ? currentSubmission.details.seo_title.slice(0, 255) : undefined),
+          seo_description: currentSubmission.seo_description ||
+            (typeof currentSubmission.details?.seo_description === "string" ? currentSubmission.details.seo_description.slice(0, 500) : undefined),
           seo_json_ld: currentSubmission.seo_json_ld || undefined,
           details: mergedDetails,
-          approved_for_scoutit: true,
+          approved_for_scoutit: false,
           last_verified_date: currentSubmission.last_verified_date || new Date().toISOString(),
           // photoFields() falls back to data.media_link when no array is
           // present. Without this forward the fallback is unreachable and a
           // legacy single-photo row publishes imageless.
           ...(currentSubmission.media_link ? { media_link: currentSubmission.media_link } : {}),
-          ...(point ? { longitude: Number(point[1]), latitude: Number(point[2]) } : {})
+          ...(point ? { longitude: point.lng, latitude: point.lat } : {})
         };
         
         finalSlug = currentSubmission.canonical_slug || priorBinding?.computedSlug || currentSubmission.slug || finalSlug;
         let resolvedAirtableRecordId = boundRecordId;
+        let stageReceipt = null;
 
         // Airtable's Slug is a FORMULA field (computed from Title) — the
         // app-side slug can drift from it. Both paths read Airtable's computed
@@ -394,7 +475,17 @@ export async function POST(request) {
           try {
             const lookupSlug = currentSubmission.canonical_slug || priorBinding?.computedSlug || currentSubmission.slug;
             if (!lookupSlug) throw new Error("Published properties require a canonical slug before an update");
-            const updated = await updateProperty(apiKey, baseId, lookupSlug, payload);
+            const updatePayload = { ...payload };
+            if (bindingSchemaPresent) {
+              updatePayload.airtable_record_id = boundRecordId;
+              updatePayload.expected_current_approval = false;
+              delete updatePayload.title;
+            }
+            const updated = await updateProperty(apiKey, baseId, lookupSlug, updatePayload);
+            stageReceipt = updated;
+            if (bindingSchemaPresent && (updated?.id !== boundRecordId || updated?.fields?.Slug !== lookupSlug)) {
+              throw new Error("Airtable did not confirm the verified publication record and address");
+            }
             const computedSlug = updated?.fields?.Slug || lookupSlug;
             finalSlug = currentSubmission.canonical_slug || computedSlug;
             resolvedAirtableRecordId = updated?.id || boundRecordId || null;
@@ -415,8 +506,15 @@ export async function POST(request) {
               );
             }
             if (!isAirtableRecordNotFoundError(updateErr)) throw updateErr;
+            if (bindingSchemaPresent) {
+              return NextResponse.json({
+                error: "ScoutIt could not find the verified public record. The listing requires reconciliation.",
+                code: "publication_binding_required",
+              }, { status: 409 });
+            }
             // Record doesn't exist, insert instead
             const created = await insertProperty(apiKey, baseId, payload);
+            stageReceipt = created;
             const computedSlug = created?.fields?.Slug || currentSubmission.slug;
             finalSlug = currentSubmission.canonical_slug || computedSlug;
             resolvedAirtableRecordId = created?.id || null;
@@ -448,6 +546,13 @@ export async function POST(request) {
           }
         } else {
           const created = await insertProperty(apiKey, baseId, payload);
+          stageReceipt = created;
+          if (bindingSchemaPresent && !getPublicationBinding({
+            canonical_slug: created?.fields?.Slug,
+            publication_external_record_id: created?.id,
+          })) {
+            throw new Error("Airtable did not return a publication record and canonical address");
+          }
           const computedSlug = created?.fields?.Slug || currentSubmission.slug;
           finalSlug = currentSubmission.canonical_slug || computedSlug;
           resolvedAirtableRecordId = created?.id || null;
@@ -471,25 +576,45 @@ export async function POST(request) {
           }
         }
 
-        // 4. Update Supabase only AFTER Airtable success
+        if (stageReceipt?.id !== resolvedAirtableRecordId || stageReceipt.fields?.Slug !== finalSlug ||
+            (stageReceipt.fields.Approved_For_ScoutIt !== false && stageReceipt.fields.Approved_For_ScoutIt !== undefined)) {
+          throw new Error("Airtable did not confirm the private publication stage");
+        }
+        Object.assign(attempt, { recordId: resolvedAirtableRecordId, slug: finalSlug, stage: "publish_public" });
+        await updateAttempt("checkpoint");
+        if (await isReservedPublicationAddress(supabaseAdmin, finalSlug, submissionId)) {
+          if (!hasPriorPublication) {
+            const removed = await deletePropertyById(apiKey, baseId, resolvedAirtableRecordId);
+            if (removed?.id !== resolvedAirtableRecordId || removed.deleted !== true) throw new Error("Private stage cleanup was not confirmed");
+          }
+          recentPublishBindings.delete(submissionId);
+          disposition = "release";
+          return NextResponse.json({ error: "This public address is reserved. Choose a distinct listing title.", code: "duplicate_public_listing" }, { status: 409 });
+        }
+        const activated = await updateProperty(apiKey, baseId, finalSlug, {
+          airtable_record_id: resolvedAirtableRecordId,
+          expected_current_approval: false,
+          approved_for_scoutit: true,
+        });
+        if (activated?.id !== resolvedAirtableRecordId || activated.fields?.Slug !== finalSlug ||
+            activated.fields.Approved_For_ScoutIt !== true) {
+          throw new Error("Airtable did not confirm the public publication stage");
+        }
+
+        // The declaration and public identity commit together after provider confirmation.
         const lifecycleUpdate = buildFirstPublicationUpdate({
           current: currentSubmission,
           computedSlug: finalSlug,
           airtableRecordId: resolvedAirtableRecordId,
         });
-        const { error: updateError } = await supabaseAdmin
-          .from('properties')
-          // The declaration is persisted in the SAME write that makes the
-          // listing live. Doing it in a separate call would leave a window
-          // where a published listing has no declaration attached — exactly
-          // the state §34.3 exists to prevent.
-          .update({ ...lifecycleUpdate, ...declarationUpdate })
-          .eq('id', submissionId);
-
-        if (updateError) {
-          console.error("[PUBLISH API] Failed to approve in Supabase:", updateError);
-          return NextResponse.json({ error: "Failed to update database status" }, { status: 500 });
+        Object.assign(attempt, { recordId: resolvedAirtableRecordId, slug: finalSlug, stage: "publish_private" });
+        await updateAttempt("checkpoint");
+        const state = { ...lifecycleUpdate, ...declarationUpdate };
+        if (!await saveOwnedPublicationState(currentSubmission, userId, state)) {
+          return NextResponse.json({ error: "Publication needs staff review before another attempt.",
+            code: "PUBLICATION_RECONCILIATION_REQUIRED", reconciliationRequired: true, retryable: false }, { status: 500 });
         }
+        publishedSnapshot = { ...currentSubmission, ...state };
 
         committedPublicListings.set(submissionId, {
           propertyId: submissionId,
@@ -501,8 +626,9 @@ export async function POST(request) {
 
         // 5. If swapping, move the former live listing to Off-Market
         if (toSwap) {
+          Object.assign(attempt, { swapRecordId: swapBinding?.recordId, stage: "swap_public" });
+          await updateAttempt("checkpoint");
           const swapSlug = toSwap.canonical_slug || toSwap.slug;
-          let swapAirtableUnpublished = false;
           if (!swapSlug) {
             const compensated = await compensateFailedPublishSwap({
               apiKey,
@@ -511,6 +637,7 @@ export async function POST(request) {
               finalSlug,
               resolvedAirtableRecordId,
               previousSubmission: currentSubmission,
+              publishedSnapshot,
             });
             return NextResponse.json(
               {
@@ -526,8 +653,14 @@ export async function POST(request) {
           }
 
           try {
-            await updateProperty(apiKey, baseId, swapSlug, { approved_for_scoutit: false });
-            swapAirtableUnpublished = true;
+            const receipt = await updateProperty(apiKey, baseId, swapSlug, {
+              approved_for_scoutit: false,
+              ...(swapBinding ? { airtable_record_id: swapBinding.recordId } : {}),
+            });
+            if (receipt?.id !== swapBinding.recordId || receipt.fields?.Slug !== swapSlug ||
+                (receipt.fields.Approved_For_ScoutIt !== false && receipt.fields.Approved_For_ScoutIt !== undefined)) {
+              throw new Error("Airtable did not confirm the former listing's withdrawal");
+            }
           } catch (swapAirtableErr) {
             console.error("[PUBLISH SWAP] Airtable unpublish failed for swapped property:", swapAirtableErr);
             const compensated = await compensateFailedPublishSwap({
@@ -537,6 +670,7 @@ export async function POST(request) {
               finalSlug,
               resolvedAirtableRecordId,
               previousSubmission: currentSubmission,
+              publishedSnapshot,
             });
             if (!compensated) {
               committedPublicListings.delete(submissionId);
@@ -555,11 +689,11 @@ export async function POST(request) {
               {
                 success: false,
                 error: compensated
-                  ? "Could not move the swapped listing off-market in Airtable; publication was rolled back so your active listing limit and public catalogue stay aligned."
+                  ? "The replacement was rolled back. ScoutIt must review the former listing's public state before you retry."
                   : "Swap unpublish failed and requires reconciliation before retrying.",
-                retryable: true,
+                retryable: false,
                 compensated,
-                reconciliationRequired: !compensated,
+                reconciliationRequired: true,
                 swappedPropertyId: toSwap.id,
               },
               { status: 502 }
@@ -567,19 +701,9 @@ export async function POST(request) {
           }
 
           const withdrawUpdate = buildWithdrawUpdate();
-          const { error: swapUpdateErr } = await supabaseAdmin
-            .from('properties')
-            .update(withdrawUpdate)
-            .eq('id', toSwap.id)
-            .eq('owner_id', userId);
-
-          if (swapUpdateErr) {
-            console.error("[PUBLISH SWAP] Failed to update swapped property in Supabase:", swapUpdateErr);
+          if (!await saveOwnedPublicationState(toSwap, userId, withdrawUpdate)) {
             let compensated = false;
             try {
-              if (swapAirtableUnpublished) {
-                await updateProperty(apiKey, baseId, swapSlug, { approved_for_scoutit: true });
-              }
               compensated = await compensateFailedPublishSwap({
                 apiKey,
                 baseId,
@@ -587,6 +711,7 @@ export async function POST(request) {
                 finalSlug,
                 resolvedAirtableRecordId,
                 previousSubmission: currentSubmission,
+                publishedSnapshot,
               });
             } catch (compErr) {
               console.error("[PUBLISH SWAP] Compensation after Supabase swap failure failed:", compErr);
@@ -606,11 +731,11 @@ export async function POST(request) {
               {
                 success: false,
                 error: compensated
-                  ? "Swap database update failed; public visibility was restored so your listings stay consistent."
+                  ? "The replacement was rolled back. ScoutIt must reconcile the former listing's saved state before you retry."
                   : "Swap database update failed after unpublishing the previous listing; reconciliation is required.",
-                retryable: true,
+                retryable: false,
                 compensated,
-                reconciliationRequired: !compensated,
+                reconciliationRequired: true,
                 swappedPropertyId: toSwap.id,
               },
               { status: 500 }
@@ -630,7 +755,7 @@ export async function POST(request) {
     // public refresh to the owner.
     let publicCachePending = false;
     try {
-      const purge = await invalidateCmsBundle();
+      const purge = await invalidateCmsBundle({ withdrawal: Boolean(toSwap) });
       publicCachePending = purge.sharedCachePurged === false;
     } catch (cacheError) {
       console.error("[PUBLISH] Catalogue cache purge failed after publication:", cacheError?.message);
@@ -639,9 +764,18 @@ export async function POST(request) {
 
     const resolvedSlug = finalSlug || currentSubmission.canonical_slug || currentSubmission.slug || null;
     const resolvedCanonicalSlug = finalSlug || currentSubmission.canonical_slug || null;
+    let reservationPending = false;
+    try {
+      await updateAttempt("release");
+      finalized = true;
+      disposition = "release";
+    } catch {
+      reservationPending = true;
+    }
     return NextResponse.json({
       success: true,
       publicCachePending,
+      reservationPending,
       swappedPropertyId: toSwap?.id || null,
       slug: resolvedSlug,
       canonicalSlug: resolvedCanonicalSlug,
@@ -650,5 +784,15 @@ export async function POST(request) {
   } catch (err) {
     console.error("[PUBLISH API] Error during publish process:", err);
     return NextResponse.json({ error: sanitizeError(err) }, { status: 500 });
+  } finally {
+    if (attempt && !finalized) {
+      await updateAttempt(disposition).catch(async () => {
+        await recordSystemEvent({
+          event: "airtable.publish.failed", severity: "error", subjectTable: "owner_publication_attempts",
+          subjectId: attempt.id, summary: "Owner publication reservation needs reconciliation",
+          detail: { stage: attempt.stage, disposition },
+        });
+      });
+    }
   }
 }

@@ -24,6 +24,21 @@ import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import PropertySectionEditor from "./PropertySectionEditor";
 import { categoryKeyFor } from "@/lib/propertyFieldRegistry";
 
+const EDITOR_TOKENS = {
+  "--accent": "var(--gold)",
+  "--accent-muted": "var(--gold-muted)",
+  "--bg": "var(--background)",
+  "--surface2": "var(--surface-deep)",
+  "--text-primary": "var(--foreground)",
+  "--text-secondary": "color-mix(in srgb, var(--foreground) 80%, transparent)",
+  "--text-muted": "color-mix(in srgb, var(--foreground) 70%, transparent)",
+  "--border": "var(--line)",
+  "--border-mid": "color-mix(in srgb, var(--foreground) 45%, transparent)",
+  "--border-solid": "color-mix(in srgb, var(--foreground) 45%, transparent)",
+  "--green": "var(--ok)",
+  "--red": "var(--danger)",
+};
+
 export default function PropertyEditorPanel({ propertyId, spaceCategory }) {
   const [open, setOpen] = useState(false);
   const [property, setProperty] = useState(null);
@@ -60,7 +75,7 @@ export default function PropertyEditorPanel({ propertyId, spaceCategory }) {
   const category = categoryKeyFor(spaceCategory ?? property?.space_category);
 
   return (
-    <div className="border-t border-white/5">
+    <div className="border-t border-white/5" style={EDITOR_TOKENS}>
       <button
         type="button"
         onClick={toggle}

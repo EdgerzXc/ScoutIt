@@ -10,35 +10,32 @@ import GeoPricingGauge from "./GeoPricingGauge";
 import { isDevelopmentMockAllowed } from "@/lib/developmentMock";
 import { useDashboard } from "../../context/DashboardContext";
 import { sanitizeError } from "@/lib/sanitizeError";
+import { useOwnerEditorDraft } from "@/lib/useOwnerEditorDraft";
+import { useOwnerPdfImport } from "@/lib/useOwnerPdfImport";
+import { buildOwnerEditorForm, ownerEditorMediaLink } from "@/lib/ownerEditorDraft";
 import { CATEGORIES, CATEGORY_FIELDS } from "../../lib/propertyEditorSchema";
 import { buildPreviewCat } from "../../lib/propertyEditorSchema";
 import { FileEdit, Eye, Sparkles } from "lucide-react";
 import { registerMobileBackAction, triggerMobileBack } from "@/lib/mobileBackStack";
+import { useOwnerEditorViewport, useOwnerEditorPane, fitOwnerEditorPane } from "@/lib/useOwnerEditorViewport";
 import { reverseMapCategoryFields } from "../../lib/propertyFieldMapping";
 export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, initialData }) {
   const { currentUser, addToast } = useDashboard();
+  const editorViewport = useOwnerEditorViewport();
   
   // State initialization
   const [step, setStep] = useState(1);
-  const [formData, setFormData] = useState({
-    title: initialData?.title || "",
-    category: initialData?.category || initialData?.spaceCategory || "",
-    location: initialData?.location || "",
-    price: initialData?.price || "", // Internal price
-    mediaLink: initialData?.mediaLink || "",
-    image: initialData?.image || (initialData?.photos && initialData?.photos[0]) || "", 
-    description: initialData?.description || initialData?.desc || "",
-    verified: initialData?.verified || false,
-    details: initialData?.details || {},
-  });
+  const [formData, setFormData] = useState(() => buildOwnerEditorForm(initialData));
 
-  const [lastSaved, setLastSaved] = useState(null);
-  const [draftLoaded, setDraftLoaded] = useState(false);
+  const { lastSaved, isSubmitting, draftNotice, legacyDraftPresent, clearSavedDraft, submit } = useOwnerEditorDraft({
+    ownerId: currentUser?.id, isEditing, formData, setFormData, onPublish, onClose,
+  });
   const [confirmingClearDraft, setConfirmingClearDraft] = useState(false);
   const fileInputRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractionError, setExtractionError] = useState(null);
+  const pdfImport = useOwnerPdfImport({ ownerId: currentUser?.id, formData, setFormData, isSubmitting });
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [isVerified, setIsVerified] = useState(false);
 
@@ -77,7 +74,7 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
   };
 
   // Resizer state
-  const [leftWidth, setLeftWidth] = useState(45);
+  const [leftWidth, setLeftWidth] = useOwnerEditorPane(45);
   const [isResizing, setIsResizing] = useState(false);
   const [mobileTab, setMobileTab] = useState('editor'); // 'editor' | 'preview'
   const mobileSliderRef = useRef(null);
@@ -114,14 +111,16 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
     setIsResizing(false);
   }, []);
 
+  const fitPaneWidth = (percentage) => {
+    return fitOwnerEditorPane(percentage, window.innerWidth);
+  };
+
   const resize = useCallback((e) => {
     if (isResizing) {
-      const newWidth = (e.clientX / window.innerWidth) * 100;
-      if (newWidth > 20 && newWidth < 80) {
-        setLeftWidth(newWidth);
-      }
+      const viewport = window.innerWidth;
+      setLeftWidth(fitPaneWidth(e.clientX / viewport * 100));
     }
-  }, [isResizing]);
+  }, [isResizing, setLeftWidth]);
 
   const touchStartX = useRef(0);
   const touchStartY = useRef(0);
@@ -176,41 +175,12 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
     };
   }, [isResizing, resize, stopResizing]);
 
-  // Load Draft on Mount
-  useEffect(() => {
-    if (!isEditing) {
-      const savedDraft = localStorage.getItem("scoutit_listing_draft");
-      if (savedDraft) {
-        try {
-          const parsed = JSON.parse(savedDraft);
-          setFormData(parsed);
-          setLastSaved(new Date());
-        } catch (e) {
-          console.error("Failed to parse draft", e);
-        }
-      }
-    }
-    setDraftLoaded(true);
-  }, [isEditing]);
-
-  // Auto-Save Draft
-  useEffect(() => {
-    if (draftLoaded && !isEditing) {
-      if (formData.title.trim() || formData.location.trim()) {
-        localStorage.setItem("scoutit_listing_draft", JSON.stringify(formData));
-        setLastSaved(new Date());
-      } else {
-        localStorage.removeItem("scoutit_listing_draft");
-      }
-    }
-  }, [formData, draftLoaded, isEditing]);
-
   const clearDraft = () => {
-    localStorage.removeItem("scoutit_listing_draft");
+    if (pdfImport.busy || !clearSavedDraft()) return;
+    pdfImport.resetNotice();
     setFormData({
       title: "", category: "", location: "", price: "", mediaLink: "", image: "", photos: ["", "", "", "", ""], description: "", verified: false, details: {},
     });
-    setLastSaved(null);
     setConfirmingClearDraft(false);
     setStep(1);
   };
@@ -246,6 +216,12 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
   };
 
   const processPdfFile = async (file) => {
+    if (isSubmitting || pdfImport.busy) return;
+    if (!isEditing) return pdfImport.importPdf(file);
+    if (initialData?.lifecycleState !== "live" && initialData?.pipelineStatus !== "approved") {
+      setExtractionError("Start a new PDF draft to keep the source available for review.");
+      return;
+    }
     if (file.type !== "application/pdf") {
       setExtractionError("Please upload a PDF file.");
       return;
@@ -344,35 +320,37 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
 
   const isPublishable = isE2E ? true : (Object.values(mustHaves).every(Boolean) && completionPercentage >= 70);
 
+  const pdfBusy = pdfImport.busy || isExtracting;
+  const pdfPending = Boolean(formData.pdfImportId);
+  const awaitingPdfReview = !isEditing && formData.creationSource === "pdf_assisted";
+
   const handlePublish = useCallback(() => {
-    if (isPublishable) {
-      if (!isEditing) localStorage.removeItem("scoutit_listing_draft");
+    if (isPublishable && !pdfBusy && !pdfPending && !awaitingPdfReview) {
       const payload = {
         ...sanitizeObject(formData),
         type: formData.category,
-        mediaLink: formData.photos?.[0] || formData.image || "",
+        mediaLink: ownerEditorMediaLink(formData),
         completenessScore: completionPercentage,
         creationSource: formData.creationSource || "manual",
         verified: false
       };
-      onPublish(payload, true);
+      void submit(payload, true);
     }
-  }, [isPublishable, isEditing, formData, completionPercentage, onPublish]);
+  }, [isPublishable, formData, completionPercentage, submit, pdfBusy, pdfPending, awaitingPdfReview]);
 
   const handleSaveDraft = useCallback(() => {
-    if (mustHaves.title) {
-      if (!isEditing) localStorage.removeItem("scoutit_listing_draft");
+    if (mustHaves.title && !pdfBusy && !pdfPending) {
       const payload = {
         ...sanitizeObject(formData),
         type: formData.category,
-        mediaLink: formData.photos?.[0] || formData.image || "",
+        mediaLink: ownerEditorMediaLink(formData),
         completenessScore: completionPercentage,
         creationSource: formData.creationSource || "manual",
         verified: false
       };
-      onPublish(payload, false);
+      void submit(payload, false);
     }
-  }, [mustHaves.title, isEditing, formData, completionPercentage, onPublish]);
+  }, [mustHaves.title, formData, completionPercentage, submit, pdfBusy, pdfPending]);
 
   const draftData = useMemo(() => {
     const rawDetails = formData.details || {};
@@ -507,8 +485,8 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
 
   return (
     <div 
-      className={`fixed inset-0 h-[100dvh] z-[1000] bg-background flex flex-col md:grid md:grid-rows-[auto_1fr] overflow-hidden motion-safe:animate-[fadeIn_0.3s_ease-out] ${isResizing ? 'select-none pointer-events-none' : ''}`}
-      style={{ gridTemplateColumns: `calc(${leftWidth}% - 5px) 10px calc(${100 - leftWidth}% - 5px)` }}
+      className={`fixed inset-0 z-[1000] bg-background flex flex-col overflow-hidden motion-safe:animate-[fadeIn_0.3s_ease-out] ${isResizing ? 'select-none pointer-events-none' : ''}`}
+      style={{...editorViewport, "--left-width": `calc(${leftWidth}% - 4px)` }}
       onDragOver={handleDragOver}
       onDragEnter={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -524,7 +502,7 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
         aria-label="Upload PDF"
       />
       {/* Mobile Responsive Mode Toggle (Floating Capsule Pill) */}
-      <div className="md:hidden sticky top-0 z-50 px-4 py-2 bg-surface/95 backdrop-blur-md border-b border-surface-variant flex items-center justify-between gap-3 touch-manipulation">
+      <div className="lg:hidden sticky top-0 z-50 px-4 py-2 bg-surface/95 backdrop-blur-md border-b border-surface-variant flex items-center justify-between gap-3 touch-manipulation">
         <div className="relative flex items-center bg-surface-alt border border-surface-variant rounded-full p-1 flex-1 max-w-xs mx-auto shadow-md">
           {/* Sliding indicator pill */}
           <div 
@@ -570,10 +548,10 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
       <div
         ref={mobileSliderRef}
         onScroll={handleSliderScroll}
-        className="flex-1 w-full overflow-x-auto md:overflow-hidden snap-x snap-mandatory md:snap-none flex md:grid md:grid-cols-[var(--left-width)_8px_1fr] no-scrollbar touch-pan-x"
+        className="flex-1 min-h-0 w-full overflow-x-auto lg:overflow-hidden snap-x snap-mandatory lg:snap-none flex lg:grid lg:grid-cols-[var(--left-width)_8px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] no-scrollbar touch-pan-x"
       >
         {/* Editor Pane (Left on Desktop, Screen 1 on Mobile) */}
-        <div className="w-full min-w-full md:min-w-0 md:w-auto shrink-0 snap-start flex flex-col md:col-start-1 md:row-start-1 md:row-span-2 overflow-hidden relative pointer-events-auto">
+        <div className="w-full min-w-full lg:min-w-0 lg:w-auto shrink-0 snap-start flex flex-col lg:col-start-1 lg:row-start-1 overflow-hidden relative pointer-events-auto">
       {/* AI Extraction Overlay */}
       {(isDragging || isExtracting) && (
         <div className="absolute inset-0 z-[2000] bg-background/80 backdrop-blur-md flex flex-col items-center justify-center border-4 border-dashed border-gold-accent transition">
@@ -616,6 +594,7 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
                 <button
                   type="button"
                   onClick={clearDraft}
+                  disabled={isSubmitting}
                   className="min-h-11 inline-flex items-center px-2.5 rounded border border-error/40 bg-error/15 text-error text-[12px] uppercase font-label-caps tracking-wider transition hover:bg-error/25"
                 >
                   Confirm Clear
@@ -634,7 +613,7 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
                 onClick={() => setConfirmingClearDraft(true)}
                 className="min-h-11 inline-flex items-center text-error/80 hover:text-error text-[12px] uppercase font-label-caps tracking-wider transition"
               >
-                Clear Draft
+                Clear device copy
               </button>
             )
           )}
@@ -651,6 +630,14 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
 
       <div className="flex-1 overflow-y-auto p-6 pb-32 md:p-12 custom-scrollbar bg-surface flex flex-col items-center" style={{ touchAction: "pan-y" }}>
         <div className="w-full max-w-3xl">
+          {isSubmitting && <p role="status" className="mb-4 text-sm text-text-secondary">Saving your listing. Keep this editor open.</p>}
+          {draftNotice && <p role="alert" className="mb-4 rounded border border-accent-muted bg-surface-alt p-3 text-sm text-text-primary">{draftNotice}</p>}
+          {legacyDraftPresent && <p className="mb-4 text-xs text-text-secondary">An older device draft has no account label. It remains untouched and has not been opened.</p>}
+          {confirmingClearDraft && <p className="mb-4 text-xs text-text-secondary">This clears this device copy. Any listing already saved to your inventory remains there.</p>}
+          {pdfBusy && <p role="status" className="mb-4 text-sm text-text-secondary">Reading your PDF…</p>}
+          {pdfImport.notice && <p role="status" className="mb-4 text-sm text-text-secondary">{pdfImport.notice}</p>}
+          {pdfPending && !pdfBusy && <button type="button" className="mb-4 min-h-11 font-mono text-xs uppercase text-accent" onClick={() => void pdfImport.importPdf()}>Retry PDF processing</button>}
+          {awaitingPdfReview && !pdfImport.notice && <p className="mb-4 text-sm text-text-secondary">Save this draft. Staff must review the source before first publication.</p>}
           {extractionError && (
             <div className="bg-error/10 border border-error/30 text-error p-3 rounded text-sm mb-6">
               <strong>Document Intake Notice:</strong> {extractionError}
@@ -665,12 +652,12 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
               
               <div className="flex flex-col gap-2">
                 <label className="text-xs font-label-caps tracking-widest text-text-secondary uppercase">Asset Category <span className="text-error">*</span></label>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,140px),1fr))] gap-3">
                   {CATEGORIES.map(c => (
                     <button
                       key={c.id}
                       type="button"
-                      className={`flex flex-col items-center justify-center gap-2 px-3 py-6 rounded border text-sm active:scale-95 transition touch-manipulation ${formData.category === c.id ? 'bg-surface-container-low border-gold-accent text-gold-accent shadow-[0_0_15px_rgba(var(--accent-rgb),0.15)]' : 'bg-surface-alt border-surface-variant text-on-surface hover:border-gold-accent/50'}`}
+                      className={`flex min-w-0 flex-col items-center justify-center gap-2 break-words px-3 py-6 rounded border text-sm active:scale-95 transition touch-manipulation ${formData.category === c.id ? 'bg-surface-container-low border-gold-accent text-gold-accent shadow-[0_0_15px_rgba(var(--accent-rgb),0.15)]' : 'bg-surface-alt border-surface-variant text-on-surface hover:border-gold-accent/50'}`}
                       onClick={() => setField("category", c.id)}
                     >
                       <span className="text-2xl">{c.icon}</span> {c.label}
@@ -742,7 +729,7 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
                 <PhotoUploader 
                   photos={formData.photos} 
                   onChange={(newPhotos) => setField("photos", newPhotos)}
-                  onSetImage={(url) => setField("image", url)}
+                  onSetImage={(url) => setFormData((previous) => ({ ...previous, image: url, mediaLink: url }))}
                 />
               </div>
             </section>
@@ -832,7 +819,7 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
               <button 
                 type="button"
                 onClick={handleSaveDraft}
-                disabled={!mustHaves.title}
+                disabled={!mustHaves.title || isSubmitting || pdfBusy || pdfPending}
                 className="min-h-11 px-6 py-2 rounded text-gold-accent text-sm font-label-caps tracking-widest uppercase hover:bg-gold-accent/10 disabled:opacity-50 transition"
               >
                 Save Draft
@@ -863,7 +850,7 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
                   <button 
                     type="button"
                     onClick={handlePublish}
-                    disabled={!isPublishable || !isVerified}
+                    disabled={!isPublishable || !isVerified || isSubmitting || pdfBusy || pdfPending || awaitingPdfReview}
                     className="min-h-11 px-6 py-2 rounded bg-gold-accent text-background text-sm font-label-caps tracking-widest uppercase hover:bg-gold-bright disabled:opacity-50 transition shadow-[0_0_15px_rgba(var(--accent-rgb),0.3)] disabled:shadow-none w-full"
                   >
                     Publish to Directory
@@ -881,7 +868,17 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
       </div>
       
       <div 
-        className="hidden md:flex md:col-start-2 md:row-start-1 md:row-span-2 cursor-col-resize items-center justify-center bg-surface-variant z-50 hover:bg-gold-accent transition pointer-events-auto"
+        className="hidden lg:flex lg:col-start-2 lg:row-start-1 cursor-col-resize items-center justify-center bg-surface-variant z-50 hover:bg-gold-accent transition pointer-events-auto"
+        role="separator"
+        aria-label="Resize editor and preview"
+        aria-orientation="vertical"
+        aria-valuenow={Math.round(leftWidth)}
+        tabIndex={0}
+        onKeyDown={(event) => {
+          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+          event.preventDefault();
+          setLeftWidth((current) => fitPaneWidth(event.key === "Home" ? 0 : event.key === "End" ? 100 : current + (event.key === "ArrowLeft" ? -2 : 2)));
+        }}
         onMouseDown={startResizing}
       >
         <div className="w-1 h-8 bg-on-surface/20 rounded-full"></div>
@@ -889,7 +886,7 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
       
       {/* Preview Pane (Right on Desktop, Screen 2 on Mobile) */}
       <div 
-        className="w-full min-w-full md:min-w-0 md:w-auto shrink-0 snap-start md:col-start-3 md:row-span-2 relative bg-surface-alt md:border-l border-surface-variant overflow-y-auto custom-scrollbar pointer-events-auto flex flex-col"
+        className="w-full min-w-full lg:min-w-0 lg:w-auto shrink-0 snap-start lg:col-start-3 lg:row-start-1 relative bg-surface-alt lg:border-l border-surface-variant overflow-y-auto custom-scrollbar pointer-events-auto flex flex-col"
         style={{ touchAction: "pan-y" }}
       >
         <div className="sticky top-0 left-0 w-full z-50 bg-gold-accent text-background text-center py-1.5 font-label-caps text-[12px] tracking-[0.12em] font-bold shadow-md flex items-center justify-between px-3">
@@ -900,12 +897,12 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
                 switchMobileTab('editor');
               }
             }}
-            className="md:hidden min-h-[44px] px-2 text-xs font-mono uppercase underline hover:opacity-80 flex items-center active:scale-95 transition touch-manipulation"
+            className="lg:hidden min-h-[44px] px-2 text-xs font-mono uppercase underline hover:opacity-80 flex items-center active:scale-95 transition touch-manipulation"
           >
             ← Back to Editor
           </button>
           <span className="flex-1 text-center font-bold">Listing preview</span>
-          <span className="md:hidden text-xs font-mono opacity-80">{completionPercentage}%</span>
+          <span className="lg:hidden text-xs font-mono opacity-80">{completionPercentage}%</span>
         </div>
         <div className="mt-4 md:mt-10 opacity-95 md:scale-[0.98] origin-top transition pointer-events-auto">
           {['commercial', 'restaurants', 'venues', 'str', 'hospitality'].includes(formData.category) ? (

@@ -20,7 +20,7 @@ export default function PropertyError({ error, reset }) {
   const reference = errorReference(error);
 
   return (
-    <div className="min-h-[70vh] flex items-center justify-center px-6 py-16 bg-[var(--bg)]">
+    <main className="min-h-[70vh] flex items-center justify-center px-6 py-16 bg-[var(--bg)]">
       <div className="max-w-md w-full text-center p-8 rounded-2xl bg-[var(--surface)] border border-white/10 shadow-2xl" role="alert">
         <div className="flex justify-center mb-4">
           <ScoutItMark size={40} />
@@ -28,9 +28,9 @@ export default function PropertyError({ error, reset }) {
         <p className="font-mono text-xs uppercase tracking-widest text-[var(--accent)] mb-2">
           Directory Signal Interrupted
         </p>
-        <h2 className="font-serif text-2xl text-white mb-3">
+        <h1 className="font-serif text-2xl text-white mb-3">
           Unable to display property file
-        </h2>
+        </h1>
         <p className="text-white/60 text-sm leading-relaxed mb-6">
           {message || "A temporary interruption occurred while assembling this dossier view."}
         </p>
@@ -53,6 +53,6 @@ export default function PropertyError({ error, reset }) {
           Ref: {reference}
         </p>
       </div>
-    </div>
+    </main>
   );
 }

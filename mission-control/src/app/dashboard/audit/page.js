@@ -40,7 +40,8 @@ export default async function AuditLogPage() {
         </div>
       )}
 
-      <div className="bg-[#121212] border border-white/5 rounded-xl overflow-hidden">
+      <div role="region" aria-label="Audit records" tabIndex={0}
+        className="bg-surface border border-line rounded-xl overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold">
         {(actions ?? []).length === 0 ? (
           <div className="text-sm text-white/70 p-8 text-center flex flex-col items-center gap-2">
             <ScrollText className="w-5 h-5 text-white/70" />
@@ -61,7 +62,7 @@ export default async function AuditLogPage() {
             <tbody>
               {actions.map((a) => {
                 const actor = actorsById[a.actor_id];
-                const canRevert = !a.action.startsWith("revert.") && !a.action.startsWith("database.migration.");
+                const canRevert = a.target_table !== "properties" && !a.action.startsWith("revert.") && !a.action.startsWith("database.migration.");
 
                 return (
                   <tr key={a.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02]">
@@ -82,6 +83,11 @@ export default async function AuditLogPage() {
                     </td>
                     <td className="px-5 py-3 text-white/60">{a.reason || "—"}</td>
                     <td className="px-5 py-3 text-right">
+                      {a.target_table === "properties" && (
+                        <a href="/dashboard/cms" className="inline-flex min-h-11 items-center text-xs text-gold underline">
+                          Review listing
+                        </a>
+                      )}
                       {canRevert && (
                         <form action={revertAction} className="inline-block">
                           <input type="hidden" name="actionId" value={a.id} />

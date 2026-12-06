@@ -30,7 +30,20 @@ export default function ClaimDocInspectButton({ docId, scanStatus }) {
         setError(res?.error || "Could not open document.");
         return;
       }
-      window.open(res.url, "_blank", "noopener,noreferrer");
+      const response = await fetch(res.url, {cache: "no-store", credentials: "same-origin"});
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null);
+        setError(failure?.error || "Could not download verified evidence. Try again.");
+        return;
+      }
+      const href = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = href;
+      link.download = /filename="([a-z0-9._-]{1,180})"/i.exec(response.headers.get("Content-Disposition") || "")?.[1] || "claim-evidence";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
     } catch (err) {
       setError(err?.message || "Failed to generate document link.");
     } finally {
@@ -39,17 +52,17 @@ export default function ClaimDocInspectButton({ docId, scanStatus }) {
   };
 
   return (
-    <div className="inline-flex flex-col items-end gap-1">
+    <div className="inline-flex min-w-0 max-w-full flex-col items-end gap-1">
       <button
         type="button"
         onClick={handleInspect}
         disabled={loading}
-        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#F7C64E] hover:bg-[#E8AE3C] text-black font-semibold text-[12px] tracking-wider uppercase transition-colors disabled:opacity-60 cursor-pointer"
+        className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 px-2.5 py-1 rounded bg-gold-bright hover:bg-gold text-black font-mono font-semibold text-[12px] tracking-wider uppercase transition-colors disabled:opacity-60 cursor-pointer"
       >
         {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Eye className="w-3 h-3" />}
-        {loading ? "Signing..." : "Inspect Document"}
+        {loading ? "Checking..." : "Download evidence"}
       </button>
-      {error && <span className="text-xs text-red-400">{error}</span>}
+      {error && <span role="alert" className="max-w-full whitespace-normal break-words text-left text-xs text-red-400">{error}</span>}
     </div>
   );
 }

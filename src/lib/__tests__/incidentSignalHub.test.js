@@ -20,6 +20,14 @@ describe("incidentSignalHub", () => {
   });
 
   describe("createSignal", () => {
+    it("keeps staff triage paths and playbooks out of persistent browser storage", () => {
+      const signal = createSignal({ nodeId: "api_publish_listing", error: "Synthetic failure" }, nodeMap);
+      expect(signal.triageFile).toBeTruthy();
+      recordSignal(signal);
+      const stored = JSON.parse(localStorage.getItem("scoutit_flow_incident_signals"));
+      expect(stored[0]).not.toHaveProperty("triageFile");
+      expect(stored[0]).not.toHaveProperty("recoveryPlaybook");
+    });
     it("creates a normalized signal object with time and node information", () => {
       const sig = createSignal({
         nodeId: "api_publish_listing",

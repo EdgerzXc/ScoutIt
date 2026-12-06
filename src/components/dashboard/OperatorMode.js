@@ -7,6 +7,8 @@ import InventoryGridManager from "./InventoryGridManager";
 import { useDashboard } from "../../context/DashboardContext";
 import { registerMobileBackAction } from "@/lib/mobileBackStack";
 import InfoTip from "@/components/ui/InfoTip";
+import UnitSaveFeedback from "./UnitSaveFeedback";
+import {getSession} from "@/lib/authClient";
 
 // Operator's "Operated Spaces" dashboard (SCOUTIT_MASTER_BUILD_SPEC.md §9.2/§9.6):
 // a filtered view showing only units delegated to this user, grouped by
@@ -14,9 +16,15 @@ import InfoTip from "@/components/ui/InfoTip";
 // InventoryGridManager in its restricted "operator" mode rather than forking
 // a second grid component.
 export default function OperatorMode() {
-  const { addToast, authedFetch } = useDashboard();
+  const { currentUser, authedFetch } = useDashboard();
   const [buildings, setBuildings] = useState(null); // null = loading
   const [actionModalOpen, setActionModalOpen] = useState(false);
+  const [savingIds, setSavingIds] = useState(() => new Set());
+  const [saveFeedback, setSaveFeedback] = useState({});
+  const [loadError, setLoadError] = useState("");
+  const [loadedActor, setLoadedActor] = useState(null);
+  const savingRef = useRef(new Set());
+  const blockedRef = useRef(new Set());
   const buildingsRef = useRef(buildings);
   useEffect(() => { buildingsRef.current = buildings; }, [buildings]);
 
@@ -30,22 +38,37 @@ export default function OperatorMode() {
   }, [actionModalOpen]);
 
   const load = useCallback(async () => {
+    if (savingRef.current.size) return;
+    const actorId = currentUser?.id;
     try {
+      const auth = await getSession();
+      if (!actorId || auth.data.session?.user?.id !== actorId) throw new Error("Session changed");
       const res = await authedFetch("/api/dashboard/operator/units");
       const data = await res.json();
-      if (res.ok) {
-        setBuildings(data.buildings || []);
+      const active = await getSession();
+      if (active.data.session?.user?.id !== actorId) return;
+      if (res.ok && Array.isArray(data.buildings)) {
+        blockedRef.current = new Set(data.buildings.filter(building => building.reviewRequired).map(building => building.propertyId));
+        buildingsRef.current = data.buildings;
+        setBuildings(data.buildings);
+        setLoadedActor(actorId);
+        setSaveFeedback({});
+        setLoadError("");
       } else {
         console.error("Failed to load operated spaces", data.error);
-        setBuildings([]);
+        setLoadError("Could not confirm your operated inventory. Reload it before making changes.");
+        setLoadedActor(actorId);
+        setBuildings(prev => prev || []);
       }
     } catch (e) {
       console.error("Failed to load operated spaces", e);
-      setBuildings([]);
+      setLoadError("Could not confirm your operated inventory. Reload it before making changes.");
+      setLoadedActor(actorId);
+      setBuildings(prev => prev || []);
     }
-  }, [authedFetch]);
+  }, [authedFetch, currentUser?.id]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {if (loadedActor !== currentUser?.id && !savingIds.size) load();}, [load, loadedActor, currentUser?.id, savingIds.size]);
 
   // Primary action button listener (Units FAB in Dashboard)
   useEffect(() => {
@@ -61,25 +84,37 @@ export default function OperatorMode() {
   }, []);
 
   const saveBuildingUnits = async (propertyId, units) => {
+    if (savingRef.current.has(propertyId) || blockedRef.current.has(propertyId) || loadError) return;
+    savingRef.current.add(propertyId);
+    setSavingIds(new Set(savingRef.current));
+    const actorId = currentUser?.id;
     try {
+      const auth = await getSession();
+      if (!actorId || auth.data.session?.user?.id !== actorId) throw new Error("Session changed");
       const res = await authedFetch("/api/dashboard/operator/units", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ propertyId, units }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        addToast("Couldn't save your changes: check your connection.", "❌");
-        return;
-      }
-      if (data.warning) addToast(data.warning, "⚠️");
+      const active = await getSession();
+      if (active.data.session?.user?.id !== actorId) throw new Error("Session changed");
+      const ok = res.ok && data.success && Array.isArray(data.units);
+      const held = !ok || data.reservationPending || data.retryable === false;
+      if (held) blockedRef.current.add(propertyId);
+      setSaveFeedback(prev => ({...prev, [propertyId]: {held, message: data.warning || (!ok ? data.error || "Could not confirm these changes. Reload saved inventory before another save." : "")}}));
+      if (!ok) return;
       // Reconcile this one building's slice with the server's authoritative state.
       setBuildings((prev) =>
         (prev || []).map((b) => (b.propertyId === propertyId ? { ...b, units: data.units } : b))
       );
     } catch (e) {
       console.error("Failed to save operated unit changes", e);
-      addToast("Couldn't save your changes: check your connection.", "❌");
+      blockedRef.current.add(propertyId);
+      setSaveFeedback(prev => ({...prev, [propertyId]: {held: true, message: "Could not confirm these changes. Reload saved inventory before another save."}}));
+    } finally {
+      savingRef.current.delete(propertyId);
+      setSavingIds(new Set(savingRef.current));
     }
   };
 
@@ -89,7 +124,7 @@ export default function OperatorMode() {
     );
   };
 
-  if (buildings === null) {
+  if (buildings === null || loadedActor !== currentUser?.id) {
     return (
       <div className="w-full flex items-center justify-center py-24">
         <span className="text-text-muted font-working-title animate-pulse">Loading operated spaces…</span>
@@ -141,7 +176,8 @@ export default function OperatorMode() {
       </div>
 
       <div id="operated-buildings-list" className="flex flex-col gap-6">
-      {buildings.length === 0 ? (
+      <UnitSaveFeedback message={loadError} held={false} onReload={load} busy={savingIds.size > 0} />
+      {buildings.length === 0 && !loadError ? (
         <div className="bg-surface/40 backdrop-blur-xl border border-white/[0.04] shadow-[inset_0_1px_1px_rgba(var(--text-primary-rgb),0.05)] rounded-2xl p-8 md:p-16 flex flex-col items-center text-center gap-2 relative overflow-hidden transition-all duration-300 mx-auto w-full max-w-xl break-words">
           <div className="absolute top-0 left-1/2 -translate-x-1/2 w-64 h-32 bg-gold-accent/5 rounded-full blur-[60px]" />
           <div className="w-14 h-14 rounded-full bg-surface-alt border border-surface-variant flex items-center justify-center text-gold-accent mb-4 relative z-10 shadow-md">
@@ -169,6 +205,12 @@ export default function OperatorMode() {
                 </Link>
               )}
             </div>
+            <UnitSaveFeedback
+              message={saveFeedback[b.propertyId]?.message || (b.reviewRequired ? "This inventory needs staff review before another save." : "")}
+              held={Boolean(saveFeedback[b.propertyId]?.held || b.reviewRequired)}
+              onReload={load} busy={savingIds.size > 0}
+            />
+            <fieldset disabled={Boolean(loadError || savingIds.has(b.propertyId) || b.reviewRequired || saveFeedback[b.propertyId]?.held)} className="min-w-0 border-0 p-0 m-0">
             <InventoryGridManager
               mode="operator"
               isPro={true}
@@ -176,6 +218,7 @@ export default function OperatorMode() {
               onChange={(newUnits) => updateBuildingLocal(b.propertyId, newUnits)}
               onAutoSave={(newUnits) => saveBuildingUnits(b.propertyId, newUnits)}
             />
+            </fieldset>
           </div>
         ))
       )}

@@ -1,20 +1,43 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { resolveUserId } from "@/lib/serverAuth";
-import { updateProperty } from "@/lib/airtable";
-import { buildPermanentRemovalUpdate, normalizeLifecycleState, PROPERTY_LIFECYCLE_STATES, isPermanentlyRemoved, exactTitleMatches } from "@/lib/propertyLifecycle";
+import { unpublishBoundProperty } from "@/lib/airtable";
+import {
+  buildPermanentRemovalUpdate, exactTitleMatches, getPublicationBinding, hasPublicationHistory, isPermanentlyRemoved,
+  isStaffSuspended, matchPublicationSnapshot, normalizeLifecycleState, PROPERTY_LIFECYCLE_STATES,
+} from "@/lib/propertyLifecycle";
 import { collectPropertyRemovalBlockers } from "@/lib/propertyRemoval";
 import { getBearerToken, hasRecentPasswordAuthentication } from "@/lib/propertyReauthentication";
 import { sanitizeError } from "@/lib/sanitizeError";
 import { invalidateCmsBundle } from "@/lib/cmsCache";
 import { createRateLimiter } from "@/lib/rateLimit";
 import { clientIp } from "@/lib/clientIp";
+import { reservePublicationAccount } from "@/lib/publicationAccount.mjs";
+import { recordSystemEvent } from "@/lib/systemEvents";
+import { EVENTS } from "@/lib/systemEventPolicy.mjs";
 
 export const checkDeleteRate = createRateLimiter({
   limit: 10,
   windowMs: 60_000,
   maxKeys: 10_000,
 });
+
+const REMOVAL_FIELDS = ["owner_id", "title", "slug", "canonical_slug", "canonical_slug_locked_at", "published_at",
+  "pipeline_status", "moderation_status", "lifecycle_state", "archived_at", "withdrawn_at", "permanently_removed_at",
+  "quietly_open_to_offers", "publication_external_record_id", "publication_sync_state", "publication_sync_attempt_id"];
+const REMOVAL_TIMES = new Set(["canonical_slug_locked_at", "published_at", "archived_at", "withdrawn_at", "permanently_removed_at"]);
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.(\d+))?(?:Z|[+-]\d{2}:\d{2})$/i;
+
+function sameRemovalField(field, actual, expected) {
+  const left = actual ?? null, right = expected ?? null;
+  if (left === right) return true;
+  if (!REMOVAL_TIMES.has(field) || typeof left !== "string" || typeof right !== "string") return false;
+  const leftParts = TIMESTAMP.exec(left), rightParts = TIMESTAMP.exec(right);
+  if (!leftParts || !rightParts) return false;
+  const leftTime = Date.parse(left), rightTime = Date.parse(right);
+  return Number.isFinite(leftTime) && leftTime === rightTime &&
+    (leftParts[1] || "").replace(/0+$/, "") === (rightParts[1] || "").replace(/0+$/, "");
+}
 
 async function readRows(table, configure) {
   try {
@@ -53,7 +76,7 @@ async function recordRemovalAudit({ property, actorId, fromState, reason, timest
 // public refresh to the owner without inviting a retry of a destructive write.
 async function purgePublicCatalogue() {
   try {
-    const purge = await invalidateCmsBundle();
+    const purge = await invalidateCmsBundle({ withdrawal: true });
     return purge.sharedCachePurged === false;
   } catch (cacheError) {
     console.error("[REMOVE API] Catalogue cache purge failed after removal:", cacheError?.message);
@@ -61,11 +84,70 @@ async function purgePublicCatalogue() {
   }
 }
 
-export async function POST(request) {
+async function confirmPublicTakedown(property, beforePublicChange) {
+  if (!hasPublicationHistory(property)) return { publicChangeAttempted: false };
+  const binding = getPublicationBinding(property);
+  if (!binding) {
+    return { response: {body: {
+      error: "ScoutIt must verify this listing's public record before removal.", code: "publication_binding_required",
+    }, status: 409} };
+  }
+  const apiKey = process.env.AIRTABLE_API_KEY;
+  const baseId = process.env.AIRTABLE_BASE_ID;
+  if (!apiKey || !baseId) {
+    return { response: {body: { error: "Removal is unavailable while the Airtable CMS is unavailable", retryable: true }, status: 503} };
+  }
   try {
-    const body = await request.json();
+    await beforePublicChange(binding);
+    await unpublishBoundProperty(apiKey, baseId, binding);
+    return { publicChangeAttempted: true };
+  } catch (error) {
+    console.error("[REMOVE API] Airtable unpublish failed:", error);
+    const publicCachePending = await purgePublicCatalogue();
+    return { response: {body: {
+      error: "Airtable did not confirm removal.", publicCachePending,
+    }, status: 502} };
+  }
+}
+
+export async function POST(request) {
+  let accountLease = null;
+  let started = false;
+  let externalAttempted = false;
+  let privateCommitConfirmed = false;
+  let settled = false;
+  async function respond(body, status = 200) {
+    if (privateCommitConfirmed) body = {...body, retained: true};
+    if (accountLease && !settled) {
+      const hold = started && (externalAttempted && (status >= 400 || body.publicCachePending) || !privateCommitConfirmed && status >= 400);
+      let reservationPending = hold;
+      try { await accountLease.update(hold ? "hold" : "release"); }
+      catch {
+        reservationPending = true;
+        if (started) await accountLease.update("hold").catch(() => {});
+        await recordSystemEvent({event: EVENTS.AIRTABLE_SYNC_FAILED, severity: "error", source: "owner_retained_removal",
+          subjectTable: "owner_publication_attempts", subjectId: accountLease.id,
+          summary: "Retained removal account reservation needs review", detail: {status}}).catch(() => {});
+      }
+      settled = true;
+      body = {...body, reservationPending};
+      if (reservationPending) { body.reconciliationRequired = true; body.retryable = false; }
+      if (status >= 400 && body.retained !== true) body.retryable = !reservationPending;
+    }
+    return NextResponse.json(body, {status, headers: {"Cache-Control": "private, no-store"}});
+  }
+  async function beforePublicChange(binding) {
+    await accountLease.update("start", {stage: "owner_remove_public", ...binding});
+    started = true;
+    externalAttempted = true;
+  }
+  try {
+    const body = await request.json().catch(() => null);
     const { submissionId, confirmationTitle, confirmPermanentRemoval, reason } = body || {};
-    if (!submissionId) return NextResponse.json({ error: "Missing submissionId" }, { status: 400 });
+    if (typeof submissionId !== "string" || !submissionId) return NextResponse.json({ error: "Missing submissionId" }, { status: 400 });
+    if (reason != null && (typeof reason !== "string" || reason.length > 500)) {
+      return NextResponse.json({ error: "Enter a removal reason of up to 500 characters." }, { status: 400 });
+    }
     if (String(submissionId).startsWith("rec")) {
       return NextResponse.json({ error: "Direct Airtable deletion is staff-only and not available through the owner action" }, { status: 403 });
     }
@@ -92,26 +174,44 @@ export async function POST(request) {
     }
     if (!supabaseAdmin) return NextResponse.json({ error: "Server error: missing service role configuration" }, { status: 500 });
 
-    const { data: property, error: fetchError } = await supabaseAdmin
+    let { data: property, error: fetchError } = await supabaseAdmin
       .from("properties")
       .select("*")
       .eq("id", submissionId)
       .single();
-    if (fetchError || !property) return NextResponse.json({ error: "Property not found" }, { status: 404 });
+    if (fetchError || !property || property.id !== submissionId) return NextResponse.json({ error: "Property not found" }, { status: 404 });
 
     if (property.owner_id !== userId) return NextResponse.json({ error: "Unauthorized: You do not own this property" }, { status: 403 });
     if (!exactTitleMatches(confirmationTitle, property.title)) return NextResponse.json({ error: "Type the exact property title to continue" }, { status: 400 });
+    if (isStaffSuspended(property) || property.publication_sync_state) {
+      return NextResponse.json({ error: "This listing needs staff review before it can be removed" }, { status: 409 });
+    }
+    if (hasPublicationHistory(property) && !getPublicationBinding(property)) {
+      return respond({error: "ScoutIt must verify this listing's public record before removal.", code: "publication_binding_required"}, 409);
+    }
+    const account = await reservePublicationAccount(supabaseAdmin, {ownerId: userId, propertyId: submissionId});
+    if (!account.ok) return respond({error: account.error, code: account.code}, account.status);
+    accountLease = account.lease;
+    const fresh = await supabaseAdmin.from("properties").select("*").eq("id", submissionId).eq("owner_id", userId).single();
+    if (fresh.error || !fresh.data || fresh.data.id !== submissionId || REMOVAL_FIELDS.some(key => (fresh.data[key] ?? null) !== (property[key] ?? null))) {
+      return respond({error: "The listing changed. Refresh and confirm its title again."}, 409);
+    }
+    property = fresh.data;
     const state = normalizeLifecycleState(property);
     if (isPermanentlyRemoved(property)) {
-      const { error: auditError } = await recordRemovalAudit({ property, actorId: userId, fromState: state, reason, metadata: { idempotent_repair: true } });
+      privateCommitConfirmed = true;
+      const { response, publicChangeAttempted } = await confirmPublicTakedown(property, beforePublicChange);
+      if (response) return respond(response.body, response.status);
+      if (publicChangeAttempted) await accountLease.update("checkpoint", {stage: "owner_remove_audit"});
+      const publicCachePending = publicChangeAttempted ? await purgePublicCatalogue() : false;
+      const { error: auditError } = await recordRemovalAudit({ property, actorId: userId, fromState: state, reason, metadata: { idempotent_repair: true, dependencies_checked: false } });
       if (auditError) {
-        return NextResponse.json({ error: "Retained removal audit evidence needs reconciliation", retryable: true }, { status: 500 });
+        return respond({
+          error: "Listing removed. The lifecycle audit needs reconciliation.", retained: true, publicCachePending,
+        }, 500);
       }
-      // Purged here too: an idempotent repair means the row was already
-      // removed, but a cached bundle may still be serving it.
-      const publicCachePending = await purgePublicCatalogue();
 
-      return NextResponse.json({ success: true, state: PROPERTY_LIFECYCLE_STATES.PERMANENTLY_REMOVED, retained: true, reservedSlug: property.canonical_slug || property.slug, idempotent: true, publicCachePending });
+      return respond({ success: true, state: PROPERTY_LIFECYCLE_STATES.PERMANENTLY_REMOVED, retained: true, reservedSlug: property.canonical_slug || null, idempotent: true, publicCachePending });
     }
 
     const [deals, appointments, units, disputes] = await Promise.all([
@@ -121,7 +221,7 @@ export async function POST(request) {
       readRows("disputes", (query) => query.eq("property_id", submissionId)),
     ]);
     const missingDependency = [deals, appointments, units, disputes].find((result) => result.error);
-    if (missingDependency) return NextResponse.json({ error: "Removal preflight could not verify dependent records", retryable: true }, { status: 503 });
+    if (missingDependency) return respond({ error: "Removal preflight could not verify dependent records", retryable: true }, 503);
 
     const blockers = collectPropertyRemovalBlockers({
       deals: deals.rows,
@@ -130,61 +230,55 @@ export async function POST(request) {
       disputes: disputes.rows,
     });
     if (blockers.length) {
-      return NextResponse.json({ error: "Listing cannot be permanently removed while active obligations remain", blockers }, { status: 409 });
+      return respond({ error: "Listing cannot be permanently removed while active obligations remain", blockers }, 409);
     }
 
-    // Unpublish before changing the retained row. We never delete the Airtable
-    // record: it remains the historical/public-CMS record with approval false.
-    const apiKey = process.env.AIRTABLE_API_KEY;
-    const baseId = process.env.AIRTABLE_BASE_ID;
-    if (state === PROPERTY_LIFECYCLE_STATES.LIVE) {
-      const slug = property.canonical_slug || property.slug;
-      if (!apiKey || !baseId) return NextResponse.json({ error: "Removal is unavailable while the Airtable CMS is unavailable" }, { status: 503 });
-      if (!slug) return NextResponse.json({ error: "Live property is missing its canonical slug" }, { status: 409 });
-      try {
-        const airtablePayload = property.details?.airtable_record_id
-          ? { approved_for_scoutit: false, airtable_record_id: property.details.airtable_record_id }
-          : { approved_for_scoutit: false };
-        await updateProperty(apiKey, baseId, slug, airtablePayload);
-      } catch (error) {
-        console.error("[REMOVE API] Airtable unpublish failed:", error);
-        return NextResponse.json({ error: "Airtable unpublish failed; no removal was recorded", retryable: true }, { status: 502 });
-      }
-    }
+    const { response, publicChangeAttempted } = await confirmPublicTakedown(property, beforePublicChange);
+    if (response) return respond(response.body, response.status);
+    await accountLease.update(started ? "checkpoint" : "start", {stage: "owner_remove_private"});
+    started = true;
 
     const removalUpdate = buildPermanentRemovalUpdate({ actorId: userId, reason });
-    const { data: updated, error: updateError } = await supabaseAdmin
+    const query = supabaseAdmin
       .from("properties")
       .update(removalUpdate)
       .eq("id", submissionId)
-      .eq("owner_id", userId)
-      .select("id, canonical_slug, slug, lifecycle_state, pipeline_status, permanently_removed_at");
-    if (updateError || !updated?.length) {
-      const publicCachePending = await purgePublicCatalogue();
-      return NextResponse.json({ error: "Public listing was unpublished, but retained removal needs reconciliation", retryable: true, publicCachePending }, { status: 500 });
+      .eq("owner_id", userId);
+    let removalQuery = matchPublicationSnapshot(query, property);
+    for (const field of ["title", "moderation_status", "archived_at", "published_at", "canonical_slug_locked_at"]) {
+      if (!Object.hasOwn(property, field)) continue;
+      removalQuery = property[field] == null ? removalQuery.is(field, null) : removalQuery.eq(field, property[field]);
+    }
+    const { data: updated, error: updateError } = await removalQuery.select("id");
+    const commitAcknowledged = !updateError && updated?.length === 1 && updated[0].id === submissionId;
+    privateCommitConfirmed = commitAcknowledged;
+    if (!privateCommitConfirmed) {
+      const confirmation = await supabaseAdmin.from("properties").select("*").eq("id", submissionId).eq("owner_id", userId).single();
+      const expected = {...property, ...removalUpdate};
+      privateCommitConfirmed = !confirmation.error && confirmation.data?.id === submissionId &&
+        [...new Set([...REMOVAL_FIELDS, ...Object.keys(removalUpdate)])]
+          .every(field => sameRemovalField(field, confirmation.data[field], expected[field]));
+    }
+    const publicCachePending = publicChangeAttempted ? await purgePublicCatalogue() : false;
+    if (!privateCommitConfirmed) {
+      return respond({ error: "Retained removal needs lifecycle reconciliation", publicCachePending }, updateError ? 500 : 409);
     }
 
-    // Clear the public snapshot before the audit write; an audit failure must
-    // not leave a listing visible after Airtable approval was withdrawn.
-    const publicCachePending = await purgePublicCatalogue();
-
-    const { error: auditError } = await supabaseAdmin.from("property_lifecycle_events").insert({
-      property_id: submissionId,
-      operation_key: `remove:${submissionId}:${removalUpdate.permanently_removed_at}`,
-      from_state: state,
-      to_state: PROPERTY_LIFECYCLE_STATES.PERMANENTLY_REMOVED,
-      actor_id: userId,
-      reason: reason || "Owner requested retained market removal",
-      metadata: { dependencies_checked: true, row_retained: true, airtable_record_retained: true },
+    const { error: auditError } = await recordRemovalAudit({
+      property, actorId: userId, fromState: state, reason, timestamp: removalUpdate.permanently_removed_at,
+      metadata: {commit_receipt_recovered: !commitAcknowledged},
     });
     if (auditError) console.error("[REMOVE API] Audit insert failed:", auditError);
     if (auditError) {
-      return NextResponse.json({ error: "Listing was retained and removed from market access, but audit evidence needs reconciliation", retryable: true, publicCachePending }, { status: 500 });
+      return respond({
+        error: "Listing removed. The lifecycle audit needs reconciliation.", retained: true, publicCachePending,
+      }, 500);
     }
 
-    return NextResponse.json({ success: true, state: PROPERTY_LIFECYCLE_STATES.PERMANENTLY_REMOVED, retained: true, reservedSlug: property.canonical_slug || property.slug, publicCachePending, auditWarning: auditError ? "Removal completed; audit event retry is required" : undefined });
+    return respond({ success: true, state: PROPERTY_LIFECYCLE_STATES.PERMANENTLY_REMOVED, retained: true, reservedSlug: property.canonical_slug || null, publicCachePending });
   } catch (error) {
     console.error("[REMOVE API] Error:", error);
-    return NextResponse.json({ error: sanitizeError(error) }, { status: 500 });
+    const publicCachePending = externalAttempted ? await purgePublicCatalogue() : false;
+    return respond({ error: sanitizeError(error), publicCachePending, ...(privateCommitConfirmed ? {retained: true} : {}) }, 500);
   }
 }

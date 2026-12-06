@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { reviewPropertyClaim } from "../src/lib/claimReview.mjs";
 
 import {
   CLAIM_STATUSES,
@@ -21,6 +22,7 @@ const actions = await readFile(
   "utf8",
 );
 const page = await readFile(path.join(root, "src", "app", "dashboard", "claims", "page.js"), "utf8");
+const transaction = await readFile(path.join(root, "..", "supabase/migrations/20261121000002_atomic_staff_claim_review.sql"), "utf8");
 
 const GOOD_NOTE = "The title document matches the claimant's identification.";
 
@@ -165,27 +167,110 @@ test("the status is re-checked against the live row, not the rendered page", () 
 });
 
 test("the previous holder is recorded before the listing moves", () => {
-  const body = actions.slice(actions.indexOf("if (verdict.transfersListing)"));
-  const capture = body.indexOf("from_owner_id: property.owner_id");
-  const write = body.indexOf('.from("properties")\n      .update(');
+  const capture = transaction.indexOf("'from_owner_id', v_property.owner_id");
+  const write = transaction.indexOf("\n      owner_id = v_claim.claimant_user_id::text");
   assert.notEqual(capture, -1, "the previous owner is never captured");
   assert.ok(capture < write, "the listing moves before the previous holder is recorded");
 });
 
 test("a failed transfer never leaves a claim marked approved", () => {
-  const body = actions.slice(actions.indexOf("if (transferErr)"));
-  assert.match(body.slice(0, 400), /return \{ ok: false/);
+  assert.match(actions, /if \(!result.ok\) return result/);
+  assert.match(actions, /reviewPropertyClaim\(/);
+  assert.doesNotMatch(actions, /previousPropertySnapshot|transferPayload|unpublishPropertyFromAirtable/);
+  assert.match(transaction, /UPDATE public.property_claims SET status = v_status/);
 });
 
 test("a claim with no signed-in claimant cannot transfer a listing to nobody", () => {
-  assert.match(actions, /if \(!claim\.claimant_user_id\)/);
+  assert.match(transaction, /v_claim.claimant_user_id IS NULL/);
 });
 
 test("every decision writes a claim event, an audit entry, and a transfer writes a system event", () => {
-  assert.match(actions, /addClaimEvent\(admin, \{/);
-  assert.match(actions, /action: `claim\.\$\{transition\}`/);
-  assert.match(actions, /EVENTS\.LISTING_OWNERSHIP_TRANSFERRED/);
-  assert.match(actions, /severity: "warning"/);
+  for (const table of ["property_claim_events", "mission_control_actions", "system_events"]) {
+    assert.match(transaction, new RegExp(`INSERT INTO public\\.${table}`));
+  }
+  assert.match(transaction, /'listing.ownership.transferred', 'mission-control', 'warning'/);
+  assert.match(transaction, /status = 'ended', ended_at = v_now/);
+  assert.match(transaction, /operator_id = NULL/);
+});
+
+test("claim review carries the rendered revision and uses only the bound withdrawal", async () => {
+  const form = await readFile(path.join(root, "src/components/claims/ClaimDecisionForm.js"), "utf8");
+  assert.match(form, /form.append\("revision", revision/);
+  assert.match(page, /revision=\{claim.updated_at\}/);
+  assert.match(actions, /expectedUpdatedAt: revision/);
+  assert.match(actions, /cache: await withdrawBoundProperty\(binding\)/);
+});
+
+const reviewInput = { claimId: "claim", staffId: "staff", transition: "approve", expectedUpdatedAt: "2026-12-03T00:00:00Z", reason: "corroborated_by_record", note: GOOD_NOTE };
+function reviewFixture(results, unpublish = async (binding) => ({recordId: binding.recordId, cache: {purged: true}})) {
+  const calls = [];
+  return { calls, input: { ...reviewInput, unpublish, admin: { async rpc(name, input) {
+    assert.equal(name, "review_property_claim"); calls.push(input);
+    return { data: results.shift() };
+  } } } };
+}
+const withdrawal = () => ({ state: "withdraw", slug: "fixture", recordId: "recFixture", lease: new Date().toISOString() });
+
+test("claim review sends only the server phase override and leaves database policy to the transaction", async () => {
+  for (const [environment, expected] of [
+    [{}, null],
+    [{NEXT_PUBLIC_MONETIZATION_PHASE: "pilot"}, true],
+    [{SCOUTIT_MONETIZATION_PHASE: "production"}, false],
+    [{NEXT_PUBLIC_MONETIZATION_PHASE: "production", SCOUTIT_MONETIZATION_PHASE: "pilot"}, false],
+    [{SCOUTIT_PRE_200_PREMIUM_LOCKER: "1"}, true],
+    [{NEXT_PUBLIC_MONETIZATION_PHASE: "unknown"}, false],
+    [{NEXT_PUBLIC_MONETIZATION_PHASE: "unknown", SCOUTIT_MONETIZATION_PHASE: "pilot"}, true],
+    [{SCOUTIT_PRE_200_PREMIUM_LOCKER: "0"}, false],
+    [{SCOUTIT_PRE_200_PREMIUM_LOCKER: ""}, false],
+  ]) {
+    const fixture = reviewFixture([{state: "saved", status: "approved"}]);
+    assert.equal((await reviewPropertyClaim({...fixture.input, environment})).ok, true);
+    assert.equal(fixture.calls[0].p_pilot_mode, expected);
+  }
+});
+
+test("claim ownership commits only after the provider and cache confirm", async () => {
+  let provider = false;
+  const held = withdrawal();
+  const fixture = reviewFixture([held, {state: "saved", status: "approved", transfer: {defaultedToOffMarket: true}}], async binding => {
+    provider = true; assert.deepEqual(binding, {slug: "fixture", recordId: "recFixture"});
+    return {recordId: "recFixture", cache: {purged: true}};
+  });
+  const result = await reviewPropertyClaim(fixture.input);
+  assert.equal(provider, true); assert.equal(result.ok, true);
+  assert.deepEqual(fixture.calls.map(call => call.p_phase), ["decide", "confirm"]);
+  assert.equal(fixture.calls[1].p_lease, held.lease);
+});
+
+test("provider mismatch or incomplete cache keeps the transfer pending", async () => {
+  for (const receipt of [{recordId: "recOther", cache: {purged: true}}, {recordId: "recFixture", cache: {purged: false}}]) {
+    const fixture = reviewFixture([withdrawal(), {state: "retry"}], async () => receipt);
+    assert.equal((await reviewPropertyClaim(fixture.input)).ok, false);
+    assert.deepEqual(fixture.calls.map(call => call.p_phase), ["decide", "release"]);
+  }
+});
+
+test("an expired withdrawal cannot contact the provider", async () => {
+  const fixture = reviewFixture([{...withdrawal(), lease: "2020-01-01T00:00:00Z"}], async () => {throw new Error("must not run");});
+  assert.equal((await reviewPropertyClaim(fixture.input)).ok, false);
+  assert.deepEqual(fixture.calls.map(call => call.p_phase), ["decide"]);
+});
+
+test("an unconfirmed commit after withdrawal retains reconciliation", async () => {
+  const fixture = reviewFixture([withdrawal(), {state: "changed"}, {state: "retry"}]);
+  const result = await reviewPropertyClaim(fixture.input);
+  assert.equal(result.ok, false); assert.match(result.message, /confirmed removal/);
+  assert.deepEqual(fixture.calls.map(call => call.p_phase), ["decide", "confirm", "release"]);
+});
+
+test("a missing claim transaction returns unavailable without provider work", async () => {
+  const result = await reviewPropertyClaim({...reviewInput, admin: {async rpc(){return {error: {code: "PGRST202"}};}}, unpublish: async () => {throw new Error("must not run");}});
+  assert.equal(result.ok, false); assert.match(result.message, /Could not confirm/);
+});
+
+test("a thrown database outage returns a safe failure", async () => {
+  const result = await reviewPropertyClaim({...reviewInput, admin: {async rpc(){throw new Error("private provider detail");}}, unpublish: async () => {throw new Error("must not run");}});
+  assert.equal(result.ok, false); assert.doesNotMatch(result.message, /private provider detail/);
 });
 
 // ── The surface ──────────────────────────────────────────────────────────────

@@ -12,7 +12,6 @@ import {
   MapPin, Database, Sparkle, Link2, Shield, Lock, Activity, FileCode, Check,
   Radio, Flame, ShieldAlert, FileText, Terminal
 } from "lucide-react";
-import { MASTER_FLOW_NODES, MASTER_FLOW_EDGES } from "@/data/masterFlowGraphData";
 import {
   getRoleSubgraph,
   getWorkflowSubgraph,
@@ -22,9 +21,8 @@ import {
   exportSubgraphJSON,
   WORKFLOW_DEFINITIONS,
   LINEAR_GUIDE_DEFINITIONS
-} from "@/lib/flow/subgraphExtractor";
+} from "@/lib/flow/subgraphLogic";
 import {
-  INCIDENT_SCENARIOS,
   calculateBlastRadius,
   getNodeHealthStatus,
   getIncidentDossier
@@ -347,7 +345,7 @@ function useCanvasEdges({
 }
 
 // ── Main Master Flow Component ────────────────────────────────────────────────
-export default function MasterFlowGraph({ onNavigate }) {
+export default function MasterFlowGraph({ onNavigate, nodes: MASTER_FLOW_NODES, edges: MASTER_FLOW_EDGES, scenarios: INCIDENT_SCENARIOS }) {
   const router = useRouter();
   const containerRef   = useRef(null);
   const canvasLayerRef = useRef(null);
@@ -358,7 +356,7 @@ export default function MasterFlowGraph({ onNavigate }) {
     const m = {};
     MASTER_FLOW_NODES.forEach(n => { m[n.id] = { x: n.x, y: n.y }; });
     return m;
-  }, []);
+  }, [MASTER_FLOW_NODES]);
   const positionsRef = useRef(initialPositions);
   const [positions, setPositions] = useState(initialPositions);
 
@@ -436,13 +434,13 @@ export default function MasterFlowGraph({ onNavigate }) {
     const m = new Map();
     MASTER_FLOW_NODES.forEach(n => m.set(n.id, n));
     return m;
-  }, []);
+  }, [MASTER_FLOW_NODES]);
   const selectedNode = nodeMap.get(selectedNodeId) || MASTER_FLOW_NODES[0];
 
   // Incident Scenarios & Topological Blast Radius Computation
   const currentScenario = useMemo(() => {
     return INCIDENT_SCENARIOS[activeScenarioId] || INCIDENT_SCENARIOS.CMS_BRIDGE_OUTAGE;
-  }, [activeScenarioId]);
+  }, [activeScenarioId, INCIDENT_SCENARIOS]);
 
   const activeFaultedNodeIds = useMemo(() => {
     if (activeScenarioId === "CUSTOM") return customFaultedNodeIds;
@@ -461,15 +459,15 @@ export default function MasterFlowGraph({ onNavigate }) {
   // Memoize dropdown options
   const nodeOptions = useMemo(() =>
     MASTER_FLOW_NODES.map(n => <option key={n.id} value={n.id}>{n.name}</option>)
-  , []);
+  , [MASTER_FLOW_NODES]);
 
   // Compute Active Subgraph based on graphMode
   const activeSlice = useMemo(() => {
     if (graphMode === "role") {
-      return getRoleSubgraph(activeRole);
+      return getRoleSubgraph(activeRole, MASTER_FLOW_NODES, MASTER_FLOW_EDGES);
     }
     if (graphMode === "workflow") {
-      return getWorkflowSubgraph(activeWorkflow);
+      return getWorkflowSubgraph(activeWorkflow, MASTER_FLOW_NODES, MASTER_FLOW_EDGES);
     }
     if (graphMode === "guide") {
       const g = getLinearGuide(activeGuideId);
@@ -479,7 +477,7 @@ export default function MasterFlowGraph({ onNavigate }) {
       return { nodes: gNodes, edges: gEdges, guide: g };
     }
     return { nodes: MASTER_FLOW_NODES, edges: MASTER_FLOW_EDGES };
-  }, [graphMode, activeRole, activeWorkflow, activeGuideId]);
+  }, [graphMode, activeRole, activeWorkflow, activeGuideId, MASTER_FLOW_NODES, MASTER_FLOW_EDGES]);
 
   // Focus branch set
   const focusedNodeSet = useMemo(() => {
@@ -697,7 +695,7 @@ export default function MasterFlowGraph({ onNavigate }) {
 
     setExportNotice("All nodes and canvas reset to original placement");
     setTimeout(() => setExportNotice(null), 3000);
-  }, [applyDOM, updateCull]);
+  }, [applyDOM, updateCull, MASTER_FLOW_NODES]);
 
   const centerOnNode = useCallback((nodeId) => {
     const p = positionsRef.current[nodeId];
@@ -737,7 +735,7 @@ export default function MasterFlowGraph({ onNavigate }) {
     } catch {
       // Safe no-op on invalid query strings
     }
-  }, [nodeMap, centerOnNode]);
+  }, [nodeMap, centerOnNode, INCIDENT_SCENARIOS]);
 
   const handleNodeDragStart = useCallback((e, nodeId) => {
     e.stopPropagation(); setSelectedNodeId(nodeId); dragNodeRef.current = nodeId;
@@ -849,7 +847,7 @@ export default function MasterFlowGraph({ onNavigate }) {
       setExportNotice("Export failed: please try again.");
     }
     setTimeout(() => setExportNotice(null), 3000);
-  }, []);
+  }, [MASTER_FLOW_NODES, MASTER_FLOW_EDGES]);
 
   return (
     <div ref={containerRef}
@@ -1231,6 +1229,8 @@ export default function MasterFlowGraph({ onNavigate }) {
       {/* Real-Time Operational Incident Signal Banner */}
       <IncidentSignalBanner
         nodeMap={nodeMap}
+        edgeCount={MASTER_FLOW_EDGES.length}
+        scenarios={INCIDENT_SCENARIOS}
         activeFaultedNodeIds={activeFaultedNodeIds}
         onFocusNode={(nodeId) => {
           centerOnNode(nodeId);

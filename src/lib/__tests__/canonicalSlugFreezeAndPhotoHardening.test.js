@@ -117,7 +117,7 @@ describe("Canonical Slug Freeze and Photo Hardening (A-306)", () => {
 
     it("pins dashboard update route to lock live listing titles", () => {
       const updateSrc = readFileSync("src/app/api/dashboard/update/route.js", "utf8");
-      expect(updateSrc).toContain("canChangeDisplayTitle(currentSubmission)");
+      expect(updateSrc).toContain("canChangeDisplayTitle(current)");
       expect(updateSrc).toContain("Live listing titles are locked to protect the canonical public URL");
     });
   });

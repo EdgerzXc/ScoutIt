@@ -86,7 +86,9 @@ test("Mission Control pre-push schema and SSR safety regressions stay fixed", as
   const subActions = await readFile(path.join(root, "src", "app", "dashboard", "submissions", "actions.js"), "utf8");
   assert.doesNotMatch(subActions, /pdf_verified_at\s*:/);
   assert.doesNotMatch(subActions, /\.select\([^)]*\b(?:city|rental_rate|floor_sqm)\b/);
-  assert.match(subActions, /const adoptedSlug = property\.canonical_slug \|\| airtableResult\.slug \|\| property\.slug/);
+  assert.match(subActions, /return approveStaffListing\(input/);
+  assert.match(subActions, /details:\s*\{\s*\.\.\.property\.details,\s*seo_title:/);
+  assert.doesNotMatch(subActions, /updatePropertyInAirtable|publishPropertyToAirtable/);
 });
 
 test("WalletClient accepts isFinance and gates refund and grant controls on finance authority", async () => {
@@ -104,10 +106,14 @@ test("ClaimDocInspectButton uses >=12px readable error copy and calls getClaimDo
   assert.match(button, /getClaimDocumentUrlAction/);
 });
 
-test("Claim document viewer action gates signed URLs on clean malware scans with a 120s TTL", async () => {
+test("claim evidence uses the independently verified private download route", async () => {
   const actions = await readFile(path.join(root, "src", "app", "dashboard", "claims", "actions.js"), "utf8");
-  assert.match(actions, /malware_scan_status\s*!==\s*["']clean["']/);
-  assert.match(actions, /createSignedUrl\([^)]*120/);
+  const download = await readFile(path.join(root, "src/lib/claimEvidenceDownload.mjs"), "utf8");
+  assert.match(actions, /url: `\/api\/claims\/documents\//);
+  assert.doesNotMatch(actions, /createSignedUrl/);
+  assert.match(download, /malware_scan_status === "clean"/);
+  assert.match(download, /malware_scan_object_version/);
+  assert.match(download, /await audit\(/);
 });
 
 test("Demo authority transfer queries live user_connect_wallets.role column instead of removed role_scope", async () => {
@@ -118,7 +124,9 @@ test("Demo authority transfer queries live user_connect_wallets.role column inst
 
 test("Mission Control claim handoff promotes claimant owner role and clears prior broker/operator authority", async () => {
   const actions = await readFile(path.join(root, "src", "app", "dashboard", "claims", "actions.js"), "utf8");
-  assert.match(actions, /active_roles:\s*nextRoles/);
-  assert.match(actions, /\.from\(["']property_broker_representations["']\)\s*\.update\(\{\s*status:\s*["']revoked["']/s);
-  assert.match(actions, /\.from\(["']property_units["']\)\s*\.update\(\{\s*operator_id:\s*null/s);
+  const sql = await readFile(path.join(root, "..", "supabase/migrations/20261121000002_atomic_staff_claim_review.sql"), "utf8");
+  assert.match(actions, /reviewPropertyClaim\(/);
+  assert.match(sql, /UPDATE public.user_profiles SET active_roles = v_roles/);
+  assert.match(sql, /UPDATE public.property_broker_representations SET status = 'ended'/);
+  assert.match(sql, /UPDATE public.property_units SET operator_id = NULL/);
 });

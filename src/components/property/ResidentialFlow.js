@@ -13,6 +13,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import ReactionButtons from "@/components/ui/ReactionButtons";
+import { migrateLocalPropertyReaction } from "@/lib/localPropertyReactions";
 import { useTrueClosestTransit } from "@/hooks/useTrueClosestTransit";
 import "@/app/property/[id]/property-detail.css";
 
@@ -313,6 +314,10 @@ export default function ResidentialFlow({ slug, draftData, isDraftMode, external
   // Seed from the server-resolved record so the first paint is real content,
   // not the loading gate.
   const [propertyData, setPropertyData] = useState(() => draftData || initialData || null);
+  useEffect(() => {
+    if (isDraftMode || !propertyData?.id || !slug) return;
+    try { migrateLocalPropertyReaction(propertyData.id, slug); } catch { /* Device storage may be unavailable. */ }
+  }, [propertyData?.id, slug, isDraftMode]);
   const [dataLoading,  setDataLoading]  = useState(() => !draftData && !initialData);
   const [intentStage,  setIntentStage]  = useState("explore");
   const [isOwner, setIsOwner] = useState(false);

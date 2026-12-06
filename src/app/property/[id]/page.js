@@ -86,8 +86,9 @@ export async function generateMetadata({ params }) {
     //   2. A real owner's first encounter with ScoutIt is a search result for
     //      an invented listing in their own building. There is no good reply.
     //
-    // `follow` is kept so the links out of a sample still pass to real pages.
-    ...(isSample ? { robots: { index: false, follow: true } } : {}),
+    // Pre-human testing lock (A-413): keep all property detail pages noindex
+    // while testing data is live; restore `isSample ? ...` at launch.
+    robots: { index: false, follow: true },
     // Without this, the page inherits `alternates.canonical: "/property"` from
     // src/app/property/layout.js — every listing was telling Google that the
     // directory index is its canonical URL, i.e. "don't index me".
@@ -165,7 +166,7 @@ export default async function PropertyRoute({ params }) {
 
     if (cmsUnavailable) {
       return (
-        <main className="relative min-h-screen bg-background text-text-primary flex items-center justify-center px-6">
+        <div className="relative min-h-screen bg-background text-text-primary flex items-center justify-center px-6">
           <AtmosphereBackground variant="stratosphere" />
           <div className="relative z-10 max-w-md text-center p-8 rounded-2xl bg-surface/60 backdrop-blur-xl border border-white/10 shadow-2xl">
             <p className="font-label-caps text-[12px] uppercase tracking-widest text-gold-accent mb-2">
@@ -192,7 +193,7 @@ export default async function PropertyRoute({ params }) {
               </Link>
             </div>
           </div>
-        </main>
+        </div>
       );
     }
 

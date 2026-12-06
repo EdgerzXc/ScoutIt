@@ -37,7 +37,9 @@ const SpatialStudioRequestModal = dynamic(() => import("./SpatialStudioRequestMo
 const PropertyUpdateHub = dynamic(() => import("./PropertyUpdateHub"), { ssr: false });
 import { SPATIAL_STYLE_PRESETS } from "@/lib/spatialStudio";
 import { registerMobileBackAction } from "@/lib/mobileBackStack";
+import { requestPropertyPdfProcessing, submitPropertyPdfDraft } from "@/lib/propertyPdfQueueClient";
 import { uploadPropertyVideo } from "@/lib/storage";
+import { ownerEditorInstanceKey, saveOwnerEditorListing } from "@/lib/ownerEditorDraft";
 
 export default function OwnerMode() {
   const { listings, pitches, updatePitchStatus, addListing, addConciergeListing, addToast, updateListing, publishListing, closeListing, permanentlyRemoveListing, currentUser, inviteBroker, connects, isLoading, inventoryError, refetchInventory } = useDashboard();
@@ -54,6 +56,10 @@ export default function OwnerMode() {
       );
     }
   }, [showWizard]);
+
+  useEffect(() => () => {
+    window.dispatchEvent(new CustomEvent("scoutit:wizard-state", {detail: {active: false, mode: null}}));
+  }, []);
 
   // Mobile Back button undo integration for Owner mode wizards
   useEffect(() => {
@@ -166,6 +172,7 @@ export default function OwnerMode() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to update units");
+      if (data.warning) addToast(data.warning, "⚠️");
       return true;
     } catch (e) {
       console.error("Failed to save units", e);
@@ -283,27 +290,20 @@ export default function OwnerMode() {
     ? pitches.filter(p => p.isCurrentUserOwner && p.listingId === activeListing.id)
     : [];
 
-  const handlePublish = async (listingData, isPublishing) => {
-    let finalId = viewingDossierId;
-    if (showWizard === 'edit' || showWizard === 'deep_intel_edit') {
-      await updateListing(viewingDossierId, listingData);
-    } else {
-      const inserted = await addListing(listingData);
-      if (inserted && inserted.id) {
-         finalId = inserted.id;
-      }
-    }
-    
-    // If the user clicked "Publish to Live Feed", also hit the publish route
-    if (isPublishing && finalId) {
-       await publishListing(finalId);
-    }
-    
-    setShowWizard(false);
+  const handlePublish = async (listingData, isPublishing, canContinue) => {
+    const isEditing = showWizard === 'edit' || showWizard === 'deep_intel_edit';
+    const receipt = await saveOwnerEditorListing({
+      listingData, isPublishing, isEditing,
+      existingId: isEditing ? viewingDossierId : null,
+      addListing, updateListing, publishListing, canContinue,
+    });
+    if (receipt.ok && !isEditing && listingData.creationSource === "pdf_assisted" && canContinue()) refetchInventory();
+    return receipt;
   };
 
   if (showWizard === 'live_editor' || showWizard === 'edit') {
     return <LiveEditorWorkspace 
+      key={ownerEditorInstanceKey(currentUser?.id, showWizard, viewingDossierId)}
       onPublish={handlePublish} 
       onClose={() => setShowWizard(false)} 
       isEditing={showWizard === 'edit'} 
@@ -313,6 +313,7 @@ export default function OwnerMode() {
 
   if (showWizard === 'deep_intel' || showWizard === 'deep_intel_edit') {
     return <DeepIntelligenceStudio 
+      key={ownerEditorInstanceKey(currentUser?.id, showWizard, viewingDossierId)}
       onPublish={handlePublish} 
       onClose={() => setShowWizard(false)} 
       isEditing={showWizard === 'deep_intel_edit'} 
@@ -487,84 +488,25 @@ export default function OwnerMode() {
             onClick={async () => {
               if (!selectedFile) return;
               setIsAssimilating(true);
-              addToast("Reading your PDF...", "●");
-
               try {
-                // 1. Extract the real text layer from the PDF (server-side via unpdf).
-                //    FileReader.readAsText on a binary PDF returns garbage, so we
-                //    send the file to /api/ai/read-pdf which does proper extraction.
-                const pdfForm = new FormData();
-                pdfForm.append('file', selectedFile);
-                const { data: { session } } = await supabase.auth.getSession();
-                const token = session?.access_token;
-                const pdfRes = await fetch('/api/ai/read-pdf', {
-                  method: 'POST',
-                  headers: { 'Authorization': token ? `Bearer ${token}` : "" },
-                  body: pdfForm
-                });
-                const pdfData = await pdfRes.json();
-                if (!pdfRes.ok) throw new Error(pdfData.error || 'Could not read PDF');
-                const text = pdfData.text;
-
-                addToast("Processing property dossier...", "●");
-
-                // 2. Hand the extracted text to the schema-mapping AI.
-                const res = await fetch('/api/ai/assimilate', {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-                  },
-                  body: JSON.stringify({
-                    source: 'pdf_concierge',
-                    payload: [{ raw_text: text, filename: selectedFile.name }]
-                  })
-                });
-
-                const result = await res.json();
-                if (!res.ok) throw new Error(result.error || 'Assimilation failed');
-
-                const draft = result.drafts?.[0];
-                if (draft) {
-                  await addListing({
-                    title: draft.title || selectedFile.name,
-                    location: draft.location || '',
-                    space_category: draft.space_category || 'commercial',
-                    type: draft.space_category || 'commercial',
-                    price: draft.price || null,
-                    description: draft.description || '',
-                    media_link: draft.media_link || '',
-                    pipeline_status: 'pending',
-                    // A-076: ScoutIt built this listing from the owner's document,
-                    // so AGENTS.md §2.4 requires a staff check against that source
-                    // before it can go public. Tagging it is what makes the
-                    // publish route's 422 gate apply — without this the draft is
-                    // indistinguishable from a hand-typed one.
-                    creationSource: 'pdf_assisted',
-                    details: {
-                      ...(draft.details || {}),
-                      ...(draft.floor_sqm != null && draft.details?.floor_sqm === undefined ? { floor_sqm: draft.floor_sqm } : {}),
-                      ...(draft.lot_sqm != null && draft.details?.lot_sqm === undefined ? { lot_sqm: draft.lot_sqm } : {}),
-                      ...(draft.beds != null && draft.details?.beds === undefined ? { beds: draft.beds } : {}),
-                      ...(draft.baths != null && draft.details?.baths === undefined ? { baths: draft.baths } : {}),
-                      ...(draft.parking != null && draft.details?.parking === undefined ? { parking: draft.parking } : {}),
-                      ...(draft.furnishing != null && draft.details?.furnishing === undefined ? { furnishing: draft.furnishing } : {}),
-                      ...(draft.tenure != null && draft.details?.tenure === undefined ? { tenure: draft.tenure } : {}),
-                      ...(draft.year_built != null && draft.details?.year_built === undefined ? { year_built: draft.year_built } : {}),
-                      ...(draft.title_status != null && draft.details?.title_status === undefined ? { title_status: draft.title_status } : {}),
-                      ai_confidence: draft.confidence,
-                      ai_gaps: draft.gaps,
-                    }
-                  });
-                  addToast(`Draft created with ${Math.round((draft.confidence || 0) * 100)}% confidence. Review and complete missing fields: a reviewer checks it against your PDF before it goes live.`, "✅");
+                const propertyId = await submitPropertyPdfDraft(selectedFile, currentUser?.id);
+                const status = await requestPropertyPdfProcessing(propertyId, currentUser?.id);
+                if (status === "queued") {
+                  addToast("PDF is still queued. Select Create draft again to retry processing.");
+                  return;
                 }
-              } catch (err) {
-                console.error('[Concierge]', err);
-                addToast(`Dossier intake notice: ${sanitizeError(err)}`, "❌");
-              } finally {
-                setIsAssimilating(false);
+                if (status === "quarantined") {
+                  addToast("ScoutIt could not process this PDF. Choose a readable PDF.");
+                  return;
+                }
+                refetchInventory();
+                addToast("Draft created. Staff verification is required before publication.");
                 setSelectedFile(null);
                 setShowWizard(false);
+              } catch (error) {
+                addToast(sanitizeError(error, "Could not queue the PDF. Try again."));
+              } finally {
+                setIsAssimilating(false);
               }
             }}
           >
@@ -600,7 +542,7 @@ export default function OwnerMode() {
     const handleSaveUrl = async () => {
       if (!isUrlValid) return;
       if (activeListing) {
-        await updateListing(activeListing.id, { matterportTourUrl: vaultUrl.trim() });
+        if (!await updateListing(activeListing.id, { matterportTourUrl: vaultUrl.trim() })) return;
         addToast("Vault tour linked to your listing. It's live now.", "success");
       }
       setVaultUrl("");
@@ -983,6 +925,17 @@ export default function OwnerMode() {
     );
   }
 
+  const freshnessAudit = (
+    <MonthlyFreshnessModal
+      key={currentUser?.id || "anonymous"}
+      expectedOwnerId={currentUser?.id}
+      onOpenEditor={(item) => {
+        setViewingDossierId(item.id);
+        setShowWizard('edit');
+      }}
+    />
+  );
+
   // --- VIEW: LAYER 1 - ACTIVE PROPERTY FILES (PORTFOLIO VIEW) ---
   const q = searchQuery ? searchQuery.toLowerCase() : "";
   const filteredListings = q
@@ -1025,11 +978,21 @@ export default function OwnerMode() {
                       body: JSON.stringify({ propertyIds: selectedIds, mockOwnerId }),
                     });
                     const data = await res.json();
-                    if (!res.ok) throw new Error(data.error || 'Failed to archive');
-                    setJustArchivedIds(prev => [...prev, ...selectedIds]);
-                    addToast(data.publicCachePending
-                      ? `${data.withdrawnCount} withdrawal${data.withdrawnCount === 1 ? '' : 's'} saved; public removal unconfirmed. Check the listing pages.`
-                      : `${data.withdrawnCount} propert${data.withdrawnCount === 1 ? 'y' : 'ies'} moved off-market.`, data.publicCachePending ? '⚠️' : '◌');
+                    const withdrawnIds = Array.isArray(data.withdrawnIds) ? data.withdrawnIds : [];
+                    if (withdrawnIds.length) {
+                      setJustArchivedIds(prev => [...prev, ...withdrawnIds]);
+                      setSelectedIds(prev => prev.filter((id) => !withdrawnIds.includes(id)));
+                    }
+                    if (!res.ok) {
+                      const warning = sanitizeError(data.error, 'Withdrawal could not be confirmed');
+                      addToast(withdrawnIds.length ? `${withdrawnIds.length} moved off-market. ${warning}` : warning, '⚠️');
+                      return;
+                    }
+                    addToast(data.reservationPending
+                      ? `${data.withdrawnCount} moved off-market; ScoutIt must review the account before another publication.`
+                      : data.publicCachePending
+                        ? `${data.withdrawnCount} withdrawal${data.withdrawnCount === 1 ? '' : 's'} saved; public removal unconfirmed. Check the listing pages.`
+                        : `${data.withdrawnCount} propert${data.withdrawnCount === 1 ? 'y' : 'ies'} moved off-market.`, data.publicCachePending || data.reservationPending ? '⚠️' : '◌');
                     setSelectedIds([]);
                     setSelectMode(false);
                   } catch (err) {
@@ -1067,6 +1030,7 @@ export default function OwnerMode() {
           </div>
         </div>
 
+        {freshnessAudit}
         <PropertyUpdateHub 
           listings={myListings}
           onUpdateListing={updateListing}
@@ -1149,15 +1113,7 @@ export default function OwnerMode() {
   return (
     <div data-scoutit-guide="owner-portfolio-table" className="max-w-[1200px] mx-auto py-4 animate-slide-up-fade">
 
-      {/* Monthly re-verification gate (NEW_IDEAS.md §21). Non-blocking and
-          dismissible for the calendar month — see the component header for
-          why this is not the blackout modal the spec described. */}
-      <MonthlyFreshnessModal
-        onOpenEditor={(item) => {
-          setViewingDossierId(item.id);
-          setShowWizard('edit');
-        }}
-      />
+      {freshnessAudit}
 
       <SpatialStudioRequestModal
         isOpen={spatialModalOpen}

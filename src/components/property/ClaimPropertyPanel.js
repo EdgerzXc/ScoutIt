@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { getSession } from "@/lib/authClient";
+import { useSessionActorKey, buildActorAuthHeaders } from "@/lib/useSessionActorKey";
 import { sanitizeError } from "@/lib/sanitizeError";
 import { LISTER_RELATIONSHIPS, OWNER_SOVEREIGNTY_DISCLAIMER } from "@/lib/listerRelationship";
 import InfoTip from "@/components/ui/InfoTip";
@@ -59,7 +59,12 @@ const STATUS_COPY = {
   disputed: "Disputed: under review",
 };
 
-export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
+export default function ClaimPropertyPanel(props) {
+  const actor = useSessionActorKey();
+  return <ClaimWorkspace key={`${actor || "guest"}:${props.propertyId}`} {...props} actor={actor} />;
+}
+
+function ClaimWorkspace({ propertyId, propertyTitle, actor }) {
   const [state, setState] = useState(null); // server truth
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -71,7 +76,7 @@ export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
   const [error, setError] = useState(null);
   const [done, setDone] = useState(false);
 
-  // Document enclosure states (Facial consistency match)
+  // Uploaded references remain private until staff review.
   const [authorityDoc, setAuthorityDoc] = useState(null);
   const [idDoc, setIdDoc] = useState(null);
   const [uploadingAuthority, setUploadingAuthority] = useState(false);
@@ -84,11 +89,7 @@ export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
     else setUploadingId(true);
     setUploadError(null);
     try {
-      const { data: { session } } = await getSession();
-      if (!session?.access_token) {
-        setUploadError("Your session expired. Sign in again to upload documents.");
-        return;
-      }
+      const auth = await buildActorAuthHeaders(actor);
       const documentType = isAuthority
         ? (relationship === "authorized_broker" ? "authority_to_sell" : (relationship === "property_manager" ? "management_agreement" : "title_deed"))
         : (relationship === "authorized_broker" ? "prc_license" : "gov_id");
@@ -100,9 +101,7 @@ export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
 
       const res = await fetch("/api/property/claim/upload", {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${session.access_token}`,
-        },
+        headers: {Authorization: auth.Authorization},
         body: formData,
       });
 
@@ -117,8 +116,8 @@ export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
       } else {
         setIdDoc(json);
       }
-    } catch {
-      setUploadError("Upload failed. Please ensure file is a valid PDF or image under 15MB.");
+    } catch (error) {
+      setUploadError(error?.code === "session_changed" ? error.message : "Upload failed. Please ensure file is a valid PDF or image under 4 MB.");
     } finally {
       if (isAuthority) setUploadingAuthority(false);
       else setUploadingId(false);
@@ -133,12 +132,10 @@ export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
     setLoading(true);
     setLoadFailed(false);
     try {
-      const { data: { session } } = await getSession();
+      const auth = actor ? await buildActorAuthHeaders(actor) : null;
       const res = await fetch(
         `/api/property/claim?propertyId=${encodeURIComponent(propertyId)}`,
-        session?.access_token
-          ? { headers: { Authorization: `Bearer ${session.access_token}` } }
-          : undefined
+        auth ? {headers: auth} : undefined
       );
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) {
@@ -151,11 +148,11 @@ export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
     } finally {
       setLoading(false);
     }
-  }, [propertyId]);
+  }, [propertyId, actor]);
 
   useEffect(() => { load(); }, [load]);
 
-  const ready = Boolean(relationship) && agreed === true;
+  const ready = Boolean(relationship) && agreed === true && !uploadingAuthority && !uploadingId;
 
   const submit = async () => {
     setTouched(true);
@@ -163,18 +160,11 @@ export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
     setBusy(true);
     setError(null);
     try {
-      const { data: { session } } = await getSession();
-      if (!session?.access_token) {
-        setError("Your session expired. Sign in again to submit this claim.");
-        return;
-      }
+      const auth = await buildActorAuthHeaders(actor);
       const documents = [authorityDoc, idDoc].filter(Boolean);
       const res = await fetch("/api/property/claim", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`,
-        },
+        headers: auth,
         body: JSON.stringify({
           propertyId,
           claimedRelationship: relationship,
@@ -314,9 +304,8 @@ export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
                       ACCOUNT WORKSPACE NOTICE
                     </span>
                     <p className="cp-notice__text">
-                      You are currently signed in with a Seeker account. Submitting an ownership claim
-                      asserts legal title custody and will activate Owner Mode on your profile once
-                      our team verifies your title documents.
+                      You can submit a claim without changing your account roles. If a direct ownership
+                      claim is approved, Owner Mode is added to your profile.
                     </p>
                   </div>
                 )}
@@ -342,13 +331,11 @@ export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
                 <div className="cp-notice cp-notice--legal">
                   <span className="cp-notice__tag">
                     <Scale size={13} className="text-gold-accent" />
-                    ORIGINATING BROKER SUCCESSION <InfoTip tipId="propertyClaimingSuccession" label="About broker succession" />
+                    WHAT REVIEW CHANGES <InfoTip tipId="propertyClaimingSuccession" label="About broker succession" />
                   </span>
                   <p className="cp-notice__text">
-                    Under Republic Act No. 9646 (RESA) and Republic Act No. 8792 (E-Commerce Act),
-                    claiming this property establishes primary legal ownership sovereignty. If this
-                    space was provisionally listed by an unrepresented broker, you may choose to retain
-                    or revoke their representation once verified.
+                    Submitting a claim asks ScoutIt to review your authority to manage this listing.
+                    The current listing holder remains in place until staff confirms a transfer.
                   </p>
                 </div>
 
@@ -365,8 +352,8 @@ export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
                         name="claim-relationship"
                         value={option.value}
                         checked={relationship === option.value}
-                        onChange={() => setRelationship(option.value)}
-                        disabled={busy}
+                        onChange={() => { setRelationship(option.value); setAuthorityDoc(null); setIdDoc(null); }}
+                        disabled={busy || uploadingAuthority || uploadingId}
                       />
                       <span className="cp-opt__main">
                         <span className="cp-opt__label">{option.label}</span>
@@ -381,13 +368,13 @@ export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
                   <div className="cp-docs-header">
                     <span className="cp-docs-title">
                       <Lock size={13} className="text-gold-accent" />
-                      ENCRYPTED TITLE &amp; AUTHORITY ENCLOSURE
+                      PRIVATE CLAIM DOCUMENTS
                     </span>
-                    <span className="cp-docs-badge">FACIAL MATCH VERIFICATION</span>
+                    <span className="cp-docs-badge">STAFF REVIEW</span>
                   </div>
                   <p className="cp-docs-intro">
-                    Documents remain strictly confidential and encrypted under RA 10173 (Data Privacy Act).
-                    They are accessed solely by Trust &amp; Safety to verify your legal authority and are never displayed publicly.
+                    Files are stored privately and are never displayed on the public listing. Authorized staff
+                    can download them only after a verified malware scan. Uploading a file does not approve your claim.
                     <span className="cp-docs-watermark-tip"> You may watermark your files: &ldquo;FOR SCOUTIT VERIFICATION ONLY&rdquo;.</span>
                   </p>
 
@@ -408,7 +395,7 @@ export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
                             <span className="cp-doc-attached__name">{authorityDoc.originalFilename}</span>
                             <span className="cp-doc-attached__meta">
                               {authorityDoc.fileSizeBytes ? `${(authorityDoc.fileSizeBytes / 1024).toFixed(0)} KB · ` : ""}
-                              READY
+                              UPLOADED · PENDING CHECKS
                             </span>
                           </div>
                           <button
@@ -435,9 +422,9 @@ export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
                           />
                           <UploadCloud size={18} className="cp-dropzone__icon" />
                           <span className="cp-dropzone__text">
-                            {uploadingAuthority ? "Encrypting & uploading…" : "Attach document or snap photo"}
+                            {uploadingAuthority ? "Uploading…" : "Attach document or snap photo"}
                           </span>
-                          <span className="cp-dropzone__sub">PDF, JPG, PNG up to 15MB</span>
+                          <span className="cp-dropzone__sub">PDF, JPG, PNG up to 4 MB</span>
                         </label>
                       )}
                     </div>
@@ -456,7 +443,7 @@ export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
                             <span className="cp-doc-attached__name">{idDoc.originalFilename}</span>
                             <span className="cp-doc-attached__meta">
                               {idDoc.fileSizeBytes ? `${(idDoc.fileSizeBytes / 1024).toFixed(0)} KB · ` : ""}
-                              MATCH READY
+                              UPLOADED · PENDING CHECKS
                             </span>
                           </div>
                           <button
@@ -483,7 +470,7 @@ export default function ClaimPropertyPanel({ propertyId, propertyTitle }) {
                           />
                           <UploadCloud size={18} className="cp-dropzone__icon" />
                           <span className="cp-dropzone__text">
-                            {uploadingId ? "Encrypting & uploading…" : "Attach ID or snap photo"}
+                            {uploadingId ? "Uploading…" : "Attach ID or snap photo"}
                           </span>
                           <span className="cp-dropzone__sub">Passport, UMID, Driver&apos;s, PhilID</span>
                         </label>
@@ -619,7 +606,7 @@ function ClaimStyles() {
       .cp-notice--info {
         background: rgba(255, 255, 255, 0.02);
         border: 1px solid var(--border);
-        border-left: 3px solid var(--border-mid, #444);
+        border-left: 3px solid var(--border-solid);
       }
       .cp-notice--quota {
         background: rgba(var(--accent-rgb), 0.05);
@@ -889,7 +876,7 @@ function ClaimStyles() {
         padding: 16px 12px;
         min-height: 84px;
         background: var(--surface);
-        border: 1px dashed var(--border-mid, #444);
+        border: 1px dashed var(--border-solid);
         border-radius: 4px;
         cursor: pointer;
         transition: border-color 160ms ease-out, background-color 160ms ease-out;
@@ -966,8 +953,9 @@ function ClaimStyles() {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 28px;
-        height: 28px;
+        width: 44px;
+        height: 44px;
+        flex-shrink: 0;
         background: transparent;
         border: none;
         color: var(--text-muted);
@@ -976,13 +964,13 @@ function ClaimStyles() {
         transition: color 140ms ease-out, background 140ms ease-out;
       }
       .cp-doc-remove:hover {
-        color: var(--red, #f87171);
+        color: var(--red);
         background: rgba(255, 255, 255, 0.05);
       }
       .cp-docs-error {
         font-family: ${MONO};
         font-size: 12px;
-        color: var(--red, #f87171);
+        color: var(--red);
         letter-spacing: 0.04em;
         margin-top: 8px;
       }

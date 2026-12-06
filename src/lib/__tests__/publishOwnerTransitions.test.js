@@ -10,15 +10,20 @@ const mocks = vi.hoisted(() => ({
   invalidateCmsBundle: vi.fn(async () => ({ sharedCachePurged: true })),
   recordHistoricalSlug: vi.fn(async () => {}),
   recordSystemEvent: vi.fn(async () => ({ ok: true })),
+  rpc: vi.fn(),
+  deletePropertyById: vi.fn(),
+  reservedAddress: false,
+  profileError: null,
 }));
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({ auth: { getUser: async () => ({ data: { user: { id: mocks.userId } } }) } }),
 }));
-vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: { from: mocks.from } }));
+vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: { from: mocks.from, rpc: mocks.rpc } }));
 vi.mock("@/lib/airtable", () => ({
   updateProperty: mocks.updateProperty,
   insertProperty: mocks.insertProperty,
+  deletePropertyById: mocks.deletePropertyById,
   isAirtableRecordNotFoundError: (err) => err?.code === "AIRTABLE_RECORD_NOT_FOUND",
   isAirtableAmbiguousRecordError: (err) => err?.code === "AIRTABLE_AMBIGUOUS_RECORD",
   isAirtableRecordConflictError: (err) => err?.code === "AIRTABLE_RECORD_CONFLICT",
@@ -39,6 +44,28 @@ const priorEnv = {
 describe("owner publication transition guard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.updateProperty.mockReset();
+    mocks.insertProperty.mockReset();
+    mocks.rpc.mockReset();
+    mocks.reservedAddress = false;
+    mocks.profileError = null;
+    mocks.deletePropertyById.mockImplementation(async (_key, _base, id) => ({id, deleted: true}));
+    mocks.updateProperty.mockImplementation(async (_key, _base, slug, payload) => ({
+      id: payload.airtable_record_id, fields: {Slug: slug, Approved_For_ScoutIt: payload.approved_for_scoutit},
+    }));
+    const attempts = new Map();
+    mocks.rpc.mockImplementation(async (name, input) => {
+      const current = attempts.get(input.p_owner);
+      if (name === "begin_owner_publication") {
+        if (current) return {data: current.held ? "reconciliation_required" : "busy"};
+        attempts.set(input.p_owner, {id: input.p_attempt});
+        return {data: "reserved"};
+      }
+      if (current?.id !== input.p_attempt) return {data: false};
+      if (input.p_action === "release") attempts.delete(input.p_owner);
+      if (input.p_action === "hold") current.held = true;
+      return {data: true};
+    });
     mocks.userId = "owner";
     process.env.AIRTABLE_API_KEY = "keyTest";
     process.env.AIRTABLE_BASE_ID = "appTest";
@@ -76,7 +103,10 @@ describe("owner publication transition guard", () => {
 
   describe("A-353, A-354, A-355 — publish, record binding, republish, and swap reconciliation", () => {
     function setupDatabase(initialProperties = [], tier = "solar") {
-      const properties = new Map(initialProperties.map((p) => [p.id, { ...p }]));
+      const properties = new Map(initialProperties.map((p) => [p.id, {
+        canonical_slug: null, publication_external_record_id: null,
+        publication_sync_state: null, publication_sync_attempt_id: null, ...p,
+      }]));
       let failNextUpdateForId = null;
 
       mocks.from.mockImplementation((table) => {
@@ -85,8 +115,8 @@ describe("owner publication transition guard", () => {
             select: () => ({
               eq: () => ({
                 maybeSingle: async () => ({
-                  data: { subscription_tier: tier, role: "owner", active_roles: ["owner"] },
-                  error: null,
+                  data: mocks.profileError ? null : { subscription_tier: tier, role: "owner", active_roles: ["owner"] },
+                  error: mocks.profileError,
                 }),
               }),
             }),
@@ -94,49 +124,40 @@ describe("owner publication transition guard", () => {
         }
         if (table === "properties") {
           return {
-            select: () => ({
-              eq: (col, val) => ({
-                single: async () => {
-                  const row = properties.get(val);
-                  return { data: row ? { ...row } : null, error: row ? null : { code: "PGRST116" } };
-                },
-                eq: async (col2, val2) => {
-                  const rows = [...properties.values()].filter(
-                    (r) => r[col] === val && r[col2] === val2
-                  );
-                  return { data: rows.map((r) => ({ ...r })), error: null };
-                },
-              }),
-              neq: (col, val) => ({
-                not: async () => {
-                  const rows = [...properties.values()].filter((r) => r[col] !== val);
-                  return { data: rows.map((r) => ({ ...r })), error: null };
-                },
-              }),
-            }),
-            update: (patch) => ({
-              eq: (col, val) => {
-                const applyUpdate = async () => {
-                  if (failNextUpdateForId === val) {
-                    failNextUpdateForId = null;
-                    return { data: null, error: { message: "Simulated DB update error" } };
-                  }
-                  const existing = properties.get(val);
-                  if (!existing) return { data: [], error: null };
-                  const next = { ...existing, ...patch };
-                  properties.set(val, next);
-                  return { data: [next], error: null };
-                };
-                return {
-                  then: (resolve, reject) => applyUpdate().then(resolve, reject),
-                  eq: () => ({
-                    then: (resolve, reject) => applyUpdate().then(resolve, reject),
-                    select: async () => applyUpdate(),
-                  }),
-                  select: async () => applyUpdate(),
-                };
-              },
-            }),
+            select: () => {
+              const predicates = [];
+              const execute = () => ({data: [...properties.values()].filter(row => predicates.every(check => check(row))).map(row => ({...row})), error: null});
+              const single = async () => ({...execute(), data: execute().data[0] || null});
+              const query = {
+                eq: (key, value) => {predicates.push(row => row[key] === value);return query;},
+                neq: (key, value) => {predicates.push(row => row[key] !== value);return query;},
+                not: (key) => {predicates.push(row => row[key] != null);return query;},
+                limit: () => query, single, maybeSingle: single,
+                then: (resolve, reject) => Promise.resolve(execute()).then(resolve, reject),
+              };
+              return query;
+            },
+            update: (patch) => {
+              const predicates = [];
+              const applyUpdate = async () => {
+                const existing = [...properties.values()].find(row => predicates.every(check => check(row)));
+                if (!existing) return {data: null, error: null};
+                if (failNextUpdateForId === existing.id) {
+                  failNextUpdateForId = null;
+                  return {data: null, error: {message: "Simulated DB update error"}};
+                }
+                const next = {...existing, ...patch}; properties.set(next.id, next);
+                return {data: next, error: null};
+              };
+              const query = {
+                eq: (key, value) => {predicates.push(row => row[key] === value);return query;},
+                is: (key) => {predicates.push(row => row[key] == null);return query;},
+                filter: (key, operator, value) => {expect(operator).toBe("eq");predicates.push(row => JSON.stringify(row[key]) === value);return query;},
+                select: () => query, maybeSingle: applyUpdate,
+                then: (resolve, reject) => applyUpdate().then(resolve, reject),
+              };
+              return query;
+            },
           };
         }
         if (table === "property_lifecycle_events") {
@@ -144,6 +165,9 @@ describe("owner publication transition guard", () => {
             upsert: async () => ({ error: null }),
             insert: async () => ({ error: null }),
           };
+        }
+        if (["property_slug_history", "property_slug_redirects"].includes(table)) {
+          return {select: () => ({eq: () => ({limit: async () => ({data: mocks.reservedAddress ? [{old_slug: "reserved"}] : [], error: null})})})};
         }
         return {};
       });
@@ -170,12 +194,12 @@ describe("owner publication transition guard", () => {
           lifecycle_state: "draft",
           slug: null,
           canonical_slug: null,
-          details: { beds: "2" },
+          details: { beds: "2", seo_title: "Makati CSV Suite | ScoutIt", seo_description: "A prepared description" },
         },
       ]);
 
       mocks.insertProperty.mockResolvedValueOnce({
-        id: "rec_csv_1",
+        id: "recCsvOne",
         fields: { Slug: "makati-csv-suite" },
       });
 
@@ -190,8 +214,11 @@ describe("owner publication transition guard", () => {
       }));
 
       expect(res.status).toBe(200);
-      expect(mocks.updateProperty).not.toHaveBeenCalled();
+      expect(mocks.updateProperty).toHaveBeenCalledTimes(1);
       expect(mocks.insertProperty).toHaveBeenCalledTimes(1);
+      expect(mocks.insertProperty.mock.calls[0][2]).toMatchObject({
+        seo_title: "Makati CSV Suite | ScoutIt", seo_description: "A prepared description",
+      });
       const saved = properties.get("csv-draft-1");
       expect(saved).toMatchObject({
         pipeline_status: "approved",
@@ -200,7 +227,177 @@ describe("owner publication transition guard", () => {
         canonical_slug: "makati-csv-suite",
         lister_relationship: "owner",
       });
-      expect(saved.details?.airtable_record_id).toBe("rec_csv_1");
+      expect(saved.details?.airtable_record_id).toBe("recCsvOne");
+    });
+
+    function publishWithBinding(submissionId, swapWithPropertyId) {
+      return POST(new Request("https://www.scoutit.space/api/dashboard/publish", {
+        method: "POST",
+        headers: { Authorization: "Bearer fixture", "x-forwarded-for": "192.0.2.37" },
+        body: JSON.stringify({ submissionId, swapWithPropertyId, listerRelationship: "owner", ownerSovereigntyAgreed: true }),
+      }));
+    }
+
+    it("publishes a new listing with its provider-confirmed binding", async () => {
+      const id = "staged-binding-first";
+      const { properties } = setupDatabase([{
+        id, owner_id: "owner", title: "Verified First Listing", pipeline_status: "draft", lifecycle_state: "draft",
+        canonical_slug: null, publication_external_record_id: null, details: { airtable_record_id: "recLegacyHint" },
+      }]);
+      mocks.insertProperty.mockResolvedValueOnce({ id: "recVerifiedFirst", fields: { Slug: "verified-first-listing" } });
+
+      expect((await publishWithBinding(id)).status).toBe(200);
+      expect(mocks.insertProperty.mock.calls[0][2].details).not.toHaveProperty("airtable_record_id");
+      expect(mocks.updateProperty).toHaveBeenCalledWith("keyTest", "appTest", "verified-first-listing", expect.objectContaining({airtable_record_id: "recVerifiedFirst", approved_for_scoutit: true}));
+      expect(properties.get(id)).toMatchObject({
+        canonical_slug: "verified-first-listing", publication_external_record_id: "recVerifiedFirst",
+        pipeline_status: "approved",
+      });
+    });
+
+    it.each([
+      [{error: {code: "PGRST202"}}, 503],
+      [{data: "busy"}, 409],
+      [{data: "reconciliation_required"}, 409],
+    ])("stops publication before provider work when account reservation returns %j", async (reservation, status) => {
+      const id = `account-reservation-${status}-${reservation.data || "missing"}`;
+      setupDatabase([{id, owner_id: "owner", title: id, pipeline_status: "draft", lifecycle_state: "draft", canonical_slug: null, publication_external_record_id: null}]);
+      mocks.rpc.mockResolvedValueOnce(reservation);
+      expect((await publishWithBinding(id)).status).toBe(status);
+      expect(mocks.insertProperty).not.toHaveBeenCalled();
+      expect(mocks.updateProperty).not.toHaveBeenCalled();
+    });
+
+    it("reserves the account before simultaneous requests can consume its last slot", async () => {
+      setupDatabase([
+        {id: "reserved-slot-one", owner_id: "owner", title: "Reserved Slot One", pipeline_status: "draft", canonical_slug: null, publication_external_record_id: null},
+        {id: "reserved-slot-two", owner_id: "owner", title: "Reserved Slot Two", pipeline_status: "draft", canonical_slug: null, publication_external_record_id: null},
+      ], "starry");
+      let enter, release;
+      const entered = new Promise(resolve => {enter = resolve;});
+      const barrier = new Promise(resolve => {release = resolve;});
+      mocks.insertProperty.mockImplementationOnce(async () => {enter();await barrier;return {id: "recReservedSlot", fields: {Slug: "reserved-slot-one"}};});
+      const first = publishWithBinding("reserved-slot-one");
+      await entered;
+      try {
+        const other = await publishWithBinding("reserved-slot-two");
+        expect(other.status).toBe(409);
+        expect(await other.json()).toMatchObject({code: "PUBLICATION_IN_PROGRESS"});
+        expect(mocks.insertProperty).toHaveBeenCalledTimes(1);
+      } finally {release();}
+      expect((await first).status).toBe(200);
+    });
+
+    it.each(["owner_id", "details"])("does not overwrite a raced %s after the provider stage", async (field) => {
+      const id = `publication-race-${field}`;
+      const {properties} = setupDatabase([{id, owner_id: "owner", title: id, pipeline_status: "draft", details: {note: "reviewed"}}]);
+      mocks.insertProperty.mockImplementationOnce(async () => {
+        properties.get(id)[field] = field === "owner_id" ? "other-owner" : {note: "newer edit"};
+        return {id: "recRacedPublication", fields: {Slug: id}};
+      });
+      const response = await publishWithBinding(id);
+      expect(response.status).toBe(500);
+      expect(await response.json()).toMatchObject({reconciliationRequired: true, retryable: false});
+      expect(properties.get(id).pipeline_status).toBe("draft");
+      expect(properties.get(id)[field]).toEqual(field === "owner_id" ? "other-owner" : {note: "newer edit"});
+    });
+
+    it("cleans a confirmed private stage when its computed public address is reserved", async () => {
+      const id = "reserved-computed-address";
+      setupDatabase([{id, owner_id: "owner", title: id, pipeline_status: "draft"}]);
+      mocks.reservedAddress = true;
+      mocks.insertProperty.mockResolvedValueOnce({id: "recReservedAddress", fields: {Slug: "retained-address"}});
+      const response = await publishWithBinding(id);
+      expect(response.status).toBe(409);
+      expect(mocks.deletePropertyById).toHaveBeenCalledExactlyOnceWith("keyTest", "appTest", "recReservedAddress");
+      expect(mocks.updateProperty).not.toHaveBeenCalled();
+      expect(mocks.rpc).toHaveBeenLastCalledWith("update_owner_publication_attempt", expect.objectContaining({p_action: "release"}));
+    });
+
+    it("keeps a successful publication visible when account release is unconfirmed", async () => {
+      const id = "release-unconfirmed";
+      setupDatabase([{id, owner_id: "owner", title: id, pipeline_status: "draft"}]);
+      mocks.insertProperty.mockResolvedValueOnce({id: "recReleaseUnconfirmed", fields: {Slug: id}});
+      const usual = mocks.rpc.getMockImplementation();
+      mocks.rpc.mockImplementation(async (name, input) => input.p_action === "release" ? {error: {code: "FIXTURE_OUTAGE"}} : usual(name, input));
+      const response = await publishWithBinding(id);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({success: true, reservationPending: true});
+      expect(mocks.rpc).toHaveBeenLastCalledWith("update_owner_publication_attempt", expect.objectContaining({p_action: "hold"}));
+    });
+
+    it("does not publish using an unverified allowance after a profile outage", async () => {
+      const id = "allowance-unavailable";
+      setupDatabase([{id, owner_id: "owner", title: id, pipeline_status: "draft"}]);
+      mocks.profileError = {code: "FIXTURE_OUTAGE"};
+      expect((await publishWithBinding(id)).status).toBe(503);
+      expect(mocks.insertProperty).not.toHaveBeenCalled();
+      expect(mocks.rpc).toHaveBeenLastCalledWith("update_owner_publication_attempt", expect.objectContaining({p_action: "release"}));
+    });
+
+    it.each([false, true])("forwards encoded PostGIS coordinates during publication (republish: %s)", async (republish) => {
+      const point = Buffer.alloc(25);
+      point.writeUInt8(1); point.writeUInt32LE(0x20000001, 1); point.writeUInt32LE(4326, 5);
+      point.writeDoubleLE(121.0437, 9); point.writeDoubleLE(14.5547, 17);
+      const id = `geometry-publication-${republish}`;
+      const slug = `geometry-publication-${republish}`;
+      setupDatabase([{
+        id, owner_id: "owner", title: `Geometry Publication ${republish}`, coordinates: point.toString("hex"),
+        pipeline_status: republish ? "off_market" : "draft", lifecycle_state: republish ? "off_market" : "draft",
+        canonical_slug: republish ? slug : null, publication_external_record_id: republish ? "recGeometry" : null,
+      }]);
+      const write = republish ? mocks.updateProperty : mocks.insertProperty;
+      write.mockResolvedValueOnce({id: "recGeometry", fields: {Slug: slug}});
+      expect((await publishWithBinding(id)).status).toBe(200);
+      expect(write.mock.calls[0][republish ? 3 : 2]).toMatchObject({latitude: 14.5547, longitude: 121.0437});
+    });
+
+    it("republishes the confirmed record without mirroring a title", async () => {
+      const id = "staged-binding-republish";
+      const slug = "verified-returning-listing";
+      const { properties } = setupDatabase([{
+        id, owner_id: "owner", title: "Returning Listing", pipeline_status: "off_market", lifecycle_state: "off_market",
+        canonical_slug: slug, publication_external_record_id: "recVerifiedReturn", details: { airtable_record_id: "recLegacyHint" },
+      }]);
+      mocks.updateProperty.mockResolvedValueOnce({ id: "recVerifiedReturn", fields: { Slug: slug } });
+
+      expect((await publishWithBinding(id)).status).toBe(200);
+      expect(mocks.updateProperty).toHaveBeenCalledWith("keyTest", "appTest", slug, expect.objectContaining({ airtable_record_id: "recVerifiedReturn" }));
+      expect(mocks.updateProperty.mock.calls[0][3]).not.toHaveProperty("title");
+      expect(mocks.insertProperty).not.toHaveBeenCalled();
+      expect(properties.get(id)).toMatchObject({ pipeline_status: "approved", publication_external_record_id: "recVerifiedReturn" });
+    });
+
+    it("holds a verified republish when Airtable cannot find the exact record", async () => {
+      const id = "staged-binding-missing";
+      const { properties } = setupDatabase([{
+        id, owner_id: "owner", title: "Missing Provider Listing", pipeline_status: "off_market", lifecycle_state: "off_market",
+        canonical_slug: "missing-provider-listing", publication_external_record_id: "recMissingRecord",
+      }]);
+      mocks.updateProperty.mockRejectedValueOnce({ code: "AIRTABLE_RECORD_NOT_FOUND" });
+
+      const res = await publishWithBinding(id);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: "publication_binding_required" });
+      expect(mocks.insertProperty).not.toHaveBeenCalled();
+      expect(properties.get(id).pipeline_status).toBe("off_market");
+    });
+
+    it("refuses an unverified active swap target before touching Airtable", async () => {
+      const id = "staged-binding-swap-draft";
+      const swapId = "staged-binding-swap-active";
+      const { properties } = setupDatabase([
+        { id, owner_id: "owner", title: "Swap Candidate", pipeline_status: "draft", publication_external_record_id: null },
+        { id: swapId, owner_id: "owner", title: "Unverified Active", pipeline_status: "approved",
+          canonical_slug: "unverified-active", publication_external_record_id: null },
+      ], "starry");
+
+      const res = await publishWithBinding(id, swapId);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: "publication_binding_required" });
+      expect(mocks.updateProperty).not.toHaveBeenCalled();
+      expect(mocks.insertProperty).not.toHaveBeenCalled();
+      expect(properties.get(id).pipeline_status).toBe("draft");
     });
 
     it("A-354: prevents a second owner from overwriting an existing public listing with the same display title", async () => {
@@ -233,7 +430,7 @@ describe("owner publication transition guard", () => {
 
       mocks.userId = "owner-1";
       mocks.insertProperty.mockResolvedValueOnce({
-        id: "rec_owner_1",
+        id: "recOwnerOne",
         fields: { Slug: "ayala-premier-tower" },
       });
 
@@ -261,12 +458,12 @@ describe("owner publication transition guard", () => {
       }));
 
       expect(secondRes.status).toBe(409);
-      expect(mocks.updateProperty).not.toHaveBeenCalled();
+      expect(mocks.updateProperty).toHaveBeenCalledTimes(1);
       expect(mocks.insertProperty).toHaveBeenCalledTimes(1);
       expect(properties.get("owner-2-prop").pipeline_status).toBe("draft");
     });
 
-    it("A-354: converges on the same Airtable record when retrying publish after first provider write succeeds", async () => {
+    it("holds an unconfirmed private commit instead of repeating the provider write", async () => {
       const { properties, setFailNextUpdateForId } = setupDatabase([
         {
           id: "retry-prop-1",
@@ -283,11 +480,7 @@ describe("owner publication transition guard", () => {
       ]);
 
       mocks.insertProperty.mockResolvedValueOnce({
-        id: "rec_bgc_1",
-        fields: { Slug: "bgc-nexus-hub" },
-      });
-      mocks.updateProperty.mockResolvedValueOnce({
-        id: "rec_bgc_1",
+        id: "recBgcOne",
         fields: { Slug: "bgc-nexus-hub" },
       });
 
@@ -305,7 +498,6 @@ describe("owner publication transition guard", () => {
       expect(firstAttempt.status).toBe(500);
       expect(mocks.insertProperty).toHaveBeenCalledTimes(1);
 
-      // Attempt 2: Retry converges on rec_bgc_1 via updateProperty instead of inserting a duplicate
       const secondAttempt = await POST(new Request("https://www.scoutit.space/api/dashboard/publish", {
         method: "POST",
         headers: { Authorization: "Bearer fixture" },
@@ -315,16 +507,15 @@ describe("owner publication transition guard", () => {
           ownerSovereigntyAgreed: true,
         }),
       }));
-      expect(secondAttempt.status).toBe(200);
+      expect(secondAttempt.status).toBe(409);
+      expect(await secondAttempt.json()).toMatchObject({code: "PUBLICATION_RECONCILIATION_REQUIRED"});
       expect(mocks.insertProperty).toHaveBeenCalledTimes(1);
       expect(mocks.updateProperty).toHaveBeenCalledTimes(1);
-      expect(mocks.updateProperty.mock.calls[0][2]).toBe("bgc-nexus-hub");
       expect(properties.get("retry-prop-1")).toMatchObject({
-        pipeline_status: "approved",
-        lifecycle_state: "live",
-        canonical_slug: "bgc-nexus-hub",
+        pipeline_status: "draft",
+        lifecycle_state: "draft",
+        canonical_slug: null,
       });
-      expect(properties.get("retry-prop-1").details?.airtable_record_id).toBe("rec_bgc_1");
     });
 
     it("A-353: republishing an off-market listing restores Approved_For_ScoutIt=true at its frozen canonical slug", async () => {
@@ -343,12 +534,13 @@ describe("owner publication transition guard", () => {
           published_at: "2026-10-01T00:00:00.000Z",
           lister_relationship: "owner",
           owner_claim_agreed: { agreed: true, timestamp: "2026-10-01T00:00:00.000Z", disclaimer_version: "v1" },
-          details: { airtable_record_id: "rec_rockwell_1" },
+          publication_external_record_id: "recRockwellOne",
+          details: { airtable_record_id: "recRockwellOne" },
         },
       ]);
 
       mocks.updateProperty.mockResolvedValueOnce({
-        id: "rec_rockwell_1",
+        id: "recRockwellOne",
         fields: { Slug: "rockwell-suites" },
       });
 
@@ -360,10 +552,10 @@ describe("owner publication transition guard", () => {
 
       expect(res.status).toBe(200);
       expect(mocks.insertProperty).not.toHaveBeenCalled();
-      expect(mocks.updateProperty).toHaveBeenCalledTimes(1);
+      expect(mocks.updateProperty).toHaveBeenCalledTimes(2);
       expect(mocks.updateProperty.mock.calls[0][2]).toBe("rockwell-suites");
       expect(mocks.updateProperty.mock.calls[0][3]).toMatchObject({
-        approved_for_scoutit: true,
+        approved_for_scoutit: false,
       });
       expect(properties.get("off-market-1")).toMatchObject({
         pipeline_status: "approved",
@@ -385,7 +577,8 @@ describe("owner publication transition guard", () => {
             lifecycle_state: "live",
             slug: "existing-live-listing",
             canonical_slug: "existing-live-listing",
-            details: { airtable_record_id: "rec_live_1" },
+            publication_external_record_id: "recLiveOne",
+            details: { airtable_record_id: "recLiveOne" },
           },
           {
             id: "new-draft-2",
@@ -406,14 +599,15 @@ describe("owner publication transition guard", () => {
       );
 
       mocks.insertProperty.mockResolvedValueOnce({
-        id: "rec_new_2",
+        id: "recNewTwo",
         fields: { Slug: "new-swap-candidate" },
       });
       // First updateProperty call is unpublishing existing-live-1 (fails);
       // second updateProperty call is compensating new-draft-2 in Airtable (succeeds).
       mocks.updateProperty
+        .mockResolvedValueOnce({ id: "recNewTwo", fields: {Slug: "new-swap-candidate", Approved_For_ScoutIt: true}})
         .mockRejectedValueOnce(new Error("Airtable swap unpublish timeout"))
-        .mockResolvedValueOnce({ id: "rec_new_2", fields: { Slug: "new-swap-candidate" } });
+        .mockResolvedValueOnce({ id: "recNewTwo", fields: { Slug: "new-swap-candidate", Approved_For_ScoutIt: false } });
 
       const res = await POST(new Request("https://www.scoutit.space/api/dashboard/publish", {
         method: "POST",
@@ -426,7 +620,8 @@ describe("owner publication transition guard", () => {
 
       expect(res.status).toBe(502);
       const body = await res.json();
-      expect(body.retryable).toBe(true);
+      expect(body.retryable).toBe(false);
+      expect(body.reconciliationRequired).toBe(true);
       expect(body.compensated).toBe(true);
       // Existing live listing stays live in Supabase (matching its still-approved Airtable state)
       expect(properties.get("existing-live-1").pipeline_status).toBe("approved");

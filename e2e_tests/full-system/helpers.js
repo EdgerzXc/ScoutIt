@@ -8,6 +8,7 @@
 // - `master-dev` is only a localhost E2E UI fixture. Its private network
 //   responses must be mocked and it must never mutate any provider.
 import { expect } from '@playwright/test';
+import { CURRENT_TERMS_VERSION } from '../../src/lib/legalVersions.js';
 
 // Mock users. DashboardContext accepts this identity family only in the
 // localhost E2E build; public hosts reject it even when a flag is present.
@@ -49,6 +50,43 @@ export async function signInAsMock(page, user) {
     window.localStorage.setItem('scoutit_user', JSON.stringify(u));
     window.localStorage.setItem('scoutit_dev_user', JSON.stringify(u));
   }, user);
+}
+
+export async function signInWithSessionFixture(page, { id, displayName, role = 'owner' }) {
+  const user = { id, email: 'session@example.test', aud: 'authenticated' };
+  const fixtureHost = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const fixtureKey = fixtureHost ? `sb-${new URL(fixtureHost).hostname.split('.')[0]}-auth-token` : null;
+  await page.addInitScript(({ account, fixtureKey }) => {
+    const session = JSON.stringify({
+      access_token: 'session-fixture-token',
+      refresh_token: 'session-fixture-refresh',
+      token_type: 'bearer',
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: account,
+    });
+    localStorage.setItem('sb-placeholder-auth-token', session);
+    localStorage.setItem('sb-yyixsuaimdzyiocswcgc-auth-token', session);
+    if (fixtureKey) localStorage.setItem(fixtureKey, session);
+  }, { account: user, fixtureKey });
+
+  const cors = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-headers': '*',
+    'access-control-allow-methods': 'GET, OPTIONS',
+  };
+  await page.route('**/auth/v1/**', (route) => route.request().method() === 'OPTIONS'
+    ? route.fulfill({ status: 204, headers: cors })
+    : route.fulfill({ headers: cors, json: user }));
+  await page.route('**/rest/v1/**', (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const profile = {
+      ...user, display_name: displayName, primary_mode: role, role, active_roles: [role],
+      onboarding_completed_at: '2026-11-13T00:00:00Z', terms_accepted_at: '2026-11-13T00:00:00Z',
+      terms_version: CURRENT_TERMS_VERSION, adult_eligibility_status: 'declared_adult',
+    };
+    return route.fulfill({ headers: cors, json: route.request().url().includes('/user_profiles?') ? profile : [] });
+  });
+  await page.route('**/api/cms**', (route) => route.fulfill({ json: { properties: [] } }));
 }
 
 // Console noise the app cannot control in headless Chromium: map tiles,

@@ -10,6 +10,12 @@ import { escapeRegExpLiteral } from "../../scripts/test-url-hosts.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const srcDir = path.join(root, "src");
 
+test("both applications share the account publication reservation protocol", async () => {
+  const main = await readFile(path.join(root, "../src/lib/publicationAccount.mjs"), "utf8");
+  const staff = await readFile(path.join(root, "src/lib/publicationAccount.mjs"), "utf8");
+  assert.equal(main, staff);
+});
+
 async function allSourceFiles(dir) {
   const out = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -188,12 +194,13 @@ test("A-309: test:security in package.json enumerates every test file in mission
   const pkg = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
   const testScript = pkg.scripts?.["test:security"] || "";
   const testFiles = (await readdir(path.join(root, "test"))).filter((f) => f.endsWith(".test.mjs"));
+  const listedFiles = testScript.split(/\s+/)
+    .filter((part) => part.startsWith("test/") && part.endsWith(".test.mjs"))
+    .map((part) => part.slice("test/".length));
+  assert.deepEqual(listedFiles.sort(), testFiles.sort(), "test:security must enumerate every security suite once");
+});
 
-  assert.equal(testFiles.length, 47, "test directory must contain 47 test suites");
-  for (const file of testFiles) {
-    assert.ok(
-      testScript.includes(`test/${file}`),
-      `test:security must enumerate test/${file}`
-    );
-  }
+test("both staff approval entry points use byte-identical capacity policy", async () => {
+  assert.equal(await readFile(path.join(root, "src/lib/staffPublicationCapacity.mjs"), "utf8"),
+    await readFile(path.join(root, "../src/lib/staffPublicationCapacity.mjs"), "utf8"));
 });

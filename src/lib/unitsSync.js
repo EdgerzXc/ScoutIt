@@ -1,32 +1,29 @@
-import { updateProperty, insertProperty } from "./airtable";
+import { updateProperty } from "./airtable";
 import { invalidateCmsBundle } from "./cmsCache";
+import { getPublicationBinding, isPermanentlyRemoved, isStaffSuspended } from "./propertyLifecycle";
+import {sameUnitInventory} from "./unitInventoryReceipt.mjs";
 
 async function purgeAfterUnitsSync() {
   try {
     const purge = await invalidateCmsBundle();
-    return purge.sharedCachePurged === false;
+    return purge?.sharedCachePurged !== true;
   } catch (cacheError) {
     console.error("[UNITS SYNC] Catalogue cache purge failed after Airtable write:", cacheError?.message);
     return true;
   }
 }
 
-// Re-syncs a property's Airtable Units_JSON from the authoritative
-// property_units rows (not the legacy details.units_inventory blob). No-op
-// if the property isn't approved yet, or Airtable credentials are missing.
-// Shared by /api/dashboard/units and /api/dashboard/units/delegate so both
-// write paths stay in sync with a single source of truth.
-export async function syncPropertyUnitsToAirtable(serviceClient, property) {
-  if (!property || property.pipeline_status !== "approved") return null;
-  if (
-    property.lifecycle_state === "off_market" ||
-    property.lifecycle_state === "permanently_removed"
-  ) {
-    return null;
-  }
+function isPublicUnitInventory(property) {
+  return property?.pipeline_status === "approved" &&
+    property.lifecycle_state !== "off_market" &&
+    !isPermanentlyRemoved(property) && !isStaffSuspended(property);
+}
+
+export async function syncPropertyUnitsToAirtable(serviceClient, property, {reservation, expectedUnits} = {}) {
+  if (!isPublicUnitInventory(property)) return null;
   const apiKey = process.env.AIRTABLE_API_KEY;
   const baseId = process.env.AIRTABLE_BASE_ID;
-  if (!apiKey || !baseId) return null;
+  if (!apiKey || !baseId) throw new Error("Airtable configuration is missing");
 
   const { data: units, error } = await serviceClient
     .from("property_units")
@@ -34,14 +31,16 @@ export async function syncPropertyUnitsToAirtable(serviceClient, property) {
     .eq("property_id", property.id)
     .order("sort_order", { ascending: true });
   if (error) throw error;
+  if (reservation && !sameUnitInventory(units, expectedUnits)) throw new Error("Reserved inventory changed before public synchronization");
 
   const operatorIds = [...new Set(units.map((u) => u.operator_id).filter(Boolean))];
   const displayNames = {};
   if (operatorIds.length > 0) {
-    const { data: profiles } = await serviceClient
+    const { data: profiles, error: profileError } = await serviceClient
       .from("user_profiles")
       .select("id, display_name, is_profile_public")
       .in("id", operatorIds);
+    if (profileError) throw profileError;
     // Units_JSON is PUBLIC. A private profile's name must never reach it —
     // the same gate the property brokers route enforces
     // (is_profile_public === true, affirmative, never a negative check).
@@ -58,7 +57,8 @@ export async function syncPropertyUnitsToAirtable(serviceClient, property) {
     features: u.features || [],
     photos: u.photos || [],
     image: u.image || "",
-    price: u.price || "",
+    price: u.price ?? "",
+    availability_status: u.availability_status || null,
     operator_id: u.operator_id || null,
     operator_display_name: u.operator_id ? displayNames[u.operator_id] || null : null,
     unit_category: u.unit_category || null,
@@ -69,25 +69,24 @@ export async function syncPropertyUnitsToAirtable(serviceClient, property) {
     subdivision_scenarios: u.subdivision_scenarios || [],
   }));
 
-  const publicSlug = property.canonical_slug || property.slug;
-  if (publicSlug) {
-    await updateProperty(apiKey, baseId, publicSlug, { details: property.details }, airtableUnits);
-    return { publicCachePending: await purgeAfterUnitsSync() };
+  const { data: current, error: propertyError } = await serviceClient
+    .from("properties")
+    .select("*")
+    .eq("id", property.id)
+    .maybeSingle();
+  if (propertyError) throw propertyError;
+  if (!isPublicUnitInventory(current)) {
+    if (reservation) throw new Error("Reserved listing visibility changed");
+    return null;
   }
-  const created = await insertProperty(apiKey, baseId, {
-    title: property.title,
-    location: property.location,
-    type: property.type,
-    space_category: property.space_category,
-    details: property.details,
-  }, airtableUnits);
-  // Same owner-lock rule as dashboard publish and staff approve: Airtable's
-  // computed Slug is truth; canonical is adopted only when none is locked.
-  if (created?.fields?.Slug) {
-    await serviceClient.from("properties").update({
-      slug: created.fields.Slug,
-      ...(property.canonical_slug ? {} : { canonical_slug: created.fields.Slug }),
-    }).eq("id", property.id);
+  const binding = getPublicationBinding(current);
+  const sameReservation = reservation && current.id === property.id && current.owner_id === reservation.owner_id &&
+    current.publication_sync_state === "pending" && reservation.publication_sync_state === "pending" &&
+    typeof reservation.publication_sync_attempt_id === "string" && current.publication_sync_attempt_id === reservation.publication_sync_attempt_id &&
+    binding?.slug === reservation.canonical_slug && binding?.recordId === reservation.publication_external_record_id;
+  if (!binding || (reservation ? !sameReservation : current.publication_sync_state || current.publication_sync_attempt_id)) {
+    throw new Error("Publication identity needs reconciliation");
   }
-  return { ...created, publicCachePending: await purgeAfterUnitsSync() };
+  await updateProperty(apiKey, baseId, binding.slug, { airtable_record_id: binding.recordId }, airtableUnits, { unitsOnly: true });
+  return { publicCachePending: await purgeAfterUnitsSync() };
 }

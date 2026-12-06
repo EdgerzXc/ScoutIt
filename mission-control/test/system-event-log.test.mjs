@@ -48,8 +48,14 @@ test("every event name the vocabulary declares is actually emitted somewhere", a
     read(mainRoot, "src", "app", "api", "deals", "[id]", "dispute", "route.js"),
   ]);
   const all = emitters.join("\n");
+  const claimTransaction = await read(mainRoot, "supabase", "migrations", "20261121000002_atomic_staff_claim_review.sql");
 
   for (const key of Object.keys(EVENTS)) {
+    if (key === "LISTING_OWNERSHIP_TRANSFERRED") {
+      assert.match(all, /reviewPropertyClaim\(/);
+      assert.ok(claimTransaction.includes(`'${EVENTS[key]}', 'mission-control', 'warning'`));
+      continue;
+    }
     assert.match(
       all,
       new RegExp(`EVENTS\\.${key}\\b`),

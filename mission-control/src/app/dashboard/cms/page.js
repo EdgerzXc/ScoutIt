@@ -5,6 +5,9 @@ import { approveProperty, rejectProperty, setPropertyArchived, bulkArchiveProper
 import { CheckCircle2, XCircle, Archive, ArchiveRestore, MapPin, UploadCloud } from "lucide-react";
 import { BulkSelectManager } from "@/components/dashboard/BulkSelectManager";
 import PropertyEditorPanel from "@/components/dashboard/PropertyEditorPanel";
+import PropertyQueueAction from "./PropertyQueueAction";
+import { canApproveCatalogueListing } from "@/lib/propertyCatalogueApproval.mjs";
+import { getPdfPublicationBlock } from "@/lib/propertyPdfReview";
 
 const REJECTION_REASONS = [
   { code: "photos_blurry", label: "Photos too blurry / low quality" },
@@ -33,7 +36,7 @@ export default async function PropertyCmsPage({ searchParams }) {
       // space_category drives which category fields the section editor shows.
       // `details` is deliberately NOT selected — PropertyEditorPanel fetches the
       // full row only for the rows a staff member actually expands.
-      "id, created_at, owner_id, title, type, location, price, description, media_link, verified, completeness_score, moderation_status, rejection_reason, space_category"
+      "id, created_at, owner_id, title, type, location, price, description, media_link, verified, completeness_score, moderation_status, rejection_reason, space_category, pipeline_status, lifecycle_state, archived_at, permanently_removed_at, creation_source, pdf_verified"
     )
     .eq("moderation_status", status)
     .order("created_at", { ascending: status === "pending" })
@@ -88,8 +91,10 @@ export default async function PropertyCmsPage({ searchParams }) {
 
       {properties && (
         <BulkSelectManager
+          key={status}
           items={properties.map((p) => ({
             key: p.id,
+            label: p.title,
             content: <PropertyCard property={p} staff={staff} />,
           }))}
           itemName="properties"
@@ -104,6 +109,7 @@ function PropertyCard({ property: p, staff }) {
   const canArchive = staff.tier >= TIERS.OPS_MANAGER;
   const canEditDetails = staff.tier >= TIERS.OPS_MANAGER;
   const isArchived = p.moderation_status === "archived";
+  const canApprove = staff.tier >= TIERS.OPS_MANAGER && canApproveCatalogueListing(p) && !getPdfPublicationBlock(p);
 
   return (
     <div className="bg-[#121212] border border-white/5 rounded-xl overflow-hidden transition-colors">
@@ -157,20 +163,22 @@ function PropertyCard({ property: p, staff }) {
         )}
 
         <div className="flex flex-wrap gap-2">
-          <form action={approveProperty}>
-            <input type="hidden" name="propertyId" value={p.id} />
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-1.5 bg-green-400/10 hover:bg-green-400/20 text-green-400 border border-green-400/20 transition-colors"
-              title="Publishes to Airtable (Approved_For_ScoutIt) — this puts the listing on the live public site"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              Approve &amp; Publish to live site
-            </button>
-          </form>
+          {canApprove && (
+            <PropertyQueueAction action={approveProperty} successMessage="Listing published.">
+              <input type="hidden" name="propertyId" value={p.id} />
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-1.5 bg-green-400/10 hover:bg-green-400/20 text-green-400 border border-green-400/20 transition-colors"
+                title="Publishes to Airtable (Approved_For_ScoutIt) — this puts the listing on the live public site"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Approve &amp; Publish to live site
+              </button>
+            </PropertyQueueAction>
+          )}
 
           {canArchive && (
-            <form action={setPropertyArchived}>
+            <PropertyQueueAction action={setPropertyArchived} successMessage={isArchived ? "Restored to pending." : "Listing archived."}>
               <input type="hidden" name="propertyId" value={p.id} />
               <input type="hidden" name="nextValue" value={(!isArchived).toString()} />
               {!isArchived && <input type="hidden" name="reason" value="Archived via CMS queue" />}
@@ -182,11 +190,12 @@ function PropertyCard({ property: p, staff }) {
                 )}
                 {isArchived ? "Restore to pending" : "Archive"}
               </button>
-            </form>
+            </PropertyQueueAction>
           )}
         </div>
 
-        <form action={rejectProperty} className="space-y-2 pt-2 border-t border-white/5">
+        <PropertyQueueAction action={rejectProperty} successMessage="Listing rejected."
+          className="pt-2 border-t border-white/5" fieldsClassName="space-y-2">
           <label className="text-xs text-white/70 block">
             Reject with reason
             <select
@@ -215,7 +224,7 @@ function PropertyCard({ property: p, staff }) {
             <XCircle className="w-4 h-4" />
             Reject
           </button>
-        </form>
+        </PropertyQueueAction>
       </div>
       </div>
 

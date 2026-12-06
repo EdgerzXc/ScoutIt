@@ -1,6 +1,6 @@
 {
   "version": "2.2.0",
-  "generatedAt": "2026-11-19T03:27:32.113Z",
+  "generatedAt": "2026-12-02T13:36:18.571Z",
   "positions": {
     "hero": {
       "x": 80,
@@ -621,6 +621,10 @@
     "cron_purge_chat_messages": {
       "x": 4270,
       "y": 3830
+    },
+    "cron_purge_expired_property_pdf_uploads": {
+      "x": 4770,
+      "y": 3730
     }
   }
 }

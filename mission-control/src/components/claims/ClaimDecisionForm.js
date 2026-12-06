@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { UserCheck, HelpCircle, XCircle, CheckCircle2 } from "lucide-react";
 
 import { decideClaim } from "@/app/dashboard/claims/actions";
@@ -34,12 +34,22 @@ const TONE = {
  * deciding. The server validates all of it again regardless — this only saves
  * the reviewer a round trip.
  */
-export default function ClaimDecisionForm({ claimId, status, canApprove }) {
+export default function ClaimDecisionForm({ claimId, status, revision, canApprove }) {
   const [transition, setTransition] = useState("");
   const [reasonCode, setReasonCode] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
+  const resultRef = useRef(null);
+  useEffect(() => {
+    if (result && resultRef.current) {
+      resultRef.current.focus({ preventScroll: true });
+      resultRef.current.scrollIntoView({ block: "center" });
+    }
+  }, [result]);
+  useEffect(() => {
+    setResult(null);
+  }, [revision]);
 
   const available = Object.keys(REVIEW_TRANSITIONS).filter((t) => canTransition(status, t));
   const rule = transition ? REVIEW_TRANSITIONS[transition] : null;
@@ -47,11 +57,13 @@ export default function ClaimDecisionForm({ claimId, status, canApprove }) {
 
   async function submit(e) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setResult(null);
     try {
       const form = new FormData();
       form.append("claimId", claimId);
+      form.append("revision", revision || "");
       form.append("transition", transition);
       form.append("reasonCode", reasonCode);
       form.append("note", note);
@@ -62,8 +74,8 @@ export default function ClaimDecisionForm({ claimId, status, canApprove }) {
         setReasonCode("");
         setNote("");
       }
-    } catch (err) {
-      setResult({ ok: false, message: err.message });
+    } catch {
+      setResult({ ok: false, message: "Could not confirm the claim decision. Refresh the queue before retrying." });
     } finally {
       setBusy(false);
     }
@@ -78,7 +90,8 @@ export default function ClaimDecisionForm({ claimId, status, canApprove }) {
   }
 
   return (
-    <form onSubmit={submit} className="border-t border-white/5 pt-4 space-y-3">
+    <form onSubmit={submit} className="border-t border-white/5 pt-4 pb-16 space-y-3">
+      <fieldset disabled={busy || result?.ok} className="min-w-0 space-y-3">
       <div className="flex flex-wrap gap-2">
         {available.map((t) => {
           const Icon = ICONS[t];
@@ -93,7 +106,7 @@ export default function ClaimDecisionForm({ claimId, status, canApprove }) {
                 setReasonCode("");
               }}
               title={disabled ? "Approving a claim transfers the listing — Super Admin only." : undefined}
-              className={`px-3 py-1.5 rounded-lg text-xs border flex items-center gap-1.5 transition-colors ${
+              className={`min-h-11 px-3 py-1.5 rounded-lg text-xs border flex items-center gap-1.5 transition-colors ${
                 TONE[t]
               } ${transition === t ? "ring-1 ring-[#E8AE3C]/40" : ""} ${
                 disabled ? "opacity-40 cursor-not-allowed" : ""
@@ -120,7 +133,7 @@ export default function ClaimDecisionForm({ claimId, status, canApprove }) {
             <select
               value={reasonCode}
               onChange={(e) => setReasonCode(e.target.value)}
-              className="mt-1 w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white/90 normal-case tracking-normal"
+              className="min-h-11 mt-1 w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white/90 normal-case tracking-normal"
             >
               <option value="">Choose a reason…</option>
               {reasons.map((r) => (
@@ -139,21 +152,21 @@ export default function ClaimDecisionForm({ claimId, status, canApprove }) {
                   <button
                     type="button"
                     onClick={() => setNote("The title document matches the claimant's identification.")}
-                    className="text-[12px] px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-white/70 border border-white/10"
+                    className="min-h-11 text-[12px] px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-white/70 border border-white/10"
                   >
                     + Title &amp; ID match
                   </button>
                   <button
                     type="button"
                     onClick={() => setNote("Authority to Sell (ATS) and active PRC Broker credentials verified.")}
-                    className="text-[12px] px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-white/70 border border-white/10"
+                    className="min-h-11 text-[12px] px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-white/70 border border-white/10"
                   >
                     + ATS &amp; PRC verified
                   </button>
                   <button
                     type="button"
                     onClick={() => setNote("Contract to Sell & developer turnover notice verified.")}
-                    className="text-[12px] px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-white/70 border border-white/10"
+                    className="min-h-11 text-[12px] px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-white/70 border border-white/10"
                   >
                     + CTS &amp; Turnover verified
                   </button>
@@ -164,7 +177,7 @@ export default function ClaimDecisionForm({ claimId, status, canApprove }) {
                   <button
                     type="button"
                     onClick={() => setNote("Please upload a valid government ID matching the name on the title.")}
-                    className="text-[12px] px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-white/70 border border-white/10"
+                    className="min-h-11 text-[12px] px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-white/70 border border-white/10"
                   >
                     + Missing Gov ID
                   </button>
@@ -225,16 +238,23 @@ export default function ClaimDecisionForm({ claimId, status, canApprove }) {
         <button
           type="submit"
           disabled={busy}
-          className="px-4 py-2 rounded-lg text-xs bg-[rgba(232,174,60,0.12)] hover:bg-[rgba(232,174,60,0.2)] text-[#F7C64E] border border-[rgba(232,174,60,0.3)] disabled:opacity-50 transition-colors"
+          className="min-h-11 px-4 py-2 rounded-lg text-xs bg-[rgba(232,174,60,0.12)] hover:bg-[rgba(232,174,60,0.2)] text-[#F7C64E] border border-[rgba(232,174,60,0.3)] disabled:opacity-50 transition-colors"
         >
           {busy ? "Recording…" : `Confirm: ${REVIEW_TRANSITIONS[transition].label}`}
         </button>
       )}
+      </fieldset>
 
       {result && (
-        <p className={`text-xs ${result.ok ? "text-[#F7C64E]" : "text-red-300"}`}>
+        <p ref={resultRef} tabIndex={-1} role={result.ok ? "status" : "alert"}
+          className={`text-sm ${result.ok ? "text-gold" : "text-red-300"}`}>
           {result.message}
         </p>
+      )}
+      {result?.ok && (
+        <button type="button" onClick={() => window.location.reload()} className="min-h-11 text-xs text-gold underline">
+          Refresh claims queue
+        </button>
       )}
     </form>
   );

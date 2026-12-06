@@ -164,7 +164,7 @@ const FAST_CATEGORIES = [
 // the first HTML response instead of "LOADING THE DIRECTORY..." — the second
 // half of the 2026-08-08 fix. The useEffect below still runs and overwrites
 // this with a live fetch, so radius/filter changes behave exactly as before.
-function PropertyDirectoryContent({ initialProperties = [], initialIntel = [] }) {
+function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], initialCatalogUnavailable = false }) {
   const simple = useSimpleMode();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -181,7 +181,7 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [] })
       .map((p) => toCard(p, p.spaceCategory || null, "Vetted dynamic listing brief."))
   );
   const [rawIntel, setRawIntel] = useState(() => initialIntel);
-  const [fetchError, setFetchError] = useState(false);
+  const [fetchError, setFetchError] = useState(initialCatalogUnavailable);
   const [retryCount, setRetryCount] = useState(0);
 
   // Granularity View Mode: "buildings" (Estates & Towers) vs "units" (Suites & Stays)
@@ -192,7 +192,7 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [] })
   // after the markup was server-rendered — the HTML shipped correct data and
   // then hid it behind a spinner in the very same response.
   const [loading, setLoading] = useState(
-    !initialProperties.some((p) => p.title && p.slug && p.spaceCategory)
+    !initialCatalogUnavailable && !initialProperties.some((p) => p.title && p.slug && p.spaceCategory)
   );
 
   // Filters State
@@ -1281,7 +1281,8 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [] })
                                 {compareList.find(item => item.id === p.id) ? "✓ Added" : "+ Compare"}
                               </button>
                               <ReactionButtons
-                                propertyId={p.id}
+                                propertyId={p.slug || p.id}
+                                legacyPropertyId={p.id}
                                 propertyTitle={p.title}
                                 category={p.spaceCategory}
                                 city={p.city}

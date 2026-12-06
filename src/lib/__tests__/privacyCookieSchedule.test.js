@@ -41,12 +41,9 @@ describe("A-151 — cookie schedule and processor disclosure", () => {
   it("removes credential query parameters and URL fragments from page-view locations", () => {
     const src = read("src/components/analytics/GoogleAnalytics.js");
     expect(src).not.toContain("page_location: window.location.href");
-    expect(src).toContain("pageUrl.hash = ''");
-    expect(src).toContain("pageUrl.searchParams.delete(key)");
-    expect(src).toContain("params.delete(key)");
-    for (const key of ["code", "token_hash", "access_token", "refresh_token"]) {
-      expect(src).toContain(`"${key}"`);
-    }
+    expect(src).toContain("window.location.origin + pagePath");
+    expect(src).not.toContain("useSearchParams");
+    expect(src).not.toContain("window.location.search");
   });
 
   it("the consent banner exists, stays silent without GA, and persists choice", () => {

@@ -2,9 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { sanitizeObject } from "@/lib/sanitize";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { syncPropertyUnitsToAirtable } from "@/lib/unitsSync";
+import {applyUnitInventoryEdit} from "@/lib/unitInventoryEdit";
 import { resolveUserId } from "@/lib/serverAuth";
 import { sanitizeError } from "@/lib/sanitizeError";
+
+const privateJson = (body, options = {}) => NextResponse.json(body, {...options, headers: {"Cache-Control": "private, no-store"}});
 
 // Operator's restricted view/edit surface (SCOUTIT_MASTER_BUILD_SPEC.md §9.2):
 // operators can rename, re-photo, and set availability on units delegated to
@@ -38,22 +40,22 @@ export async function GET(request) {
   try {
     const userId = await resolveUserId(request);
     if (!userId) {
-      return NextResponse.json({ error: "Unauthorized: Invalid session or missing token" }, { status: 401 });
+      return privateJson({ error: "Unauthorized: Invalid session or missing token" }, { status: 401 });
     }
     if (!supabaseAdmin) {
-      return NextResponse.json({ error: "Server error: missing service role configuration" }, { status: 500 });
+      return privateJson({ error: "Server error: missing service role configuration" }, { status: 500 });
     }
 
     const { data: units, error } = await supabaseAdmin
       .from("property_units")
-      .select("*, properties(id, title, slug)")
+      .select("*, properties(id, title, slug, publication_sync_state, publication_sync_attempt_id)")
       .eq("operator_id", userId)
       .order("property_id", { ascending: true })
       .order("sort_order", { ascending: true });
 
     if (error) {
       console.error("[OPERATOR UNITS API] GET error:", error);
-      return NextResponse.json({ error: "Failed to load delegated units" }, { status: 500 });
+      return privateJson({ error: "Failed to load delegated units" }, { status: 500 });
     }
 
     const byProperty = new Map();
@@ -61,15 +63,15 @@ export async function GET(request) {
       const prop = row.properties;
       if (!prop) continue; // orphaned row safety — should not happen in practice
       if (!byProperty.has(prop.id)) {
-        byProperty.set(prop.id, { propertyId: prop.id, propertyTitle: prop.title, propertySlug: prop.slug, units: [] });
+        byProperty.set(prop.id, { propertyId: prop.id, propertyTitle: prop.title, propertySlug: prop.slug, reviewRequired: Boolean(prop.publication_sync_state || prop.publication_sync_attempt_id), units: [] });
       }
       byProperty.get(prop.id).units.push(toClientUnit(row));
     }
 
-    return NextResponse.json({ buildings: [...byProperty.values()] });
+    return privateJson({ buildings: [...byProperty.values()] });
   } catch (err) {
     console.error("[OPERATOR UNITS API] GET error:", err);
-    return NextResponse.json({ error: sanitizeError(err) }, { status: 500 });
+    return privateJson({ error: sanitizeError(err) }, { status: 500 });
   }
 }
 
@@ -85,7 +87,7 @@ const unitSchema = z.object({
   ]).nullable().optional(),
   listingPurpose: z.enum(["lease", "sale", "short_stay", "flex"]).nullable().optional(),
   price: z.union([z.string(), z.number()]).optional(),
-  details: z.record(z.any()).optional().default({}),
+  details: z.record(z.any()).optional(),
 });
 
 const bodySchema = z.object({
@@ -93,103 +95,27 @@ const bodySchema = z.object({
   units: z.array(unitSchema).max(500),
 });
 
-// Saves operator-editable fields for units already delegated to the caller.
-// Any unit in the payload not actually owned (operator_id) by the caller in
-// this property is silently skipped, not trusted from the client.
 export async function POST(request) {
   try {
     const userId = await resolveUserId(request);
-    if (!userId) {
-      return NextResponse.json({ error: "Unauthorized: Invalid session or missing token" }, { status: 401 });
-    }
-    if (!supabaseAdmin) {
-      return NextResponse.json({ error: "Server error: missing service role configuration" }, { status: 500 });
-    }
-
-    const parsed = bodySchema.safeParse(await request.json());
-    if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid data format" }, { status: 400 });
-    }
-    const { propertyId, units: incomingRaw } = parsed.data;
+    if (!userId) return privateJson({error: "Unauthorized: Invalid session or missing token"}, {status: 401});
+    if (!supabaseAdmin) return privateJson({error: "Server error: missing service role configuration"}, {status: 500});
+    const parsed = bodySchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return privateJson({error: "Invalid data format"}, {status: 400});
+    const {propertyId, units: incomingRaw} = parsed.data;
     const incoming = sanitizeObject(incomingRaw);
-
-    const { data: property, error: propErr } = await supabaseAdmin
-      .from("properties")
-      .select("id, slug, canonical_slug, lifecycle_state, pipeline_status, title, location, type, space_category, details")
-      .eq("id", propertyId)
-      .single();
-    if (propErr || !property) {
-      return NextResponse.json({ error: "Property not found" }, { status: 404 });
-    }
-
-    const { data: ownedUnits, error: ownedErr } = await supabaseAdmin
-      .from("property_units")
-      .select("id")
-      .eq("property_id", propertyId)
-      .eq("operator_id", userId);
-    if (ownedErr) {
-      return NextResponse.json({ error: "Failed to verify delegated units" }, { status: 500 });
-    }
-    const ownedIds = new Set(ownedUnits.map((u) => u.id));
-
-    const toUpdate = incoming.filter((u) => ownedIds.has(u.id));
-    const errors = [];
-    
-    if (toUpdate.length > 0) {
-      // Execute all updates concurrently to avoid N+1 waterfall latency
-      // This prevents the PostgREST heterogeneous key bulk upsert bug while
-      // still dramatically improving performance over sequential await.
-      const updatePromises = toUpdate.map(u => {
-        const patch = {
-          name: u.name || "",
-          photos: u.photos || [],
-          image: u.image || (u.photos || []).find(Boolean) || "",
-          updated_at: new Date().toISOString(),
-        };
-        if (u.availabilityStatus) patch.availability_status = u.availabilityStatus;
-        if (u.unitCategory !== undefined) patch.unit_category = u.unitCategory;
-        if (u.listingPurpose !== undefined) patch.listing_purpose = u.listingPurpose;
-        if (u.price !== undefined) patch.price = u.price != null ? String(u.price) : "";
-        if (u.details !== undefined) patch.details = u.details;
-        return supabaseAdmin.from("property_units").update(patch).eq("id", u.id);
-      });
-
-      const results = await Promise.all(updatePromises);
-      for (const res of results) {
-        if (res.error) errors.push(res.error);
-      }
-    }
-    
-    if (errors.length > 0) {
-      console.error("[OPERATOR UNITS API] Write errors:", errors);
-      return NextResponse.json({ error: "Failed to save one or more units" }, { status: 500 });
-    }
-
-    const { data: finalUnits, error: finalErr } = await supabaseAdmin
-      .from("property_units")
-      .select("*")
-      .eq("property_id", propertyId)
-      .eq("operator_id", userId);
-    if (finalErr) {
-      return NextResponse.json({ error: "Saved, but failed to reload units" }, { status: 500 });
-    }
-
-    let warning = null;
-    try {
-      const sync = await syncPropertyUnitsToAirtable(supabaseAdmin, property);
-      if (sync?.publicCachePending) warning = "Units saved; public refresh unconfirmed. Check the listing page.";
-    } catch (airtableErr) {
-      console.error("[OPERATOR UNITS API] Airtable sync failed:", airtableErr);
-      warning = "Units saved, but Airtable sync failed: " + airtableErr.message;
-    }
-
-    return NextResponse.json({
-      success: true,
-      units: finalUnits.map(toClientUnit),
-      ...(warning ? { warning } : {}),
-    });
+    if (new Set(incoming.map(({id}) => id)).size !== incoming.length) return privateJson({error: "Each unit can appear only once."}, {status: 400});
+    const {data: property, error} = await supabaseAdmin.from("properties").select("*").eq("id", propertyId).single();
+    if (error || !property) return privateJson({error: "Property not found"}, {status: 404});
+    const assignment = await supabaseAdmin.from("property_units").select("id").eq("property_id", propertyId).eq("operator_id", userId);
+    if (assignment.error) return privateJson({error: "Failed to verify delegated units"}, {status: 503});
+    const ids = new Set((assignment.data || []).map(row => row.id));
+    if (!incoming.length || incoming.some(row => !ids.has(row.id))) return privateJson({error: "A unit assignment changed. Reload the units before saving."}, {status: 409});
+    const result = await applyUnitInventoryEdit({admin: supabaseAdmin, initial: property, actorId: userId, mode: "operator", incoming});
+    if (result.body.success) result.body.units = result.body.units.filter(row => row.operator_id === userId).map(toClientUnit);
+    return privateJson(result.body, {status: result.status});
   } catch (err) {
     console.error("[OPERATOR UNITS API] POST error:", err);
-    return NextResponse.json({ error: sanitizeError(err) }, { status: 500 });
+    return privateJson({error: sanitizeError(err)}, {status: 500});
   }
 }

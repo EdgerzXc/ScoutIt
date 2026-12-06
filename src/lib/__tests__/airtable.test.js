@@ -101,9 +101,52 @@ describe('insertProperty carries SEO like updateProperty', () => {
     expect(fields.SEO_Description).toBeUndefined();
     expect(fields.SEO_JSON_LD).toBeUndefined();
   });
+
+  it('mirrors the longitude-first PostGIS point used by staff corrections at first publication', async () => {
+    const coordinates = Buffer.alloc(25);
+    coordinates.writeUInt8(1);
+    coordinates.writeUInt32LE(0x20000001, 1);
+    coordinates.writeUInt32LE(4326, 5);
+    coordinates.writeDoubleLE(121.0437, 9);
+    coordinates.writeDoubleLE(14.5547, 17);
+    const fields = await postPayload({ ...base, coordinates: coordinates.toString("hex") });
+    expect(fields).toMatchObject({ Longitude: 121.0437, Latitude: 14.5547 });
+  });
 });
 
 describe('A-354 — updateProperty record binding and formula safety', () => {
+  it('rejects a mismatched canonical address before touching the bound record', async () => {
+    const fetchMock=vi.fn().mockResolvedValue({ok:true,json:async()=>({records:[{id:'recBound',fields:{Slug:'different-address'}}]})});
+    vi.stubGlobal('fetch',fetchMock);
+    try {
+      const {updateProperty}=await import('../airtable.js');
+      await expect(updateProperty('fixture-key','appFixture','confirmed-listing',{airtable_record_id:'recBound',approved_for_scoutit:false})).rejects.toMatchObject({name:'AirtableRecordConflictError'});
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {vi.unstubAllGlobals();}
+  });
+  it.each([false, undefined, true])('checks the verified withdrawal receipt when approval is %s', async (approval) => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ records: [{ id: 'recBound', fields: { Slug: 'confirmed-listing' } }] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 'recBound', fields: { Slug: 'confirmed-listing', Approved_For_ScoutIt: approval } }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const { unpublishBoundProperty } = await import('../airtable.js');
+      const operation = unpublishBoundProperty('keyTest', 'appTest', { slug: 'confirmed-listing', recordId: 'recBound' });
+      if (approval === true) await expect(operation).rejects.toThrow('did not confirm withdrawal');
+      else await expect(operation).resolves.toBeUndefined();
+      expect(fetchMock.mock.calls[1][0]).toContain('/recBound');
+      expect(JSON.parse(fetchMock.mock.calls[1][1].body).fields).toEqual({ Approved_For_ScoutIt: false });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('escapes formula characters, requests maxRecords=2, and refuses ambiguous matches', async () => {
     const seenUrls = [];
     vi.stubGlobal('fetch', vi.fn(async (url) => {

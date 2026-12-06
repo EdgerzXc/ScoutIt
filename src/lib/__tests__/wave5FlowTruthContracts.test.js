@@ -3,7 +3,7 @@ import path from "path";
 import { describe, expect, it } from "vitest";
 import { MASTER_FLOW_NODES, MASTER_FLOW_EDGES } from "@/data/masterFlowGraphData";
 import { resolveFlowNode } from "@/lib/flow/flowNodeResolver";
-import { INCIDENT_SCENARIOS } from "@/lib/flow/incidentSimulator";
+import { INCIDENT_SCENARIOS } from "@/lib/flow/incidentScenarios.server";
 import { computeSignalHealthSummary } from "@/lib/flow/incidentSignalHub";
 
 describe("Wave 5 Master Flow Graph Operational Truth Contracts", () => {
@@ -43,7 +43,7 @@ describe("Wave 5 Master Flow Graph Operational Truth Contracts", () => {
     expect(INCIDENT_SCENARIOS.NOMINAL.description).toContain(`${MASTER_FLOW_EDGES.length} edges`);
     expect(INCIDENT_SCENARIOS.NOMINAL.description).not.toContain("131");
 
-    const nominal = computeSignalHealthSummary([]);
+    const nominal = computeSignalHealthSummary([], new Map(MASTER_FLOW_NODES.map((node) => [node.id, node])), MASTER_FLOW_EDGES.length);
     expect(nominal.message).toContain(`${MASTER_FLOW_NODES.length} nodes`);
     expect(nominal.message).toContain(`${MASTER_FLOW_EDGES.length} connections`);
     expect(nominal.message).not.toContain("131");

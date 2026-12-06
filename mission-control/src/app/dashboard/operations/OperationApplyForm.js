@@ -1,17 +1,24 @@
 "use client";
 
 import { useActionState } from "react";
-import { applyOnboardingMigration, applyPilotCohortMigration, applyWishlistRevocationMigration } from "./actions";
+import { applyOnboardingMigration, applyPilotCohortMigration, applyPropertyPdfMigration, applyPublicationMigration, applyWishlistRevocationMigration } from "./actions";
 
-const ACTIONS = { onboarding: applyOnboardingMigration, pilotCohort: applyPilotCohortMigration, wishlistRevocation: applyWishlistRevocationMigration };
+const ACTIONS = {
+  onboarding: applyOnboardingMigration,
+  pilotCohort: applyPilotCohortMigration,
+  wishlistRevocation: applyWishlistRevocationMigration,
+  propertyPdf: applyPropertyPdfMigration,
+  propertyPublication: applyPublicationMigration,
+};
 
-export default function OperationApplyForm({ checksum, confirmationPhrase, disabled, operation = "onboarding" }) {
+export default function OperationApplyForm({ checksum, confirmationPhrase, disabled, operation = "onboarding", version }) {
   const [state, formAction, isPending] = useActionState(ACTIONS[operation] || applyOnboardingMigration, null);
 
   return (
-    <form action={formAction} className="space-y-4" aria-describedby="migration-execution-help">
+    <form action={formAction} className="space-y-4" aria-describedby={`${operation}-migration-execution-help`}>
       <input type="hidden" name="checksum" value={checksum} />
-      <p id="migration-execution-help" className="text-sm text-white/70 leading-6">
+      {version && <input type="hidden" name="version" value={version} />}
+      <p id={`${operation}-migration-execution-help`} className="text-sm text-white/70 leading-6">
         This is the only write control. Mission Control re-runs every preflight check immediately
         before sending the fixed, checksum-locked migration.
       </p>

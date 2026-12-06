@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { calculateQueuePosition } from "../queuePosition.js";
 import { purgeStaleQueueDocs } from "../queueMaintenance.js";
+import { resolveQueueDocument } from "../propertyQueueStorage.js";
 
 describe("Queue Intake Quota, Private Lifecycle, and Concurrency (A-303)", () => {
   describe("calculateQueuePosition", () => {
@@ -54,18 +55,25 @@ describe("Queue Intake Quota, Private Lifecycle, and Concurrency (A-303)", () =>
   });
 
   describe("purgeStaleQueueDocs", () => {
-    it("identifies expired ai_drafting items, purges storage, and marks them quarantined", async () => {
-      let removedPaths = [];
-      let updatedRows = [];
+    it("quarantines a stalled draft with a guarded transition and preserves Storage", async () => {
+      const storage = { from: vi.fn() };
+      const filters = [];
+      const updateQuery = {
+        eq(column, value) { filters.push([column, value]); return updateQuery; },
+        select: () => updateQuery,
+        maybeSingle: async () => ({ data: { id: "stale-1" } }),
+      };
+      const update = vi.fn(() => updateQuery);
 
       const mockAdmin = {
-        from: (table) => ({
+        from: () => ({
           select: () => ({
             eq: () => ({
               lt: async () => ({
                 data: [
                   {
                     id: "stale-1",
+                    owner_id: "u-1",
                     pdf_source_url: "temp_queue_docs/u-1/token_stale.pdf",
                     details: { queued_at: "2026-11-05T00:00:00.000Z" },
                   },
@@ -74,29 +82,34 @@ describe("Queue Intake Quota, Private Lifecycle, and Concurrency (A-303)", () =>
               }),
             }),
           }),
-          update: (payload) => ({
-            eq: async (col, val) => {
-              updatedRows.push({ id: val, payload });
-              return { error: null };
-            },
-          }),
+          update,
         }),
-        storage: {
-          from: () => ({
-            remove: async (paths) => {
-              removedPaths.push(...paths);
-              return { error: null };
-            },
-          }),
-        },
+        storage,
       };
 
       const result = await purgeStaleQueueDocs(mockAdmin, { maxAgeHours: 24 });
       expect(result.purged).toBe(1);
-      expect(removedPaths).toEqual(["temp_queue_docs/u-1/token_stale.pdf"]);
-      expect(updatedRows[0].payload.pipeline_status).toBe("quarantined");
-      expect(updatedRows[0].payload.details.quarantine_reason).toContain("Stale intake TTL expired");
+      expect(storage.from).not.toHaveBeenCalled();
+      expect(filters).toEqual([["id", "stale-1"], ["pipeline_status", "ai_drafting"]]);
+      expect(update).toHaveBeenCalledWith(expect.objectContaining({ pipeline_status: "quarantined" }));
     });
+  });
+
+  it("resolves private and legacy queue keys only for the stored owner", () => {
+    const owner_id = "u-1";
+    const privatePath = "source_queue_docs/u-1/token.pdf";
+    const legacyPath = "temp_queue_docs/u-1/token.pdf";
+    expect(resolveQueueDocument({ owner_id, pdf_source_url: privatePath })).toEqual({
+      bucket: "property-documents-temp",
+      path: privatePath,
+    });
+    expect(resolveQueueDocument({ owner_id, pdf_source_url: legacyPath })).toEqual({
+      bucket: "property_photos",
+      path: legacyPath,
+    });
+    expect(resolveQueueDocument({ owner_id, pdf_source_url: "source_queue_docs/u-2/token.pdf" })).toBeNull();
+    expect(resolveQueueDocument({ owner_id, pdf_source_url: "source_queue_docs/u-1/nested/token.pdf" })).toBeNull();
+    expect(resolveQueueDocument({ owner_id, details: { temp_storage_path: privatePath } })).toBeNull();
   });
 
   describe("Source Code Contracts for Intake Route", () => {
@@ -113,7 +126,10 @@ describe("Queue Intake Quota, Private Lifecycle, and Concurrency (A-303)", () =>
       expect(intakeSrc).toContain('createHash("sha256")');
       expect(intakeSrc).toContain("pdf_hash: fileHash");
       expect(intakeSrc).toContain("deduplicated: true");
-      expect(intakeSrc).toContain("randomUUID");
+      expect(intakeSrc).toContain('rpc("reserve_property_pdf_upload"');
+      expect(intakeSrc).toContain('rpc("finalize_property_pdf_upload"');
+      expect(intakeSrc).toContain("propertyPdfUploadPath(userId, uploadId)");
+      expect(intakeSrc).not.toContain('.insert(');
     });
 
     it("pins calculateQueuePosition usage in intake and status routes", () => {

@@ -27,8 +27,16 @@ import { SAMPLE_DATA_OPERATION, SAMPLE_PROPERTY_SLUGS, getSampleDataOperationSta
 import MediaReviewForms from "./MediaReviewForms";
 import { PROPERTY_MEDIA_OPERATION, getPropertyMediaOperationStatus } from "@/lib/propertyMediaOperation";
 import LifecycleReconciliationForms from "./LifecycleReconciliationForms";
-import { LIFECYCLE_RECONCILIATION_OPERATION, getLifecycleReconciliationStatus } from "@/lib/propertyLifecycleReconciliation";
+import { getLifecycleReconciliationStatus } from "@/lib/propertyLifecycleReconciliation";
 import DemoAuthorityTransferForm from "./DemoAuthorityTransferForm";
+import { getPropertyPdfPreflight } from "@/lib/migrations/propertyPdfPreflight";
+import { isPropertyPdfMigrationApproved } from "@/lib/migrations/propertyPdfExecution";
+import { getPublicationPreflight, isPublicationMigrationApproved } from "@/lib/migrations/propertyPublicationOperation";
+import HeldCatalogueForms from "./HeldCatalogueForms";
+import OwnerPublicationHolds from "./OwnerPublicationHolds";
+import { listOwnerPublicationHolds } from "@/lib/ownerPublicationRecovery";
+import { loadHeldCatalogueListings } from "@/lib/heldCatalogueRecovery";
+import { HELD_CATALOGUE_CONFIRMATION } from "@/lib/heldCataloguePolicy.mjs";
 
 function Status({ ok, label }) {
   const Icon = ok ? CheckCircle2 : CircleAlert;
@@ -51,7 +59,13 @@ function Metric({ label, value }) {
 
 export default async function SystemOperationsPage() {
   const staff = await getCurrentStaff();
-  if (staff.tier < TIERS.SUPER_ADMIN) redirect("/dashboard?error=InsufficientTier");
+  if (!staff || staff.mfaRequired || staff.tier < TIERS.SUPER_ADMIN) redirect("/dashboard?error=InsufficientTier");
+
+  const pdfPreflight = getPropertyPdfPreflight();
+  const publicationPreflight = getPublicationPreflight();
+  const heldCatalogue = staff.aal === "aal2"
+    ? loadHeldCatalogueListings().catch(() => ({ error: "Publication holds could not be loaded." }))
+    : { error: "Verify your authenticator to review held publication attempts." };
 
   let status = null;
   let statusError = null;
@@ -83,6 +97,11 @@ export default async function SystemOperationsPage() {
   catch (error) { lifecycleStatusError = error.message || "Public lifecycle reconciliation preflight failed."; }
 
   const admin = createAdminClient();
+  const ownerHolds = staff.aal === "aal2"
+    ? await listOwnerPublicationHolds(admin).catch(() => ({ rows: [], unavailable: true }))
+    : { rows: [], unavailable: true };
+  const [pdf, publication, holds] = await Promise.all([pdfPreflight, publicationPreflight, heldCatalogue]);
+  const publicationApproved = isPublicationMigrationApproved(publication.next, publication.projectRef);
   let pilotRegistry = null;
   let pilotRegistryError = null;
   if (pilotCohortStatus?.schema?.state === "applied") {
@@ -111,6 +130,52 @@ export default async function SystemOperationsPage() {
           no uploaded or caller-provided query.
         </p>
       </header>
+
+      <section aria-labelledby="private-pdf-rollout-title" className="rounded-xl border border-line bg-surface p-6">
+        <h2 id="private-pdf-rollout-title" className="text-lg font-semibold">Private PDF rollout</h2>
+        <dl className="mt-4 grid gap-3 sm:grid-cols-3">
+          <Metric label="Migration ledger" value={pdf.state === "applied" ? "Recorded" : pdf.state} />
+          <Metric label="PDF bucket" value={pdf.bucket} />
+          <Metric label="Recovery point" value={pdf.backup?.ready ? "Within 36 hours" : pdf.backup ? "No recent point" : "Unavailable"} />
+        </dl>
+        {pdf.next && <p className="mt-4 break-words text-sm text-white/75">Next file for O-004 review: {pdf.next.filename}</p>}
+        {pdf.next && <p className="mt-2 break-all font-mono text-xs text-white/70">SHA-256 {pdf.next.sha256}</p>}
+        {pdf.next && isPropertyPdfMigrationApproved(pdf.next, pdf.projectRef) && (
+          <div className="mt-5">
+            <OperationApplyForm operation="propertyPdf" version={pdf.next.version} checksum={pdf.next.sha256}
+              confirmationPhrase={`APPLY ${pdf.next.version}`} disabled={!pdf.backup?.ready || staff.aal !== "aal2"} />
+          </div>
+        )}
+        {pdf.state === "drift" && <p role="alert" className="mt-4 text-sm text-warn">Migration records do not match the observed database or storage state. Reconcile them before rollout.</p>}
+        {pdf.state === "unknown" && <p role="alert" className="mt-4 text-sm text-warn">The rollout status could not be confirmed. Reload to retry.</p>}
+        {pdf.state === "unconfigured" && <p className="mt-4 text-sm text-white/70">Database operations configuration is required to read rollout status.</p>}
+      </section>
+
+      <section aria-labelledby="publication-migration-title" className="rounded-xl border border-line bg-surface p-6">
+        <h2 id="publication-migration-title" className="text-lg font-semibold">Property publication permissions</h2>
+        <dl className="mt-4 grid gap-3 sm:grid-cols-3">
+          <Metric label="Airtable record binding" value={publication.binding} />
+          <Metric label="Slugs to normalize" value={publication.normalizationRows} />
+          <Metric label="Recovery point" value={publication.backup?.ready ? "Within 36 hours" : publication.backup ? "No recent point" : "Unavailable"} />
+        </dl>
+        {publication.next && (
+          <div className="mt-4 space-y-2 text-sm text-white/75">
+            <p className="break-words">{publication.next.filename}</p>
+            <p className="break-all font-mono text-xs">SHA-256 {publication.next.sha256}</p>
+            {!publicationApproved && <p>Awaiting individual O-004 approval for this file and project.</p>}
+            {publicationApproved && staff.aal !== "aal2" && <p>Verify your authenticator to apply this migration.</p>}
+          </div>
+        )}
+        {publication.next && publicationApproved && (
+          <div className="mt-5">
+            <OperationApplyForm operation="propertyPublication" version={publication.next.version} checksum={publication.next.sha256}
+              confirmationPhrase={`APPLY ${publication.next.version}`} disabled={!publication.backup?.ready || staff.aal !== "aal2"} />
+          </div>
+        )}
+        {publication.state === "drift" && <p role="alert" className="mt-4 text-sm text-warn">Review the migration ledger, grants and schema before applying a change.</p>}
+        {publication.state === "unknown" && <p role="alert" className="mt-4 text-sm text-warn">Publication preflight is unavailable. Reload to retry.</p>}
+        {publication.state === "unconfigured" && <p className="mt-4 text-sm text-white/70">Database operations configuration is required to read publication status.</p>}
+      </section>
 
       <section aria-labelledby="demo-authority-transfer-title" className="rounded-xl border border-gold-muted/60 bg-surface p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -207,15 +272,24 @@ export default async function SystemOperationsPage() {
       </section>
       <section aria-labelledby="lifecycle-review-title" className="rounded-xl border border-line bg-surface p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div><p className="label-mono text-gold">Dual-CMS trust</p><h2 id="lifecycle-review-title" className="mt-2 text-lg font-semibold">Airtable / Supabase public lifecycle reconciliation</h2>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-white/70">Compares every Airtable-public slug with its canonical Supabase lifecycle and server-resolved inquiry recipient. Mission Control never invents a missing property or recipient.</p></div>
+          <div><h2 id="lifecycle-review-title" className="text-lg font-semibold">Public listing reconciliation</h2>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-white/70">Compare the Airtable record, the Supabase listing, and inquiry routing before changing a binding or public status.</p></div>
           <Status ok={Boolean(lifecycleStatus && !lifecycleStatus.issues.length)} label={lifecycleStatus?.issues?.length ? `${lifecycleStatus.issues.length} review` : lifecycleStatus ? "Aligned" : "Unavailable"} />
         </div>
         {lifecycleStatusError && <div role="alert" className="mt-5 rounded-lg border border-danger/30 bg-danger/10 p-4 text-sm text-danger">{lifecycleStatusError}</div>}
-        {lifecycleStatus && <><dl className="my-6 grid gap-3 sm:grid-cols-3"><Metric label="Public records" value={lifecycleStatus.candidates.length} /><Metric label="Aligned" value={lifecycleStatus.ready.length} /><Metric label="Need review" value={lifecycleStatus.issues.length} /></dl>
-          <LifecycleReconciliationForms issues={lifecycleStatus.issues} operation={LIFECYCLE_RECONCILIATION_OPERATION} />
+        {lifecycleStatus && <><dl className="my-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Metric label="Public records" value={lifecycleStatus.candidates.length} /><Metric label="Aligned" value={lifecycleStatus.ready.length} /><Metric label="Retained samples" value={lifecycleStatus.retained.length} /><Metric label="Need review" value={lifecycleStatus.issues.length} /></dl>
+          {publication.state === "pending" && <p className="mb-4 text-sm text-white/70">Apply the reviewed publication reconciliation migration before saving bindings or repairing lifecycle state.</p>}
+          <LifecycleReconciliationForms issues={publication.state !== "pending" ? lifecycleStatus.issues : lifecycleStatus.issues.map((issue) => ({
+            ...issue, actions: issue.actions.filter((action) => action === "unpublish"),
+          }))} pending={lifecycleStatus.pending} />
         </>}
       </section>
+      <section aria-labelledby="held-catalogue-title" className="space-y-4 rounded-xl border border-line bg-surface p-6">
+        <h2 id="held-catalogue-title" className="text-lg font-semibold">Held publication attempts</h2>
+        <p className="text-sm text-white/70">Verify the listing and its Airtable record before releasing a hold.</p>
+        <HeldCatalogueForms result={holds} confirmation={HELD_CATALOGUE_CONFIRMATION} />
+      </section>
+      <OwnerPublicationHolds holds={ownerHolds} />
       <section aria-labelledby="pilot-cohort-title" className="rounded-xl border border-line bg-surface p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>

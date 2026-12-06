@@ -1,49 +1,57 @@
 import { NextResponse } from "next/server";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { resolveUserId } from "@/lib/serverAuth";
 import { notifyUser } from "@/lib/notifications";
 import { verifyFileFamily } from "@/lib/fileTypeCheck";
 import { sanitizeError } from "@/lib/sanitizeError";
 import { createRateLimiter } from "@/lib/rateLimit";
+import { clientIp } from "@/lib/clientIp";
 import { calculateQueuePosition } from "@/lib/queuePosition";
 import { resolveUserPerks } from "@/lib/BadgeEngine";
+import { PRIVATE_QUEUE_BUCKET, propertyPdfUploadPath, isPrivateQueueStorageReady } from "@/lib/propertyQueueStorage";
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024; // 25MB limit
 const MAX_PENDING_PER_USER = 5;
-const TEMP_BUCKET = "property_photos";
 
 const intakeLimiter = createRateLimiter({
   limit: 10,
   windowMs: 60_000, // 10 uploads per minute per user/IP
 });
 
+function privateJson(data, init = {}) {
+  return NextResponse.json(data, { ...init, headers: { ...init.headers, "Cache-Control": "private, no-store" } });
+}
+
 export async function POST(request) {
   try {
     const userId = await resolveUserId(request);
     if (!userId) {
-      return NextResponse.json({ error: "Unauthorized: Please sign in." }, { status: 401 });
+      return privateJson({ error: "Unauthorized: Please sign in." }, { status: 401 });
     }
 
     if (!supabaseAdmin) {
-      return NextResponse.json(
-        { error: "Server configuration missing: supabaseAdmin is not available." },
-        { status: 500 }
+      return privateJson(
+        { error: "PDF processing is temporarily unavailable." },
+        { status: 503 }
       );
     }
 
     // 1. Rate limiting check (10 uploads / min)
-    const clientIp = request.headers.get("x-forwarded-for") || request.headers.get("x-real-ip") || "unknown";
-    const rateKey = `${userId}:${clientIp}`;
+    const rateKey = `${userId}:${clientIp(request)}`;
     const rateCheck = intakeLimiter(rateKey);
     if (!rateCheck.allowed) {
-      return NextResponse.json(
+      return privateJson(
         {
           error: "Too many document uploads. Please wait before queueing another document.",
           retryAfterSeconds: rateCheck.retryAfterSeconds,
         },
         { status: 429, headers: { "Retry-After": String(rateCheck.retryAfterSeconds) } }
       );
+    }
+
+    if (!await isPrivateQueueStorageReady(supabaseAdmin)) {
+      return privateJson({ error: "Private PDF intake is temporarily unavailable. Your document was not uploaded." }, { status: 503 });
     }
 
     // 2. Per-user active pending queue cap
@@ -53,8 +61,11 @@ export async function POST(request) {
       .eq("owner_id", userId)
       .eq("pipeline_status", "ai_drafting");
 
-    if (!pendingErr && typeof pendingCount === "number" && pendingCount >= MAX_PENDING_PER_USER) {
-      return NextResponse.json(
+    if (pendingErr || typeof pendingCount !== "number") {
+      return privateJson({ error: "Could not check the queue limit. Try again." }, { status: 503 });
+    }
+    if (pendingCount >= MAX_PENDING_PER_USER) {
+      return privateJson(
         {
           error: `Queue limit reached: You have ${pendingCount} documents currently in the parsing queue. Please wait for them to finish before uploading more.`,
           pendingCount,
@@ -88,11 +99,11 @@ export async function POST(request) {
     }
 
     if (!buffer || buffer.length === 0) {
-      return NextResponse.json({ error: "No document uploaded." }, { status: 400 });
+      return privateJson({ error: "No document uploaded." }, { status: 400 });
     }
 
     if (buffer.length > MAX_PDF_BYTES) {
-      return NextResponse.json(
+      return privateJson(
         { error: "File exceeds 25MB limit. Please upload a smaller document." },
         { status: 413 }
       );
@@ -101,7 +112,7 @@ export async function POST(request) {
     // Magic bytes verification
     const check = verifyFileFamily(buffer, ["application/pdf"]);
     if (!check.ok) {
-      return NextResponse.json(
+      return privateJson(
         { error: "Invalid document format. Only valid PDF files are supported." },
         { status: 415 }
       );
@@ -121,7 +132,7 @@ export async function POST(request) {
 
     if (!dupCheckErr && existingDraft && (!existingDraft.details?.pdf_hash || existingDraft.details.pdf_hash === fileHash)) {
       const queueNumber = await calculateQueuePosition(supabaseAdmin, existingDraft.id);
-      return NextResponse.json({
+      return privateJson({
         success: true,
         propertyId: existingDraft.id,
         queueNumber,
@@ -131,13 +142,20 @@ export async function POST(request) {
       });
     }
 
-    // 4. Unguessable storage path using randomUUID
-    const safeName = originalFilename.replace(/[^a-zA-Z0-9.\-_]/g, "_").slice(0, 100);
-    const fileUuid = randomUUID();
-    const storagePath = `temp_queue_docs/${userId}/${fileUuid}_${safeName}`;
+    const safeName = originalFilename.replace(/[^a-zA-Z0-9.\-_]/g, "_").slice(0, 100) || "property.pdf";
+    const { data: uploadId, error: reservationError } = await supabaseAdmin.rpc("reserve_property_pdf_upload", {
+      p_owner_id: userId, p_filename: safeName, p_size_bytes: buffer.length,
+    });
+    if (reservationError) {
+      return privateJson({ error: "Could not reserve a place in the PDF queue. Try again." }, { status: 503 });
+    }
+    if (!uploadId) {
+      return privateJson({ error: "Your PDF queue is full. Wait for a draft to finish before uploading another file." }, { status: 429 });
+    }
+    const storagePath = propertyPdfUploadPath(userId, uploadId);
 
     const { error: uploadError } = await supabaseAdmin.storage
-      .from(TEMP_BUCKET)
+      .from(PRIVATE_QUEUE_BUCKET)
       .upload(storagePath, buffer, {
         contentType: "application/pdf",
         upsert: false,
@@ -145,7 +163,7 @@ export async function POST(request) {
 
     if (uploadError) {
       console.error("[queue-intake] Storage upload failed:", uploadError);
-      return NextResponse.json(
+      return privateJson(
         { error: sanitizeError(uploadError, "Failed to upload document to processing queue.") },
         { status: 500 }
       );
@@ -156,11 +174,6 @@ export async function POST(request) {
       .replace(/[_\-]+/g, " ")
       .trim();
     const displayTitle = `Drafting: ${cleanTitle}`;
-    const timestamp = Date.now();
-    const slug = `${displayTitle}-${timestamp}-${fileUuid.slice(0, 8)}`
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/(^-|-$)/g, "");
 
     // Check if owner holds queue_priority privilege from Pioneer charters
     let hasQueuePriority = false;
@@ -179,55 +192,33 @@ export async function POST(request) {
       console.warn("[queue-intake] perk lookup error:", perkErr?.message);
     }
 
-    // 5. Insert draft with pipeline_status = 'ai_drafting'
+    // Both upload paths use the same owner-serialized admission and finalization.
     const nowIso = new Date().toISOString();
-    const { data: inserted, error: insertError } = await supabaseAdmin
-      .from("properties")
-      .insert([
-        {
-          owner_id: userId,
-          title: displayTitle,
-          type: "commercial",
-          space_category: "commercial",
-          slug,
-          location: "Location Pending",
-          pipeline_status: "ai_drafting",
-          creation_source: "pdf_assisted",
-          pdf_source_url: storagePath,
-          details: {
-            source_pdf: originalFilename,
-            temp_storage_path: storagePath,
-            pdf_hash: fileHash,
-            queued_at: nowIso,
-            queue_priority: hasQueuePriority,
-          },
-        },
-      ])
-      .select("id, title, created_at")
-      .single();
-
-    if (insertError || !inserted) {
-      console.error("[queue-intake] Property insert failed:", insertError);
-      await supabaseAdmin.storage.from(TEMP_BUCKET).remove([storagePath]).catch(() => {});
-      return NextResponse.json(
-        { error: sanitizeError(insertError, "Failed to register property in processing queue.") },
-        { status: 500 }
+    const { data: finalized, error: finalizeError } = await supabaseAdmin.rpc("finalize_property_pdf_upload", {
+      p_upload_id: uploadId, p_owner_id: userId, p_pdf_hash: fileHash, p_priority: hasQueuePriority,
+    });
+    if (finalizeError || !finalized?.propertyId) {
+      // An uncertain response may follow a committed insert. Expiry cleanup checks adoption before deletion.
+      return privateJson(
+        { error: "Could not confirm the PDF draft. Try again." },
+        { status: finalized?.state === "full" ? 429 : 503 }
       );
     }
+    const inserted = { id: finalized.propertyId, title: displayTitle };
 
     // 6. Deterministic monotonic queue position (created_at ASC, id ASC)
     const queueNumber = await calculateQueuePosition(supabaseAdmin, inserted.id);
 
     // Dispatch in-app notification confirming queue position
-    await notifyUser(supabaseAdmin, {
+    if (finalized.created) await notifyUser(supabaseAdmin, {
       userId,
       title: "Property Queued for Parsing",
       desc: `'${originalFilename}' is in the parsing queue. You are #${queueNumber} in line.`,
       propertyId: inserted.id,
       notificationType: "property_drafting",
-    });
+    }).catch(() => {});
 
-    return NextResponse.json({
+    return privateJson({
       success: true,
       propertyId: inserted.id,
       queueNumber,
@@ -236,7 +227,7 @@ export async function POST(request) {
     });
   } catch (err) {
     console.error("[queue-intake] Unexpected error:", err);
-    return NextResponse.json(
+    return privateJson(
       { error: sanitizeError(err, "Internal queue error.") },
       { status: 500 }
     );

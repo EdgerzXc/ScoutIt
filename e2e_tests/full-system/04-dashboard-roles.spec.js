@@ -3,9 +3,9 @@
 //  2. empty owner → must show the zero-listings state + a working wizard
 //  3. master-dev: local preview roster/inbox/CRM render with isolated data
 import { test, expect } from '@playwright/test';
-import { CURRENT_TERMS_VERSION } from '../../src/lib/legalVersions.js';
 import {
   signInAsMock,
+  signInWithSessionFixture,
   trackErrors,
   expectRealContent,
   gotoAndSettle,
@@ -121,38 +121,14 @@ test.describe('Owner with zero listings (safe mock)', () => {
   });
 });
 
-test('owner CSV retries a lost response and opens both saved drafts', async ({ page }) => {
+async function signInOwnerFixture(page) {
   const ownerId = '20000000-0000-4000-8000-000000000000';
-  const user = { id: ownerId, email: 'owner@example.test', aud: 'authenticated' };
-  await page.addInitScript((account) => {
-    const session = JSON.stringify({
-      access_token: 'csv-fixture-token',
-      refresh_token: 'csv-fixture-refresh',
-      token_type: 'bearer',
-      expires_at: Math.floor(Date.now() / 1000) + 3600,
-      user: account,
-    });
-    localStorage.setItem('sb-placeholder-auth-token', session);
-    localStorage.setItem('sb-yyixsuaimdzyiocswcgc-auth-token', session);
-  }, user);
-  const cors = {
-    'access-control-allow-origin': '*',
-    'access-control-allow-headers': '*',
-    'access-control-allow-methods': 'GET, OPTIONS',
-  };
-  await page.route('**/auth/v1/**', (route) => route.request().method() === 'OPTIONS'
-    ? route.fulfill({ status: 204, headers: cors })
-    : route.fulfill({ headers: cors, json: user }));
-  await page.route('**/rest/v1/**', (route) => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    const profile = {
-      ...user, display_name: 'CSV Owner', primary_mode: 'owner', role: 'owner', active_roles: ['owner'],
-      onboarding_completed_at: '2026-11-13T00:00:00Z', terms_accepted_at: '2026-11-13T00:00:00Z',
-      terms_version: CURRENT_TERMS_VERSION, adult_eligibility_status: 'declared_adult',
-    };
-    return route.fulfill({ headers: cors, json: route.request().url().includes('/user_profiles?') ? profile : [] });
-  });
-  await page.route('**/api/cms**', (route) => route.fulfill({ json: { properties: [] } }));
+  await signInWithSessionFixture(page, { id: ownerId, displayName: 'Owner Test Account' });
+  return ownerId;
+}
+
+test('owner CSV retries a lost response and opens both saved drafts', async ({ page }) => {
+  const ownerId = await signInOwnerFixture(page);
   await page.route('**/api/dashboard/inventory', (route) => route.fulfill({ json: { properties: [] } }));
   const attempts = [];
   await page.route('**/api/dashboard/bulk-insert', (route) => {
@@ -185,6 +161,48 @@ test('owner CSV retries a lost response and opens both saved drafts', async ({ p
   expect(attempts[1]).toEqual(attempts[0]);
   await expect(page.getByText('CSV Draft One', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('CSV Draft Two', { exact: true }).first()).toBeVisible();
+});
+
+test('owner PDF editor retries processing and saves the same draft', async ({ page, baseURL }) => {
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL).hostname), 'Synthetic owner workflow runs locally');
+  const ownerId = await signInOwnerFixture(page);
+  const propertyId = '20000000-0000-4000-8000-000000000009';
+  const property = { id: propertyId, owner_id: ownerId, title: 'PDF Fixture Listing', location: 'Makati', price: 25000, space_category: 'commercial', pipeline_status: 'pending', details: {} };
+  let uploaded = 0;
+  let saved = false;
+  const processed = [];
+  const updates = [];
+  await page.route('**/api/dashboard/inventory*', (route) => route.fulfill({ json: { properties: saved ? [property] : [] } }));
+  await page.route('**/api/properties/queue/intake', (route) => {
+    uploaded += 1;
+    return route.fulfill({ json: { propertyId } });
+  });
+  await page.route('**/api/properties/queue/process', (route) => {
+    processed.push(route.request().postDataJSON().propertyId);
+    return route.fulfill({ json: { done: processed.length > 1 } });
+  });
+  await page.route('**/api/properties/queue/status?**', (route) => route.fulfill({ json: processed.length > 1
+    ? { isDone: true, pipelineStatus: 'pending', property }
+    : { isDone: false, pipelineStatus: 'ai_drafting' } }));
+  await page.route('**/api/dashboard/update', (route) => {
+    updates.push(route.request().postDataJSON());
+    saved = true;
+    return route.fulfill({ json: { success: true, changes: { title: property.title } } });
+  });
+  await gotoAndSettle(page, '/dashboard?role=owner');
+  await page.getByRole('button', { name: /Add Property/i }).first().click();
+  await page.getByRole('button', { name: /Enter details/i }).click();
+  await page.locator('input[type=file][aria-label="Upload PDF"]').setInputFiles({
+    name: 'fixture.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 synthetic fixture'),
+  });
+  await page.getByRole('button', { name: 'Retry PDF processing' }).click();
+  await expect(page.getByText(/PDF details added/)).toBeVisible();
+  await page.getByRole('button', { name: 'Save Draft', exact: true }).click();
+  await expect.poll(() => updates.length).toBe(1);
+  expect(updates[0]).toMatchObject({ submissionId: propertyId, data: { title: property.title } });
+  expect(processed).toEqual([propertyId, propertyId]);
+  expect(uploaded).toBe(1);
+  await expect(page.getByText(property.title, { exact: true }).first()).toBeVisible();
 });
 
 test.describe('Settings information architecture', () => {

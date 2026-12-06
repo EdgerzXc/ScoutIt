@@ -31,9 +31,12 @@ const units = [
   },
 ];
 
-function serviceClientWith(profileRow) {
+function serviceClientWith(profileRow, currentProperty = property) {
   return {
     from: (table) => {
+      if (table === "properties") {
+        return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: currentProperty }) }) }) };
+      }
       if (table === "property_units") {
         return {
           select: () => ({
@@ -56,6 +59,8 @@ const property = {
   id: "p-1",
   pipeline_status: "approved",
   slug: "tower-one",
+  canonical_slug: "verified-tower-one",
+  publication_external_record_id: "recVerifiedTower",
   details: {},
 };
 
@@ -81,29 +86,28 @@ describe("A-146 — unit operator names respect profile visibility", () => {
   });
 });
 
-// A-146 (B4): the insert fallback persisted slug but not canonical_slug —
-// the same drift the publish and approve paths already close.
-describe("unitsSync insert path adopts Airtable truth", () => {
-  it("adopts slug and canonical when none is locked", async () => {
+describe("unit inventory publication binding", () => {
+  it("skips a listing withdrawn while inventory was being read", async () => {
+    updateProperty.mockClear();
+    const client = serviceClientWith({}, { ...property, pipeline_status: "off_market" });
+    expect(await syncPropertyUnitsToAirtable(client, property)).toBeNull();
+    expect(updateProperty).not.toHaveBeenCalled();
+  });
+
+  it("never creates a public record for an unbound listing", async () => {
     const { insertProperty } = await import("@/lib/airtable");
-    const updates = [];
-    const client = {
-      from: (table) => {
-        if (table === "property_units") {
-          return { select: () => ({ eq: () => ({ order: async () => ({ data: [], error: null }) }) }) };
-        }
-        if (table === "user_profiles") {
-          return { select: () => ({ in: async () => ({ data: [], error: null }) }) };
-        }
-        return { update: (obj) => { updates.push(obj); return { eq: async () => ({ error: null }) }; } };
-      },
-    };
-    insertProperty.mockResolvedValue({ id: "rec9", fields: { Slug: "fresh-tower" } });
-    const { syncPropertyUnitsToAirtable } = await import("@/lib/unitsSync");
-    await syncPropertyUnitsToAirtable(client, {
-      id: "p-9", pipeline_status: "approved", slug: null, canonical_slug: null, details: {},
-    });
-    expect(updates[0]).toMatchObject({ slug: "fresh-tower", canonical_slug: "fresh-tower" });
-    insertProperty.mockReset();
+    updateProperty.mockClear();
+    const client = serviceClientWith({}, { ...property, publication_external_record_id: null });
+    await expect(syncPropertyUnitsToAirtable(client, property)).rejects.toThrow("Publication identity needs reconciliation");
+    expect(insertProperty).not.toHaveBeenCalled();
+    expect(updateProperty).not.toHaveBeenCalled();
+  });
+
+  it("mirrors only units to the latest verified record", async () => {
+    updateProperty.mockClear();
+    const client = serviceClientWith({}, { ...property, canonical_slug: "reviewed-address", publication_external_record_id: "recReviewed" });
+    await syncPropertyUnitsToAirtable(client, property);
+    expect(updateProperty).toHaveBeenCalledExactlyOnceWith("keyTest", "appTest", "reviewed-address",
+      { airtable_record_id: "recReviewed" }, expect.any(Array), { unitsOnly: true });
   });
 });

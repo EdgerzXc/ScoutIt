@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
+import { databaseBackupEvidence as backupEvidence } from "./migrations/databaseBackupEvidence.mjs";
 
 const MANAGEMENT_API = "https://api.supabase.com/v1";
 const MIGRATION_SQL = String.raw`-- Private registry for invited human-testing cohorts.
@@ -138,18 +139,6 @@ function firstValue(response, key) {
   const value = rows(response)[0]?.[key];
   if (typeof value === "string") { try { return JSON.parse(value); } catch { return value; } }
   return value;
-}
-
-function backupEvidence(raw) {
-  const completed = (raw?.backups ?? []).filter((item) => item.status === "COMPLETED")
-    .sort((a, b) => new Date(b.inserted_at) - new Date(a.inserted_at));
-  const latestBackup = completed[0] ?? null;
-  const unix = raw?.physical_backup_data?.latest_physical_backup_date_unix;
-  const pitrAt = unix ? new Date(Number(unix) * 1000).toISOString() : null;
-  const candidateAt = latestBackup?.inserted_at || pitrAt;
-  const ageHours = candidateAt ? (Date.now() - new Date(candidateAt).getTime()) / 3_600_000 : null;
-  return { ready: Boolean(candidateAt && ageHours >= 0 && ageHours <= 36), latestBackup,
-    pitrEnabled: Boolean(raw?.pitr_enabled), pitrAt, ageHours };
 }
 
 export async function loadPilotCohortMigrationSql() {

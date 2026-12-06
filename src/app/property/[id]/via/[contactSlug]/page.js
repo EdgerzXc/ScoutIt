@@ -127,7 +127,7 @@ export default async function ViaPropertyRoute({ params }) {
 
     if (cmsUnavailable) {
       return (
-        <main className="relative min-h-screen bg-background text-text-primary flex items-center justify-center px-6">
+        <div className="relative min-h-screen bg-background text-text-primary flex items-center justify-center px-6">
           <AtmosphereBackground variant="stratosphere" />
           <div className="relative z-10 max-w-md text-center p-8 rounded-2xl bg-surface/60 backdrop-blur-xl border border-white/10 shadow-2xl">
             <p className="font-label-caps text-[12px] uppercase tracking-widest text-gold-accent mb-2">
@@ -146,7 +146,7 @@ export default async function ViaPropertyRoute({ params }) {
               Reload Dossier
             </Link>
           </div>
-        </main>
+        </div>
       );
     }
 

@@ -66,9 +66,12 @@ describe("A-273 — Production Deep-Dive Hardening Suite", () => {
   });
 
   describe("2. Units Sync Canonical Slug & Off-Market Lifecycle Gate", () => {
-    function mockServiceClient() {
+    function mockServiceClient(current) {
       return {
         from: (table) => {
+          if (table === "properties") {
+            return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: current }) }) }) };
+          }
           if (table === "property_units") {
             return {
               select: () => ({
@@ -113,16 +116,19 @@ describe("A-273 — Production Deep-Dive Hardening Suite", () => {
     });
 
     it("prefers canonical_slug over mutable slug when updating Airtable Units_JSON", async () => {
-      await syncPropertyUnitsToAirtable(mockServiceClient(), {
+      const property = {
         id: "p-canon",
         pipeline_status: "approved",
         lifecycle_state: "live_market",
         slug: "drifted-slug",
         canonical_slug: "locked-canonical-slug",
+        publication_external_record_id: "recVerifiedCanonical",
         details: {},
-      });
+      };
+      await syncPropertyUnitsToAirtable(mockServiceClient(property), property);
       expect(updateProperty).toHaveBeenCalledTimes(1);
       expect(updateProperty.mock.calls[0][2]).toBe("locked-canonical-slug");
+      expect(updateProperty.mock.calls[0][3]).toEqual({ airtable_record_id: "recVerifiedCanonical" });
     });
   });
 

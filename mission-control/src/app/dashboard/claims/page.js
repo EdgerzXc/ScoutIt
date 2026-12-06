@@ -21,6 +21,7 @@ import {
 import { loadClaimQueue } from "./actions";
 import ClaimDecisionForm from "@/components/claims/ClaimDecisionForm";
 import ClaimDocInspectButton from "@/components/claims/ClaimDocInspectButton";
+import ClaimScanControl from "@/components/claims/ClaimScanControl";
 import {
   RELATIONSHIP_LABELS,
   describeConflict,
@@ -63,6 +64,8 @@ export default async function ClaimsPage() {
           a written reason. Everything else here is Ops Manager.
         </p>
       </div>
+
+      <ClaimScanControl />
 
       {error && (
         <div className="text-sm text-red-400 bg-red-400/10 border border-red-400/20 rounded-xl p-4">
@@ -212,7 +215,7 @@ export default async function ClaimsPage() {
                               </p>
                             </div>
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 sm:w-auto">
                             <span
                               className={`text-[12px] font-mono uppercase px-2 py-0.5 rounded border ${
                                 d.malware_scan_status === "clean"
@@ -325,6 +328,7 @@ export default async function ClaimsPage() {
                 <ClaimDecisionForm
                   claimId={claim.id}
                   status={claim.status}
+                  revision={claim.updated_at}
                   canApprove={staff.tier >= TIERS.SUPER_ADMIN}
                 />
               </section>

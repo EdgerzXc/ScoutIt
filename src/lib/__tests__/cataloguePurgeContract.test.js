@@ -22,7 +22,7 @@ describe("A-054 public catalogue purge on takedown", () => {
       expect(source, `${name} (${path}) does not import the purge`)
         .toContain('invalidateCmsBundle } from "@/lib/cmsCache"');
       expect(source, `${name} (${path}) never calls the purge`)
-        .toMatch(/invalidateCmsBundle\(\)|purgePublicCatalogue\(\)/);
+        .toMatch(/invalidateCmsBundle\(|purgePublicCatalogue\(\)/);
     }
   });
 
@@ -37,7 +37,7 @@ describe("A-054 public catalogue purge on takedown", () => {
       const source = read(path);
       const firstUpdate = source.indexOf(".update(");
       const callSites = [];
-      const pattern = /await (?:invalidateCmsBundle|purgePublicCatalogue)\(\)/g;
+      const pattern = /await (?:invalidateCmsBundle|purgePublicCatalogue)\(/g;
       for (let m = pattern.exec(source); m; m = pattern.exec(source)) callSites.push(m.index);
 
       expect(callSites.length, `${name} has no awaited purge`).toBeGreaterThan(0);
@@ -66,10 +66,11 @@ describe("A-054 public catalogue purge on takedown", () => {
   it("removes both cache layers and waits out an in-flight rebuild", () => {
     // A rebuild that started before the takedown would otherwise repopulate
     // the cache with the pre-takedown bundle immediately after it is cleared.
-    expect(cmsCache).toContain("export async function invalidateCmsBundle()");
+    expect(cmsCache).toContain("export async function invalidateCmsBundle({ withdrawal = false } = {})");
     expect(cmsCache).toContain("if (inflight) await inflight.catch(() => null);");
     expect(cmsCache).toContain("cache = { bundle: null, fetchedAt: 0 };");
     expect(cmsCache).toContain('await redis.del("cms_bundle")');
+    expect(cmsCache).toContain('redis.eval(INVALIDATE_WITHDRAWAL_SCRIPT, [CMS_GENERATION_KEY, "cms_bundle", CMS_LAST_GOOD_KEY]');
   });
 
   it("purges the retained-removal path, not only the idempotent repair", () => {

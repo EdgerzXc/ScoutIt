@@ -15,11 +15,7 @@ import motionStyles from "./FloatingToolboxMotion.module.css";
 
 const PRESENTATION_CHOICE_KEY = "scoutit_presentation_choice_seen_v1";
 const FIRST_VISIT_HELP_KEY = "scoutit_help_seen_v1";
-// A-093: `@/lib/journeyGuides` pulls the ~1MB internal system graph
-// (`masterFlowGraphData`) into this layout-mounted chunk. It is imported
-// dynamically below, gated on the fetched role, so anonymous readers
-// download no internal paths. journeyGuides keeps its sync exports for
-// tests and staff surfaces; only THIS call site goes lazy.
+// The lazy guide adapter contains only the generated public journey steps.
 
 function mobileNavClearance() {
   if (typeof window === "undefined" || !window.matchMedia("(max-width: 768px)").matches) return 0;

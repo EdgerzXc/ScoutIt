@@ -111,13 +111,13 @@ describe("A-211 Phases 7–12 Forensic Hardening (GAP-31 to GAP-92)", () => {
   describe("Phase 8 — Dual-CMS Slug & Cache Integrity, Outreach Claim Flow & Bulk Ingest Hardening", () => {
     test("GAP-33: mission-control locks canonical_slug and blocks Slug/Title writes to Airtable", () => {
       const airtableContent = read("mission-control/src/lib/airtable.js");
-      expect(airtableContent).toContain("delete patchFields.Title");
+      expect(airtableContent).toContain("delete fields.Title");
       expect(airtableContent).toContain('"Slug" in fields');
       expect(airtableContent).toContain('"Title" in fields');
 
-      const cmsActions = read("mission-control/src/app/dashboard/cms/actions.js");
-      expect(cmsActions).toContain("canonical_slug: lockedCanonicalSlug");
-      expect(cmsActions).toContain("canStaffChangeDisplayTitle");
+      const staffEditor = read("mission-control/src/app/api/property/route.js");
+      expect(staffEditor).toContain("titleChangeWouldDriftCanonicalUrl(current, body.title)");
+      expect(staffEditor).toContain("CANONICAL_SLUG_LOCKED");
     });
 
     test("GAP-45: verify-prc-status cron and admin/prc route invalidate CMS bundle on PRC status transitions", () => {
@@ -229,7 +229,7 @@ describe("A-211 Phases 7–12 Forensic Hardening (GAP-31 to GAP-92)", () => {
       expect(read("src/components/dashboard/crm/LeadExportButton.js")).toContain("AUDIT_LOG_FAILED");
     });
 
-    test("GAP-38 & GAP-39: notifications EMAIL_WORTHY includes claim/dispute types and claim route exports approvePropertyClaim", () => {
+    test("GAP-38 & GAP-39: notifications EMAIL_WORTHY includes claim/dispute types and public claims use the staff review boundary", () => {
       const notifContent = read("src/lib/notifications.js");
       expect(notifContent).toContain('"claim_submitted"');
       expect(notifContent).toContain('"claim_approved"');
@@ -237,7 +237,8 @@ describe("A-211 Phases 7–12 Forensic Hardening (GAP-31 to GAP-92)", () => {
       expect(notifContent).toContain("forceEmail");
 
       const claimContent = read("src/app/api/property/claim/route.js");
-      expect(claimContent).toContain("export async function approvePropertyClaim");
+      expect(claimContent).not.toContain("export async function approvePropertyClaim");
+      expect(claimContent).toContain("submitClaimIntake");
     });
 
     test("GAP-41: purge-chat-messages enforces 24h DISPUTE_RESOLUTION_GRACE_MS after dispute closure", () => {
@@ -304,7 +305,8 @@ describe("A-211 Phases 7–12 Forensic Hardening (GAP-31 to GAP-92)", () => {
     });
 
     test("GAP-64, GAP-77, GAP-79 & GAP-80: units parallel update, exact signal relevance count, and bounded cron queries", () => {
-      expect(read("src/app/api/dashboard/units/route.js")).toContain("await Promise.all(");
+      expect(read("src/app/api/dashboard/units/route.js")).toContain("applyUnitInventoryEdit");
+      expect(read("src/lib/unitInventoryEdit.js")).toContain("await Promise.all(");
       expect(read("src/app/api/community/signals/[id]/relevant/route.js")).toContain("syncExactRelevantCount");
       expect(read("src/app/api/cron/monthly-rollover/route.js")).toContain("PROPERTY_SCAN_LIMIT = 2000");
       expect(read("src/app/api/cron/purge-contact-messages/route.js")).toContain('.in("id", batchIds)');

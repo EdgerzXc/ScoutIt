@@ -22,6 +22,8 @@ const REGENERATE =
   "Run `node scripts/generateFlowBundle.mjs` — never hand-edit src/data/flow/*.json";
 
 const BUNDLE_FILES = [
+  "browserJourneys.json",
+  "browserFlowRoutes.json",
   "schema.json",
   "masterFlowGraph.json",
   "masterFlowLayout.json",

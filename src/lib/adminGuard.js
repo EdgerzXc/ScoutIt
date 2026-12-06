@@ -77,11 +77,21 @@ export async function requireAdmin(
     return { error: "Service unavailable", status: 503 };
   }
 
-  const authClient = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  );
-  const authResult = await authClient.auth.getUser(token);
+  let authResult;
+  try {
+    const authClient = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    );
+    authResult = await authClient.auth.getUser(token);
+  } catch {
+    return { error: "Service unavailable", status: 503 };
+  }
+  const authError = authResult?.error;
+  const authStatus = Number(authError?.status);
+  if (authError && (authError.name === "AuthRetryableFetchError" || authStatus === 0 || authStatus === 429 || authStatus >= 500)) {
+    return { error: "Service unavailable", status: 503 };
+  }
   const user = authResult?.data?.user;
   if (authResult?.error || !user) return { error: "Unauthorized: Invalid session", status: 401 };
 
@@ -93,13 +103,20 @@ export async function requireAdmin(
     }
   }
 
-  const { data: staff, error: staffError } = await supabaseAdmin
-    .from("admin_users")
-    .select("id, email, display_name, tier, is_finance, active")
-    .eq("id", user.id)
-    .maybeSingle();
+  let staffResult;
+  try {
+    staffResult = await supabaseAdmin
+      .from("admin_users")
+      .select("id, email, display_name, tier, is_finance, active")
+      .eq("id", user.id)
+      .maybeSingle();
+  } catch {
+    return { error: "Service unavailable", status: 503 };
+  }
+  if (!staffResult || staffResult.error) return { error: "Service unavailable", status: 503 };
+  const staff = staffResult.data;
 
-  if (staffError || !staff) {
+  if (!staff) {
     console.warn(`[${label}] Staff lookup failed for ${user.id} — denying.`);
     return { error: "Unauthorized: Staff privileges required", status: 403 };
   }

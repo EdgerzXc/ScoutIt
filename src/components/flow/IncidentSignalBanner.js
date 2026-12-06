@@ -10,8 +10,6 @@ import {
   acknowledgeSignal, removeSignal, clearAllSignals,
   computeSignalHealthSummary, createSignal
 } from "@/lib/flow/incidentSignalHub";
-import { INCIDENT_SCENARIOS } from "@/lib/flow/incidentSimulator";
-import { MASTER_FLOW_NODES, MASTER_FLOW_EDGES } from "@/data/masterFlowGraphData";
 
 /**
  * IncidentSignalBanner
@@ -22,6 +20,8 @@ import { MASTER_FLOW_NODES, MASTER_FLOW_EDGES } from "@/data/masterFlowGraphData
  */
 export default function IncidentSignalBanner({
   nodeMap,
+  edgeCount,
+  scenarios: INCIDENT_SCENARIOS,
   activeFaultedNodeIds = [],
   onFocusNode,
   onTriggerScenario,
@@ -39,7 +39,7 @@ export default function IncidentSignalBanner({
     return unsubscribe;
   }, []);
 
-  const health = computeSignalHealthSummary(signals, nodeMap);
+  const health = computeSignalHealthSummary(signals, nodeMap, edgeCount);
   const hasActiveSignals = health.activeCount > 0;
   const hasInjectedFaults = activeFaultedNodeIds.length > 0;
   const isAlarmActive = hasActiveSignals || hasInjectedFaults;
@@ -53,7 +53,7 @@ export default function IncidentSignalBanner({
       error: `Simulated runtime failure on ${node?.name || targetId}`,
       severity: "CRITICAL",
       source: "manual_probe"
-    });
+    }, nodeMap);
     recordSignal(newSig);
     if (onInjectCustomFault) {
       onInjectCustomFault(targetId);
@@ -112,7 +112,7 @@ export default function IncidentSignalBanner({
                 ? currentCriticalSignal
                   ? `${currentCriticalSignal.error} · ${health.affectedTotalCount} downstream steps severed`
                   : `${activeFaultedNodeIds.length} nodes currently faulted in topology`
-                : `Continuous topology telemetry active across all ${MASTER_FLOW_NODES.length} nodes and ${MASTER_FLOW_EDGES.length} connections.`}
+                : `Continuous topology telemetry active across all ${nodeMap.size} nodes and ${edgeCount} connections.`}
             </p>
           </div>
         </div>

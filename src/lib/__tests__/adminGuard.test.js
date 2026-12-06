@@ -77,6 +77,35 @@ describe('requireAdmin', () => {
     expect((await requireAdmin(req('t'))).status).toBe(401);
   });
 
+  it.each([
+    { name: 'AuthRetryableFetchError', status: 0 },
+    { name: 'AuthApiError', status: 503 },
+    { name: 'AuthApiError', status: 429 },
+  ])('reports Auth dependency failure as unavailable ($name/$status)', async (error) => {
+    getUser.mockResolvedValue({ data: { user: null }, error });
+    const result = await requireAdmin(req('synthetic'));
+    expect(result).toEqual({ error: 'Service unavailable', status: 503 });
+    expect(maybeSingle).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the Auth client throws', async () => {
+    getUser.mockRejectedValueOnce(new Error('private diagnostic'));
+    await expect(requireAdmin(req('synthetic'))).resolves.toEqual({ error: 'Service unavailable', status: 503 });
+    expect(maybeSingle).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes a failed staff query from absent membership', async () => {
+    signedIn('aal2');
+    maybeSingle.mockResolvedValueOnce({ data: null, error: { message: 'private database diagnostic' } });
+    expect(await requireAdmin(req('synthetic'))).toEqual({ error: 'Service unavailable', status: 503 });
+  });
+
+  it('fails closed when the staff query throws', async () => {
+    signedIn('aal2');
+    maybeSingle.mockRejectedValueOnce(new Error('private database diagnostic'));
+    await expect(requireAdmin(req('synthetic'))).resolves.toEqual({ error: 'Service unavailable', status: 503 });
+  });
+
   it('denies a signed-in user with no admin_users row', async () => {
     signedIn();
     staffRow(null);
@@ -95,7 +124,7 @@ describe('requireAdmin', () => {
   it('denies when the staff lookup errors', async () => {
     signedIn();
     maybeSingle.mockResolvedValue({ data: null, error: new Error('db down') });
-    expect((await requireAdmin(req('t'))).status).toBe(403);
+    expect((await requireAdmin(req('t'))).status).toBe(503);
   });
 
   it('denies an invalid tier value rather than assuming it is fine (Rule 6)', async () => {

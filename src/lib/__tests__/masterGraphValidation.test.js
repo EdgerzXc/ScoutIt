@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import fs from "fs";
 import path from "path";
+import crypto from "node:crypto";
 import {
   MASTER_FLOW_NODES,
   MASTER_FLOW_EDGES,
@@ -55,11 +56,17 @@ describe("ScoutIt Master Flow Graph Schema V2.2 — Deep Research Remediation Su
     expect(masterFlowGraph.generator).toBeDefined();
     expect(masterFlowGraph.generator.version).toBe("2.2.0");
 
-    // All evidence items should carry commitSha
     const nodesWithEvidence = MASTER_FLOW_NODES.filter(n => n.evidence && n.evidence.length > 0);
     nodesWithEvidence.forEach(node => {
       node.evidence.forEach(ev => {
-        expect(ev.commitSha).toBeDefined();
+          if (ev.provenance === "CURRENT_WORKTREE") {
+            expect(node.releaseStatus).toBe("NOT_DEPLOYED");
+            expect(ev.path).toBeTruthy();
+            const hash = crypto.createHash("sha256").update(fs.readFileSync(path.resolve(ev.path))).digest("hex");
+            expect(ev.contentHash).toBe(hash);
+          } else {
+            expect(ev.commitSha).toMatch(/^[0-9a-f]{40}$/);
+          }
       });
     });
   });

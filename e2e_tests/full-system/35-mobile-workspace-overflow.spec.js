@@ -7,6 +7,7 @@
 import { test, expect } from '@playwright/test';
 import {
   signInAsMock,
+  signInWithSessionFixture,
   trackErrors,
   expectRealContent,
   gotoAndSettle,
@@ -240,9 +241,13 @@ test.describe('mobile workspace overflow (390px, data rendered)', () => {
     expect(errors, errors.join('\n')).toEqual([]);
   });
 
-  test('/admin console tabs and queues', async ({ page }) => {
+  test('/admin console tabs and queues', async ({ page, baseURL }) => {
+    test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL).hostname), 'Synthetic staff workspace runs locally');
     const errors = trackErrors(page);
-    await signInAsMock(page, MASTER_DEV_READONLY);
+    await signInWithSessionFixture(page, {
+      id: '20000000-0000-4000-8000-000000000010',
+      displayName: 'Staff Test Account',
+    });
     // Data-filled queues: long titles, UUID owners, and credential rows must
     // wrap inside their cards instead of pushing the page wide.
     await page.route('**/api/admin/pending', (route) =>
@@ -325,12 +330,15 @@ test.describe('mobile workspace overflow (390px, data rendered)', () => {
     await expect(
       page.getByRole('heading', { name: 'Admin Console' }),
     ).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Freezes every write path across the entire platform immediately')).toBeVisible();
     await expectNoPageOverflow(page, '/admin (flags)');
-    // Each queue tab renders a distinct panel or an honest error state —
-    // either way the page must hold its width.
-    for (const tab of ['Pending Approvals', 'PRC Verification', 'PDF Drafts']) {
+    for (const [tab, title] of [
+      ['Pending Approvals', 'The Super-Long-Named Premium High-Rise Office in BGC Core Tower'],
+      ['PRC Verification', 'Alexandra Constantinopoulos-Fernandez III'],
+      ['PDF Drafts', 'Jazz Residences Unit 12-A Short-Term Rental Listing With Extra Words'],
+    ]) {
       await page.getByRole('button', { name: new RegExp(tab) }).first().click();
-      await expectRealContent(page);
+      await expect(page.getByRole('heading', { name: title })).toBeVisible();
       await expectNoPageOverflow(page, `/admin (${tab})`);
     }
     expect(errors, errors.join('\n')).toEqual([]);
@@ -421,9 +429,8 @@ test.describe('mobile workspace overflow (390px, data rendered)', () => {
     );
     await gotoAndSettle(page, '/dashboard');
     await expectRealContent(page);
-    // Switch to the broker lens through the mobile profile menu.
-    await page.getByRole('button', { name: 'Open menu' }).click();
-    await page.getByRole('button', { name: /broker workspace/i }).click();
+    await page.getByRole('button', { name: /Active lens: Owner/i }).click();
+    await page.getByRole('button', { name: /Accredited Broker/i }).click();
     await expect(
       page.getByRole('heading', { name: 'Broker Intelligence' }),
     ).toBeVisible({ timeout: 30000 });
@@ -441,14 +448,15 @@ test.describe('mobile workspace overflow (390px, data rendered)', () => {
       primaryMode: 'owner',
     });
     await mockWorkspaceData(page);
+    await page.route('**/api/dashboard/inventory*', (route) => route.fulfill({ json: { properties: [] } }));
     await gotoAndSettle(page, '/dashboard');
     await expect(
       page.getByRole('heading', { name: /add your first property/i }),
     ).toBeVisible({ timeout: 30000 });
     await page.getByRole('button', { name: /add property/i }).first().click();
-    await expect(
-      page.getByRole('heading', { name: /how would you like to add this property/i }),
-    ).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'Add a property' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Upload a PDF/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Enter details/ })).toBeVisible();
     await expectNoPageOverflow(page, '/dashboard (wizard entry)');
     expect(errors, errors.join('\n')).toEqual([]);
   });

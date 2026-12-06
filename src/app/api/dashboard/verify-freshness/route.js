@@ -5,10 +5,13 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { resolveUserId } from "@/lib/serverAuth";
 import { sanitizeError } from "@/lib/sanitizeError";
 import { getFreshness } from "@/lib/freshness";
-import { stampAirtableFreshness } from "@/lib/airtableFreshness";
-import { getCmsBundle, invalidateCmsBundle } from "@/lib/cmsCache";
+import { getCmsBundle } from "@/lib/cmsCache";
 import { createRateLimiter } from "@/lib/rateLimit";
 import { clientIp } from "@/lib/clientIp";
+import {
+  canConfirmPropertyFreshness, expectsPublicFreshness, getFreshnessBinding,
+} from "@/lib/propertyFreshnessWrite";
+import {applyPropertyFreshness} from "@/lib/propertyFreshnessEdit";
 
 const checkVerifyFreshnessRate = createRateLimiter({
   limit: 10,
@@ -45,8 +48,9 @@ const schema = z.object({
   propertyIds: z.array(z.string().uuid()).min(1).max(50),
 });
 
+const PRIVATE_HEADERS = {"Cache-Control": "private, no-store"};
 function fail(message, status = 400) {
-  return NextResponse.json({ success: false, message }, { status });
+  return NextResponse.json({ success: false, message }, { status, headers: PRIVATE_HEADERS });
 }
 
 // ── GET: portfolio freshness ─────────────────────────────────────────────
@@ -59,7 +63,7 @@ export async function GET(req) {
 
     const { data: properties, error } = await supabaseAdmin
       .from("properties")
-      .select("id, slug, canonical_slug, title, location, last_verified_date, pipeline_status")
+      .select("*")
       .eq("owner_id", userId)
       .is("archived_at", null)
       .neq("pipeline_status", "archived");
@@ -73,19 +77,18 @@ export async function GET(req) {
       // Degrades gracefully if public CMS cache is unavailable
     }
 
-    const items = (properties || []).map((p) => {
+    const items = (properties || []).filter(canConfirmPropertyFreshness).map((p) => {
       const freshness = getFreshness(p.last_verified_date);
-      const activeSlug = p.canonical_slug || p.slug;
+      const binding = getFreshnessBinding(p);
       const publicProp =
-        activeSlug && Array.isArray(bundle?.properties)
-          ? bundle.properties.find((pub) => pub.slug === activeSlug || (p.slug && pub.slug === p.slug))
+        binding && Array.isArray(bundle?.properties)
+          ? bundle.properties.find((pub) => pub.id === binding.recordId && pub.slug === binding.slug)
           : null;
 
       const publicLastVerifiedDate = publicProp?.last_verified_date || null;
-      const isPublished = p.pipeline_status === "published" || p.pipeline_status === "approved";
-      const isPublicSyncPending =
-        isPublished &&
-        (!activeSlug || (p.last_verified_date && publicLastVerifiedDate !== p.last_verified_date));
+      const isPublicSyncPending = expectsPublicFreshness(p) &&
+        (!publicProp || (p.last_verified_date &&
+          Date.parse(publicLastVerifiedDate) !== Date.parse(p.last_verified_date)));
       const publicFreshness = publicLastVerifiedDate ? getFreshness(publicLastVerifiedDate) : null;
 
       return {
@@ -97,6 +100,7 @@ export async function GET(req) {
         lastVerifiedDate: p.last_verified_date,
         publicLastVerifiedDate,
         cmsSyncPending: Boolean(isPublicSyncPending),
+        reviewRequired: Boolean(p.publication_sync_state || p.publication_sync_attempt_id),
         pipelineStatus: p.pipeline_status,
         freshness: {
           id: freshness.id,
@@ -118,7 +122,7 @@ export async function GET(req) {
         items,
         needsAttentionCount: items.filter((i) => i.freshness.id !== "fresh").length,
       },
-      { status: 200 },
+      { status: 200, headers: PRIVATE_HEADERS },
     );
   } catch (error) {
     console.error("[api/dashboard/verify-freshness] GET failed:", error);
@@ -133,7 +137,7 @@ export async function POST(req) {
     if (!rate.allowed) {
       return NextResponse.json(
         { success: false, message: "Too many freshness updates. Please wait a minute." },
-        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+        { status: 429, headers: { ...PRIVATE_HEADERS, "Retry-After": String(rate.retryAfterSeconds) } }
       );
     }
     if (!supabaseAdmin) return fail("Server error: missing service role configuration", 500);
@@ -149,87 +153,45 @@ export async function POST(req) {
     // client could otherwise stamp "verified" on someone else's listing.
     const { data: owned, error: ownError } = await supabaseAdmin
       .from("properties")
-      .select("id, slug, canonical_slug, pipeline_status, title")
+      .select("*")
       .eq("owner_id", userId)
       .in("id", parsed.data.propertyIds);
 
     if (ownError) throw ownError;
-    if (!owned?.length) return fail("No matching listings you own.", 403);
+    const requestedCount = new Set(parsed.data.propertyIds).size;
+    if (owned?.length !== requestedCount) return fail("Select only listings you own.", 403);
 
-    const now = new Date();
-    const iso = now.toISOString();
-
-    const { error: updateError } = await supabaseAdmin
-      .from("properties")
-      .update({ last_verified_date: iso })
-      .eq("owner_id", userId)
-      .in("id", owned.map((p) => p.id));
-
-    if (updateError) throw updateError;
-
-    // Mirror to Airtable for anything published. Sequential rather than
-    // parallel: Airtable rate-limits at 5 req/s per base and blowing that
-    // takes the public site's CMS proxy down with it (see cmsCache.js).
-    const airtableResults = [];
-    const unsluggedPublished = [];
+    const iso = new Date().toISOString();
+    const verifiedIds = [], failures = [], failedSync = [], warnings = [];
+    let publicCachePending = false, reservationPending = false;
     for (const property of owned) {
-      const activeSlug = property.canonical_slug || property.slug;
-      if (!activeSlug) {
-        if (property.pipeline_status === "published" || property.pipeline_status === "approved") {
-          unsluggedPublished.push(property.title || property.id);
-        }
-        continue;
+      const result = await applyPropertyFreshness({admin: supabaseAdmin, initial: property, actorId: userId, isoDate: iso});
+      const receipt = result.body;
+      if (receipt.warning) warnings.push({id: property.id, message: receipt.warning});
+      if (receipt.success) verifiedIds.push(property.id);
+      else {
+        failures.push({id: property.id, message: receipt.error, status: result.status,
+          ...(receipt.retryable === false ? {retryable: false} : {})});
+        if (expectsPublicFreshness(property)) failedSync.push(property.canonical_slug || property.title || property.id);
       }
-      let result = await stampAirtableFreshness({ slug: activeSlug, isoDate: iso });
-      if (!result.ok && property.slug && property.slug !== activeSlug) {
-        result = await stampAirtableFreshness({ slug: property.slug, isoDate: iso });
-      }
-      if (!result.ok && property.id) {
-        const { data: history } = await supabaseAdmin
-          .from("property_slug_history")
-          .select("old_slug")
-          .eq("property_id", property.id);
-        if (history?.length) {
-          for (const h of history) {
-            if (h.old_slug && h.old_slug !== activeSlug && h.old_slug !== property.slug) {
-              const histRes = await stampAirtableFreshness({ slug: h.old_slug, isoDate: iso });
-              if (histRes.ok) {
-                result = histRes;
-                break;
-              }
-            }
-          }
-        }
-      }
-      airtableResults.push({ slug: activeSlug, synced: result.ok });
+      publicCachePending ||= receipt.publicCachePending === true;
+      reservationPending ||= receipt.reservationPending === true;
     }
-
-    const failedSync = [
-      ...airtableResults.filter((r) => !r.synced).map((r) => r.slug),
-      ...unsluggedPublished,
-    ];
-    let publicCachePending = false;
-    if (airtableResults.some((r) => r.synced)) {
-      try {
-        const purge = await invalidateCmsBundle();
-        publicCachePending = purge.sharedCachePurged === false;
-      } catch (cacheError) {
-        console.error("[VERIFY FRESHNESS] Catalogue cache purge failed after sync:", cacheError?.message);
-        publicCachePending = true;
-      }
-    }
-
+    const verifiedCount = verifiedIds.length;
     return NextResponse.json(
       {
-        success: true,
-        verifiedCount: owned.length,
-        verifiedAt: iso,
-        // Honest about partial success — the owner's confirmation is saved
-        // either way, but a failed CMS sync means the PUBLIC badge is stale.
+        success: verifiedCount > 0,
+        verifiedCount,
+        verifiedIds,
+        ...(warnings.length ? {warnings} : {}),
+        unconfirmedCount: requestedCount - verifiedCount,
+        ...(failures.length ? {failures, message: failures.length === 1 ? failures[0].message : "Some listings could not be confirmed. Refresh your portfolio to review them."} : {}),
+        ...(verifiedCount ? {verifiedAt: iso} : {}),
         ...(failedSync.length ? { cmsSyncPending: failedSync } : {}),
         publicCachePending,
+        ...(reservationPending ? {reservationPending: true, retryable: false} : {}),
       },
-      { status: 200 },
+      { status: verifiedCount ? 200 : failures[0]?.status || 409, headers: PRIVATE_HEADERS },
     );
   } catch (error) {
     console.error("[api/dashboard/verify-freshness] POST failed:", error);

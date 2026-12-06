@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { getSession } from "@/lib/authClient";
-import { sanitizeError } from "@/lib/sanitizeError";
 import FreshnessBadge from "@/components/ui/FreshnessBadge";
 import useModalDialog from "@/components/ui/useModalDialog";
 
@@ -34,34 +34,38 @@ import useModalDialog from "@/components/ui/useModalDialog";
 
 const MONO = "var(--font-mono)";
 
-function dismissKey() {
+function dismissKey(ownerId) {
   const now = new Date();
-  return `scoutit_freshness_dismissed_${now.getFullYear()}_${now.getMonth()}`;
+  return `scoutit_freshness_dismissed_${ownerId}_${now.getFullYear()}_${now.getMonth()}`;
 }
 
-export default function MonthlyFreshnessModal({ onOpenEditor }) {
+export default function MonthlyFreshnessModal({ expectedOwnerId, onOpenEditor }) {
   const [items, setItems] = useState([]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [selected, setSelected] = useState(() => new Set());
   const [done, setDone] = useState(null);
+  const [reviewRequired, setReviewRequired] = useState(false);
+  const feedbackRef = useRef(null);
 
   const load = useCallback(async () => {
     try {
+      if (!expectedOwnerId) return;
       // Already dismissed this month — don't even fetch.
-      if (typeof window !== "undefined" && window.localStorage.getItem(dismissKey())) return;
+      if (typeof window !== "undefined" && window.localStorage.getItem(dismissKey(expectedOwnerId))) return;
 
       const { data: { session } } = await getSession();
-      if (!session?.access_token) return;
+      if (!session?.access_token || session.user?.id !== expectedOwnerId) return;
 
       const res = await fetch("/api/dashboard/verify-freshness", {
         headers: { Authorization: `Bearer ${session.access_token}` },
       });
       const json = await res.json();
+      if ((await getSession()).data.session?.user?.id !== expectedOwnerId) return;
       if (!res.ok || !json.success) return;
 
-      const stale = json.items.filter((i) => i.freshness.id !== "fresh");
+      const stale = json.items.filter((i) => i.freshness.id !== "fresh" || i.reviewRequired);
       if (stale.length === 0) return;
 
       setItems(stale);
@@ -71,14 +75,14 @@ export default function MonthlyFreshnessModal({ onOpenEditor }) {
     } catch {
       /* the audit prompt is a nudge — never surface a failure for it */
     }
-  }, []);
+  }, [expectedOwnerId]);
 
   useEffect(() => { load(); }, [load]);
 
-  const dismiss = () => {
-    try { window.localStorage.setItem(dismissKey(), "1"); } catch { /* private mode */ }
+  const dismiss = useCallback(() => {
+    try { window.localStorage.setItem(dismissKey(expectedOwnerId), "1"); } catch { /* private mode */ }
     setOpen(false);
-  };
+  }, [expectedOwnerId]);
 
   const toggle = (id) => {
     setSelected((prev) => {
@@ -94,6 +98,9 @@ export default function MonthlyFreshnessModal({ onOpenEditor }) {
     setError(null);
     try {
       const { data: { session } } = await getSession();
+      if (!session?.access_token || session.user?.id !== expectedOwnerId) {
+        setReviewRequired(true); setError("Your account changed. Reopen your portfolio before confirming listings."); return;
+      }
       const res = await fetch("/api/dashboard/verify-freshness", {
         method: "POST",
         headers: {
@@ -103,6 +110,8 @@ export default function MonthlyFreshnessModal({ onOpenEditor }) {
         body: JSON.stringify({ propertyIds: [...selected] }),
       });
       const json = await res.json();
+      if ((await getSession()).data.session?.user?.id !== expectedOwnerId) return;
+      if (json.retryable === false) setReviewRequired(true);
       if (!res.ok || !json.success) {
         setError(json.message || "Couldn't confirm those listings.");
         return;
@@ -113,28 +122,43 @@ export default function MonthlyFreshnessModal({ onOpenEditor }) {
         // PUBLIC badge is still stale even though the owner's action saved.
         cmsSyncPending: json.cmsSyncPending || [],
         publicCachePending: json.publicCachePending === true,
+        unconfirmedCount: json.unconfirmedCount || 0,
+        warnings: [...new Set((json.warnings || []).map(item => item.message))],
+        reservationPending: json.reservationPending === true,
       });
-      try { window.localStorage.setItem(dismissKey(), "1"); } catch { /* ignore */ }
-    } catch (e) {
-      setError(sanitizeError(e, "Couldn't confirm those listings."));
+      if (!json.unconfirmedCount && !json.reservationPending) {
+        try { window.localStorage.setItem(dismissKey(expectedOwnerId), "1"); } catch { /* ignore */ }
+      }
+    } catch {
+      setReviewRequired(true);
+      setError("Could not confirm the update. Reload your portfolio before trying again.");
     } finally {
       setBusy(false);
     }
   };
 
   const dialogRef = useRef(null);
+  const doneButtonRef = useRef(null);
   useModalDialog(dialogRef, { active: open, onClose: dismiss });
+  useEffect(() => {
+    if (done) doneButtonRef.current?.focus();
+  }, [done]);
+  useEffect(() => {
+    if (!error || !feedbackRef.current) return;
+    feedbackRef.current.focus({preventScroll: true});
+    feedbackRef.current.scrollIntoView({block: "nearest"});
+  }, [error]);
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div className="mf-overlay" role="dialog" aria-modal="true" aria-label="Monthly portfolio audit" onClick={dismiss}>
       <style jsx global>{`
         /* ── MOBILE FIRST: full-screen sheet ──────────────────────────── */
         .mf-overlay {
           position: fixed;
           inset: 0;
-          z-index: 900;
+          z-index: 9999;
           background: var(--modal-scrim);
           backdrop-filter: blur(7px);
           display: flex;
@@ -191,10 +215,12 @@ export default function MonthlyFreshnessModal({ onOpenEditor }) {
         }
         .mf-check {
           flex: 0 0 auto;
-          width: 28px;
-          height: 28px;
+          width: 44px;
+          height: 44px;
           margin-top: 0;
           accent-color: var(--accent);
+          appearance: auto;
+          color: var(--accent);
           cursor: pointer;
         }
         .mf-row__main { min-width: 0; flex: 1; }
@@ -215,6 +241,7 @@ export default function MonthlyFreshnessModal({ onOpenEditor }) {
           margin-bottom: 7px;
         }
         .mf-row__edit {
+          min-height: 44px;
           background: none;
           border: none;
           padding: 8px 0 0;
@@ -225,7 +252,6 @@ export default function MonthlyFreshnessModal({ onOpenEditor }) {
           text-transform: uppercase;
           cursor: pointer;
           text-decoration: underline;
-          min-height: 36px;
         }
         .mf-row__edit:hover { color: var(--accent, var(--accent)); }
 
@@ -271,15 +297,6 @@ export default function MonthlyFreshnessModal({ onOpenEditor }) {
           line-height: 1.6;
           margin-top: 10px;
         }
-        .mf-done {
-          text-align: center;
-          padding: 12px 0 4px;
-          font-family: var(--font-display);
-          font-size: 14px;
-          line-height: 1.7;
-          color: var(--text-primary);
-        }
-
         /* ── DESKTOP: centred card ────────────────────────────────────── */
         @media (min-width: 700px) {
           .mf-overlay { align-items: center; padding: 28px; }
@@ -302,34 +319,34 @@ export default function MonthlyFreshnessModal({ onOpenEditor }) {
             <h2 className="mf-title">
               {done.count} listing{done.count === 1 ? "" : "s"} confirmed
             </h2>
-            <div className="mf-done">
-              {done.cmsSyncPending.length || done.publicCachePending
-                ? "Your confirmation was saved. Check the public listing before relying on its freshness badge."
-                : <>Marked verified as of today. They&apos;ll show a{" "}
-                    <span style={{ color: "var(--green)" }}>★ Verified Fresh</span> badge and return to top
-                    placement in discovery.</>}
-            </div>
             {done.cmsSyncPending.length > 0 && (
               <div className="mf-warn">
-                Saved, but {done.cmsSyncPending.length} listing
-                {done.cmsSyncPending.length === 1 ? "" : "s"} couldn&apos;t sync to the public CMS
-                just now. Your confirmation is recorded; retry the public sync when Airtable is available.
+                The public freshness badge for {done.cmsSyncPending.length} listing
+                {done.cmsSyncPending.length === 1 ? "" : "s"} still needs an update.
               </div>
             )}
             {done.publicCachePending && (
               <div className="mf-warn">Public refresh is unconfirmed. Check the listing page before sharing it.</div>
             )}
+            {done.unconfirmedCount > 0 && (
+              <div className="mf-warn">
+                {done.unconfirmedCount} listing{done.unconfirmedCount === 1 ? " remains" : "s remain"} unconfirmed.
+                Reload your portfolio before trying again.
+              </div>
+            )}
+            {done.warnings.map(warning => <div key={warning} className="mf-warn" role="status">{warning}</div>)}
+            {done.reservationPending && <div className="mf-warn">Staff review is required before another listing change.</div>}
             <div className="mf-actions">
-              <button className="mf-btn mf-btn--gold" onClick={() => setOpen(false)}>Done</button>
+              <button ref={doneButtonRef} className="mf-btn mf-btn--gold" onClick={() => setOpen(false)}>Done</button>
             </div>
           </>
         ) : (
           <>
-            <div className="mf-eyebrow">Monthly Portfolio Audit ✦</div>
+            <div className="mf-eyebrow">Monthly Portfolio Audit</div>
             <h2 className="mf-title">Keep your inventory honest</h2>
             <p className="mf-sub">
-              {items.length} listing{items.length === 1 ? "" : "s"} haven&apos;t been verified in
-              over 30 days. Confirming means you&apos;re asserting the details are{" "}
+              {items.length} listing{items.length === 1 ? " needs" : "s need"} a current accuracy check.
+              Confirming means you&apos;re asserting the details are{" "}
               <strong style={{ color: "var(--text-secondary)" }}>still accurate</strong>; if anything changed,
               update it instead.
             </p>
@@ -340,19 +357,21 @@ export default function MonthlyFreshnessModal({ onOpenEditor }) {
                   type="checkbox"
                   className="mf-check"
                   checked={selected.has(item.id)}
+                  disabled={busy || reviewRequired || item.reviewRequired}
                   onChange={() => toggle(item.id)}
                   aria-label={`Confirm ${item.title}`}
                 />
                 <div className="mf-row__main">
                   <div className="mf-row__title">{item.title}</div>
                   {item.location && <div className="mf-row__loc">{item.location}</div>}
-                  <FreshnessBadge lastVerifiedDate={item.lastVerifiedDate} variant="owner" />
+                  {!item.reviewRequired && <FreshnessBadge lastVerifiedDate={item.lastVerifiedDate} variant="owner" />}
+                  {item.reviewRequired && <div className="mf-warn">This listing has an unresolved update. Contact ScoutIt support before confirming it.</div>}
                   {onOpenEditor && (
                     <button
                       className="mf-row__edit"
                       onClick={() => { setOpen(false); onOpenEditor(item); }}
                     >
-                      ✏️ Something changed: update it
+                      Something changed: update it
                     </button>
                   )}
                 </div>
@@ -364,15 +383,15 @@ export default function MonthlyFreshnessModal({ onOpenEditor }) {
               costs more trust than one that&apos;s honestly marked unverified.
             </div>
 
-            {error && <div className="mf-error">{error}</div>}
+            {error && <div ref={feedbackRef} tabIndex={-1} role="alert" className="mf-error">{error}</div>}
 
             <div className="mf-actions">
               <button
                 className="mf-btn mf-btn--gold"
                 onClick={confirmSelected}
-                disabled={busy || selected.size === 0}
+                disabled={busy || selected.size === 0 || reviewRequired}
               >
-                {busy ? "Confirming…" : `⚡ Confirm ${selected.size} as accurate`}
+                {busy ? "Confirming…" : `Confirm ${selected.size} as accurate`}
               </button>
               <button className="mf-btn mf-btn--ghost" onClick={dismiss} disabled={busy}>
                 Not now
@@ -381,6 +400,7 @@ export default function MonthlyFreshnessModal({ onOpenEditor }) {
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

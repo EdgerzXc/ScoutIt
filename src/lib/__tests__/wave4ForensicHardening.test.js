@@ -276,7 +276,7 @@ describe("Wave 4 Forensic Hardening (A-371)", () => {
   });
 
   describe("Pillar 5 — Master Flow Graph route resolution operational truth", () => {
-    it("maps all 10 vercel.json crons, MC scan processor, and admin/dashboard lifecycle endpoints explicitly", () => {
+    it("maps every scheduled cron, MC scan processor, and admin/dashboard lifecycle endpoint explicitly", () => {
       const vercel = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), "vercel.json"), "utf8"));
       const expectedCronTargets = {
         "/api/cron/check-stale-listings": "sys_freshness_staleness_engine",
@@ -289,6 +289,7 @@ describe("Wave 4 Forensic Hardening (A-371)", () => {
         "/api/cron/verify-prc-status": "cron_verify_prc_status",
         "/api/cron/process-calendar-sync-queue": "cron_calendar_sync_queue",
         "/api/cron/sweep-pending-requests": "cron_sweep_pending_requests",
+        "/api/cron/purge-expired-property-pdf-uploads": "cron_purge_expired_property_pdf_uploads",
       };
 
       for (const cron of vercel.crons || []) {

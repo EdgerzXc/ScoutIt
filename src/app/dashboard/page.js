@@ -568,10 +568,10 @@ function DashboardInner() {
       <AtmosphereBackground variant={mode || "dashboard"} />
 
       {/* Top Nav (Persistent) */}
-      <header className="relative z-40 sticky top-0 bg-background/90 backdrop-blur-md border-b border-surface-variant flex flex-col">
+      <header data-workspace-header className="relative z-40 sticky top-0 bg-background/90 backdrop-blur-md border-b border-surface-variant flex flex-col">
         {/* Row 1: Brand + Workspace Switcher (Left) & Connects + Notifications + Profile (Right) */}
         <div className="w-full px-4 py-2.5 md:px-6 md:py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 sm:gap-3 md:gap-5 shrink-0 min-w-0">
+          <div className="flex min-w-0 flex-1 lg:flex-none items-center gap-2 sm:gap-3 md:gap-5">
             <Link href="/" className="font-display-md text-xl md:text-2xl text-gold-accent tracking-tighter text-glow shrink-0">
               S<span className="text-on-surface">cout</span>IT
             </Link>
@@ -584,7 +584,7 @@ function DashboardInner() {
                   window.dispatchEvent(new CustomEvent("scoutit:open-role-sheet"));
                 }
               }}
-              className="md:hidden inline-flex items-center gap-1.5 min-h-11 px-2.5 py-1 rounded-full bg-surface-alt/80 border border-gold-accent/30 text-gold-accent font-mono text-[12px] uppercase tracking-wider active:scale-95 transition"
+              className="md:hidden min-w-0 inline-flex items-center gap-1.5 min-h-11 px-2.5 py-1 rounded-full bg-surface-alt/80 border border-gold-accent/30 text-gold-accent font-mono text-[12px] uppercase tracking-wider active:scale-95 transition"
               aria-label={`Active lens: ${mobileLensBadgeLabel}. Tap to switch lens`}
             >
               <span className="w-1.5 h-1.5 rounded-full bg-gold-accent shrink-0" />
@@ -592,15 +592,17 @@ function DashboardInner() {
             </button>
             
             {/* Custom Desktop Workspace Switcher (Desktop only — mobile uses bottom bar ROLES tab) */}
-            <div className="hidden md:block relative" ref={switcherRef}>
+            <div className="hidden md:block min-w-0 relative" ref={switcherRef}>
               <button 
-                className="flex items-center gap-2 bg-surface hover:bg-surface-alt border border-surface-variant text-on-surface text-sm font-working-title px-4 py-2 rounded-full uppercase tracking-wider active:scale-[0.97] transition duration-160 ease-out"
+                className="flex min-w-0 max-w-full items-center gap-2 bg-surface hover:bg-surface-alt border border-surface-variant text-on-surface text-sm font-working-title px-4 py-2 rounded-full uppercase tracking-wider active:scale-[0.97] transition duration-160 ease-out"
                 onClick={() => setShowDesktopSwitcher(!showDesktopSwitcher)}
                 aria-expanded={showDesktopSwitcher}
                 aria-label="Switch Workspace"
+                title={currentWorkspaceLabel}
               >
-                <span className="text-gold-accent font-semibold">Workspace:</span> {currentWorkspaceLabel}
-                <span className="text-[12px] ml-1">▼</span>
+                <span className="hidden lg:inline text-gold-accent font-semibold">Workspace:</span>
+                <span className="min-w-0 truncate">{currentWorkspaceLabel}</span>
+                <span className="shrink-0 text-[12px] ml-1">▼</span>
               </button>
               
               {showDesktopSwitcher && (
@@ -903,9 +905,9 @@ function DashboardInner() {
 
       {/* Primary Action FAB (Floating above global BottomNav). Rendered only
           for modes that define one — see PRIMARY_ACTIONS above. */}
-      {primaryAction && (
+      {primaryAction && !isWizardActive && (
       <button
-        className="md:hidden fixed right-4 z-40 bg-gold-accent text-background w-14 h-14 rounded-full flex flex-col items-center justify-center shadow-[0_8px_24px_rgba(var(--accent-rgb),0.4)] hover:opacity-90 transition-[transform,opacity,bottom] duration-300 ease-out active:scale-[0.94] touch-manipulation border-2 border-surface-alt"
+        className="md:hidden fixed right-4 z-40 bg-gold-accent text-background min-w-14 h-14 px-2 rounded-full flex flex-col items-center justify-center shadow-[0_8px_24px_rgba(var(--accent-rgb),0.4)] hover:opacity-90 transition-[transform,opacity,bottom] duration-300 ease-out active:scale-[0.94] touch-manipulation border-2 border-surface-alt"
         style={{
           bottom: isBottomNavExpanded
             ? "calc(var(--mobile-nav-height, 82px) + 56px)"

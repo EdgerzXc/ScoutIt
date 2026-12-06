@@ -377,7 +377,7 @@ export default function OnboardingPage() {
           <input className="bg-surface border border-surface-variant rounded px-4 py-3 text-on-surface focus:outline-none focus:border-gold-accent" type="email" autoComplete="email" value={formData.email} onChange={(event) => setEmail(event.target.value)} />
         </label>
         <label className="flex flex-col gap-2 text-sm font-bold text-on-surface">
-          {useOtp && otpSent ? "Verification code" : "Password"}
+            {useOtp ? (otpSent ? "Verification code" : "Email sign-in") : "Password"}
           {!useOtp ? (
             <input className="bg-surface border border-surface-variant rounded px-4 py-3 text-on-surface focus:outline-none focus:border-gold-accent" type="password" autoComplete="current-password" minLength={8} value={formData.password} onChange={(event) => setFormData({ ...formData, password: event.target.value })} />
           ) : otpSent ? (

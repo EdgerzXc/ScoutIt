@@ -12,6 +12,7 @@ import RoleActivationModal from "@/components/profile/RoleActivationModal";
 import { X, ShieldCheck } from "lucide-react";
 import { registerMobileBackAction } from "@/lib/mobileBackStack";
 import { BOTTOM_NAV_ITEMS } from "@/lib/navigationManifest";
+import { PROPERTY_REACTIONS_EVENT, readLocalPropertyReactions, writeLocalPropertyReactions } from "@/lib/localPropertyReactions";
 
 // Common Icons Collection to avoid repeating SVGs
 const ICONS = {
@@ -634,13 +635,21 @@ export default function BottomNav() {
   // uses, so the bar and the on-page save buttons stay in sync via shared storage.
   useEffect(() => {
     if (!propSlug) return;
-    try {
-      const arr = JSON.parse(localStorage.getItem("scoutit_reactions") || "[]");
-      const match = Array.isArray(arr) ? arr.find((i) => i.property_id === propSlug) : null;
-      setIsSaved(!!match && match.reaction_type === "Save");
-    } catch {
-      setIsSaved(false);
-    }
+    const refresh = () => {
+      try {
+        const match = readLocalPropertyReactions().find((i) => i?.property_id === propSlug);
+        setIsSaved(match?.reaction_type === "Save");
+      } catch {
+        setIsSaved(false);
+      }
+    };
+    refresh();
+    window.addEventListener(PROPERTY_REACTIONS_EVENT, refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener(PROPERTY_REACTIONS_EVENT, refresh);
+      window.removeEventListener("storage", refresh);
+    };
   }, [propSlug]);
 
   const toggleSave = () => {
@@ -652,17 +661,19 @@ export default function BottomNav() {
       const alreadySaved = idx > -1 && arr[idx].reaction_type === "Save";
       if (alreadySaved) {
         arr.splice(idx, 1);
-        setIsSaved(false);
       } else {
-        const title = document.querySelector("h1")?.textContent?.trim() || propSlug;
-        const item = { property_id: propSlug, property_title: title, category: "", city: "", reaction_type: "Save", is_broker: false, timestamp: Date.now() };
+        const heading = document.querySelector("h1");
+        const title = heading ? [...heading.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join("").trim() : "";
+        const previous = idx > -1 ? arr[idx] : null;
+        const item = { ...previous, property_id: propSlug, property_title: previous?.property_title || title || propSlug, category: previous?.category || "", city: previous?.city || "", reaction_type: "Save", is_broker: false, timestamp: Date.now() };
         if (idx > -1) arr[idx] = item; else arr.push(item);
-        setIsSaved(true);
+      }
+      writeLocalPropertyReactions(arr);
+      if (!alreadySaved) {
         // A-146: same tap funnel as ReactionButtons — local save confirmed.
         trackEvent(GA_EVENTS.REACTION_TAPPED, { property_id: propSlug });
         fetch("/api/reactions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ property_id: propSlug, reaction_type: "Save" }) }).catch(() => {});
       }
-      localStorage.setItem("scoutit_reactions", JSON.stringify(arr));
     } catch {
       /* localStorage unavailable — leave state unchanged */
     }

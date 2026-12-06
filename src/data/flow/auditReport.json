@@ -182,7 +182,9 @@
       "/api/admin/approve",
       "/api/admin/connects-refund",
       "/api/admin/feature-flags",
+      "/api/admin/flow",
       "/api/admin/generate-seo",
+      "/api/admin/me",
       "/api/admin/notifications",
       "/api/admin/osint",
       "/api/admin/pdf-verify",
@@ -218,6 +220,7 @@
       "/api/community/signals",
       "/api/community/signals/[id]/close",
       "/api/community/signals/[id]/connect",
+      "/api/community/signals/[id]/media",
       "/api/community/signals/[id]/refresh",
       "/api/community/signals/[id]/relevant",
       "/api/community/signals/[id]/save",
@@ -235,6 +238,7 @@
       "/api/cron/purge-chat-messages",
       "/api/cron/purge-contact-messages",
       "/api/cron/purge-crm-activity",
+      "/api/cron/purge-expired-property-pdf-uploads",
       "/api/cron/recompute-broker-metrics",
       "/api/cron/sweep-pending-requests",
       "/api/cron/verify-prc-status",
@@ -291,6 +295,7 @@
       "/api/properties/queue/intake",
       "/api/properties/queue/process",
       "/api/properties/queue/status",
+      "/api/properties/queue/upload",
       "/api/properties/updates/intent",
       "/api/property/claim",
       "/api/property/claim/upload",
@@ -387,13 +392,14 @@
       "/showcase/chatbox",
       "/showcase",
       "/stratosphere",
+      "/stratosphere/signals",
       "/terms",
       "/transit",
       "/tutorials/owner-publish",
       "/wishlist",
       "/wishlist/shared/[token]"
     ],
-    "totalCodebaseRoutesDiscovered": 217,
+    "totalCodebaseRoutesDiscovered": 223,
     "dynamicAliases": [
       "/property/[id] -> /property/:param"
     ],
@@ -491,20 +497,20 @@
     "staleReleasedGraphOnlyRoutes": [
       "/lib/aiListingEngine.js"
     ],
-    "verifiedCodeEvidenceCount": 121,
+    "verifiedCodeEvidenceCount": 122,
     "staleCodeEvidenceCount": 0
   },
   "scores": {
     "schemaValidityScore": {
-      "numerator": 155,
-      "denominator": 155,
+      "numerator": 156,
+      "denominator": 156,
       "percentage": "100%",
       "formula": "schema-valid nodes / total nodes",
       "failingItems": []
     },
     "graphEvidenceScore": {
-      "numerator": 121,
-      "denominator": 155,
+      "numerator": 122,
+      "denominator": 156,
       "percentage": "78%",
       "formula": "verified nodes with existing grounded code evidence / total nodes",
       "failingItems": [
@@ -587,8 +593,8 @@
       "failingItems": []
     },
     "ghostGraphScore": {
-      "numerator": 121,
-      "denominator": 121,
+      "numerator": 122,
+      "denominator": 122,
       "percentage": "100%",
       "formula": "verified nodes with real codebase artifacts / total verified nodes",
       "failingItems": []

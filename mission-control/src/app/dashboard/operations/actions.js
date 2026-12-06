@@ -19,6 +19,60 @@ import {
   getPilotCohortMigrationStatus,
 } from "@/lib/pilotCohortMigrationOperation";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { preparePropertyPdfExecution } from "@/lib/migrations/propertyPdfExecution";
+import { getPropertyPdfPreflight } from "@/lib/migrations/propertyPdfPreflight";
+import { getPublicationPreflight, preparePublicationMigration } from "@/lib/migrations/propertyPublicationOperation";
+import { confirmHeldCatalogueRelease, HELD_CATALOGUE_CONFIRMATION, isHeldListingId } from "@/lib/heldCataloguePolicy.mjs";
+import { deleteReviewedPrivateStage, loadHeldCatalogueReview, releaseHeldCatalogueRow } from "@/lib/heldCatalogueRecovery";
+import { reviewOwnerPublicationHold } from "@/lib/ownerPublicationRecovery";
+import { confirmOwnerPublicationRelease } from "@/lib/ownerPublicationRelease.mjs";
+
+const OWNER_ATTEMPT_ID = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+
+export async function inspectOwnerPublication(attemptId) {
+  const staff = await getCurrentStaff();
+  assertTier(staff, TIERS.SUPER_ADMIN);
+  if (staff.aal !== "aal2" || typeof attemptId !== "string" || !OWNER_ATTEMPT_ID.test(attemptId)) {
+    return { error: "An authenticated Super Admin and valid publication reference are required." };
+  }
+  try {
+    return { review: (await reviewOwnerPublicationHold(createAdminClient(), attemptId)).preview };
+  } catch {
+    return { error: "Could not verify the publication records. Refresh and try again." };
+  }
+}
+
+export async function releaseOwnerPublication(formData) {
+  const staff = await getCurrentStaff();
+  assertTier(staff, TIERS.SUPER_ADMIN);
+  const attemptId = formData.get("attemptId");
+  const reviewHash = formData.get("reviewHash");
+  const reason = formData.get("reason");
+  if (staff.aal !== "aal2" || typeof attemptId !== "string" || !OWNER_ATTEMPT_ID.test(attemptId) ||
+      typeof reviewHash !== "string" || !/^[a-f0-9]{64}$/.test(reviewHash) ||
+      typeof reason !== "string" || reason.trim().length < 12 || reason.trim().length > 500) {
+    return { error: "Verify your authenticator, review the records and enter a reason of 12 to 500 characters." };
+  }
+  try {
+    const admin = createAdminClient();
+    const result = await confirmOwnerPublicationRelease({
+      reviewHash,
+      review: () => reviewOwnerPublicationHold(admin, attemptId),
+      purge: purgePublicCatalogueCache,
+      release: async ({ snapshot, records }) => {
+        const { data, error } = await admin.rpc("release_owner_publication_hold", {
+          p_attempt: attemptId, p_actor: staff.id, p_expected: snapshot,
+          p_records: records, p_reason: reason.trim(),
+        });
+        return !error && data === "released";
+      },
+    });
+    if (result.message) revalidatePath("/dashboard/audit");
+    return result;
+  } catch {
+    return { error: "Could not confirm the release. Refresh before retrying." };
+  }
+}
 import {
   PILOT_CONFIRMATIONS,
   changePilotCohortStatusRecord,
@@ -32,6 +86,131 @@ import {
   executeDemoAuthorityTransfer,
   getDemoAuthorityTransferStatus,
 } from "@/lib/demoAuthorityTransferOperation";
+
+export async function verifyHeldCatalogue(propertyId) {
+  const staff = await getCurrentStaff();
+  assertTier(staff, TIERS.SUPER_ADMIN);
+  if (staff.aal !== "aal2" || !isHeldListingId(propertyId)) return { error: "An authenticated Super Admin and valid listing are required." };
+  try {
+    const evidence = await loadHeldCatalogueReview(propertyId);
+    if (evidence.error) return { error: evidence.error };
+    return { review: { ...evidence.review, recordId: evidence.identity.recordId } };
+  } catch {
+    return { error: "Provider evidence could not be confirmed. The hold is still in place." };
+  }
+}
+
+export async function releaseHeldCatalogue(formData) {
+  const staff = await getCurrentStaff();
+  assertTier(staff, TIERS.SUPER_ADMIN);
+  const id = formData.get("propertyId");
+  const fingerprint = formData.get("fingerprint");
+  const reason = formData.get("reason")?.toString().trim() || "";
+  if (staff.aal !== "aal2" || !isHeldListingId(id) || !/^[a-f0-9]{64}$/.test(fingerprint || "") ||
+      formData.get("confirmation") !== HELD_CATALOGUE_CONFIRMATION || reason.length < 12 || reason.length > 500) {
+    return { error: "Enter the exact confirmation phrase and a review reason." };
+  }
+  const target = { staff, targetTable: "properties", targetId: id, reason };
+  try {
+    return await confirmHeldCatalogueRelease({
+      fingerprint,
+      review: () => loadHeldCatalogueReview(id),
+      discard: deleteReviewedPrivateStage,
+      purge: purgePublicCatalogueCache,
+      release: releaseHeldCatalogueRow,
+      recordIntent: ({ row, identity }) => logActionStrict({
+        ...target, action: "property.publication_hold_release.intent",
+        metadata: { attemptId: row.publication_sync_attempt_id, recordId: identity.recordId, fingerprint },
+      }),
+      recordCompletion: (intentId, { row, identity }) => logActionStrict({
+        ...target, action: "property.publication_hold_release.complete",
+        metadata: { intentId, attemptId: row.publication_sync_attempt_id, recordId: identity.recordId },
+      }),
+    });
+  } catch (error) {
+    console.error("[HELD CATALOGUE] Recovery unconfirmed:", error?.name);
+    return { error: "Release could not be confirmed. Refresh the review before retrying." };
+  }
+}
+
+export async function applyPublicationMigration(previousState, formData) {
+  const staff = await getCurrentStaff();
+  assertTier(staff, TIERS.SUPER_ADMIN);
+  if (staff.aal !== "aal2") return { ok: false, message: "Verify your authenticator before applying a migration." };
+
+  const version = formData.get("version")?.toString();
+  const checksum = formData.get("checksum")?.toString();
+  const reason = formData.get("reason")?.toString().trim();
+  if (formData.get("confirmation")?.toString().trim() !== `APPLY ${version}` || !reason || reason.length < 12 || reason.length > 500) {
+    return { ok: false, message: "Enter the exact confirmation and a change reason between 12 and 500 characters." };
+  }
+  const target = { staff, targetTable: "supabase_migrations.schema_migrations", targetId: version, reason };
+  let intentId;
+  try {
+    const execution = await preparePublicationMigration(version, checksum);
+    if (!execution) return { ok: false, message: "Refresh preflight and confirm migration order, approval and backup evidence." };
+    intentId = await logActionStrict({
+      ...target, action: "database.property_publication_migration.intent",
+      metadata: { checksum, project_ref: execution.projectRef, backup: execution.backup },
+    });
+    await execution.send();
+    const after = await getPublicationPreflight();
+    if (after.projectRef !== execution.projectRef || !["pending", "applied"].includes(after.state) || !after.appliedVersions?.includes(version)) {
+      throw new Error("The verified ledger does not include the publication migration");
+    }
+    await logActionStrict({ ...target, action: "database.property_publication_migration.complete", metadata: { intent_id: intentId, checksum } });
+    return { ok: true, message: `Migration ${version} applied and verified.` };
+  } catch {
+    if (intentId) {
+      try {
+        await logActionStrict({ ...target, action: "database.property_publication_migration.unconfirmed", metadata: { intent_id: intentId, checksum } });
+      } catch {
+        console.error("Could not record the publication migration verification outcome");
+      }
+    }
+    return { ok: false, message: intentId ? "Check the migration ledger and audit before retrying." : "Preflight or audit logging failed." };
+  } finally {
+    revalidatePath("/dashboard/operations");
+    revalidatePath("/dashboard/audit");
+  }
+}
+
+export async function applyPropertyPdfMigration(previousState, formData) {
+  const staff = await getCurrentStaff();
+  assertTier(staff, TIERS.SUPER_ADMIN);
+  if (staff.aal !== "aal2") return { ok: false, message: "Verify your authenticator before applying a migration." };
+  const version = formData.get("version")?.toString();
+  const checksum = formData.get("checksum")?.toString();
+  const reason = formData.get("reason")?.toString().trim();
+  if (formData.get("confirmation")?.toString().trim() !== `APPLY ${version}` || !reason || reason.length < 12 || reason.length > 500) {
+    return { ok: false, message: "Enter the exact confirmation and a change reason between 12 and 500 characters." };
+  }
+  let intentId;
+  let target;
+  try {
+    const execution = await preparePropertyPdfExecution(version, checksum);
+    if (!execution) return { ok: false, message: "Approval, migration order, schema or backup evidence could not be confirmed. Refresh and review the preflight." };
+    target = { staff, targetTable: "supabase_migrations.schema_migrations", targetId: version, reason };
+    intentId = await logActionStrict({ ...target, action: "database.property_pdf_migration.intent",
+      metadata: { checksum, project_ref: execution.projectRef, backup: execution.backup } });
+    await execution.send();
+    const after = await getPropertyPdfPreflight();
+    if (after.projectRef !== execution.projectRef || !["pending", "applied"].includes(after.state) || !after.appliedVersions?.includes(version)) {
+      throw new Error("Post-migration verification did not confirm the applied version");
+    }
+    await logActionStrict({ ...target, action: "database.property_pdf_migration.complete", metadata: { intent_id: intentId, checksum } });
+    return { ok: true, message: `Migration ${version} applied and verified.` };
+  } catch {
+    if (intentId) {
+      try { await logActionStrict({ ...target, action: "database.property_pdf_migration.unconfirmed", metadata: { intent_id: intentId, checksum } }); }
+      catch { console.error("Could not record the PDF migration verification outcome"); }
+    }
+    return { ok: false, message: intentId ? "Migration outcome unconfirmed. Check the ledger and audit before retrying." : "The migration did not pass preflight or intent logging." };
+  } finally {
+    revalidatePath("/dashboard/operations");
+    revalidatePath("/dashboard/audit");
+  }
+}
 
 export async function applyPilotCohortMigration(previousState, formData) {
   const staff = await getCurrentStaff();
@@ -98,11 +277,8 @@ export async function applyWishlistRevocationMigration(previousState, formData) 
   getSampleChildSpaceOperationStatus,
   removeInvalidSampleChildSpaces,
 } from "@/lib/sampleChildSpaceOperation";
-import {
-  LIFECYCLE_RECONCILIATION_OPERATION,
-  restoreReviewedPublicLifecycle,
-  unpublishReviewedAirtableRecord,
-} from "@/lib/propertyLifecycleReconciliation";
+import { LIFECYCLE_RECONCILIATION_OPERATION, applyReviewedLifecycle, verifyWithdrawnReview } from "@/lib/propertyLifecycleReconciliation";
+import { isRecordId, LIFECYCLE_REVIEW_ACTIONS, WITHDRAWAL_AUDIT } from "@/lib/propertyLifecycleReview.mjs";
 
 export async function applyOnboardingMigration(previousState, formData) {
   const staff = await getCurrentStaff();
@@ -270,32 +446,105 @@ export async function attestRetainedMedia(previousState, formData) {
   revalidatePath("/dashboard/operations"); revalidatePath("/dashboard/audit");
   return { ok: true, message: `Recorded owner authorization for ${status.retained.length} retained media value(s).` };
 }
-export async function reconcileLifecycleCandidate(previousState, formData) {
+export async function reconcileLifecycleCandidate(formData) {
   const staff = await getCurrentStaff();
   assertTier(staff, TIERS.SUPER_ADMIN);
-  const decision = formData.get("decision")?.toString();
-  const expectedConfirmation = decision === "restore_live"
-    ? LIFECYCLE_RECONCILIATION_OPERATION.restoreConfirmation
-    : decision === "unpublish" ? LIFECYCLE_RECONCILIATION_OPERATION.unpublishConfirmation : null;
-  if (!expectedConfirmation) return { ok: false, message: "Choose an allowlisted reconciliation action." };
-  const input = sampleInput(formData, expectedConfirmation);
+  if (staff.aal !== "aal2") return { ok: false, message: "Verify your authenticator before changing a public listing." };
+
+  const decision = formData.get("decision");
+  const policy = typeof decision === "string" && Object.hasOwn(LIFECYCLE_REVIEW_ACTIONS, decision) && LIFECYCLE_REVIEW_ACTIONS[decision];
+  if (!policy) return { ok: false, message: "Choose an available reconciliation action." };
+  const input = sampleInput(formData, policy.confirmation);
   if (input.error) return { ok: false, message: input.error };
-  const airtableRecordId = formData.get("airtableRecordId")?.toString();
-  const reviewHash = formData.get("reviewHash")?.toString();
-  if (!airtableRecordId || !reviewHash) return { ok: false, message: "The reviewed candidate reference is missing." };
+  const airtableRecordId = formData.get("airtableRecordId");
+  const reviewHash = formData.get("reviewHash");
+  if (input.reason.length > 500 || !isRecordId(airtableRecordId) || typeof reviewHash !== "string" || !/^[0-9A-F]{64}$/.test(reviewHash)) {
+    return { ok: false, message: "Check the reviewed listing and keep the reason to 500 characters." };
+  }
+
+  const action = `property.lifecycle_reconciliation.${decision}`;
+  const metadata = { operation_id: LIFECYCLE_RECONCILIATION_OPERATION, review_hash: reviewHash, decision };
   let intentId = null;
+  let applied;
   try {
-    intentId = await logActionStrict({ staff, action: `property.lifecycle_reconciliation.${decision}.intent`, targetTable: "properties", targetId: airtableRecordId, reason: input.reason, metadata: { operation_id: LIFECYCLE_RECONCILIATION_OPERATION.id, review_hash: reviewHash, decision } });
-    const result = decision === "restore_live"
-      ? await restoreReviewedPublicLifecycle({ airtableRecordId, expectedReviewHash: reviewHash, actorId: staff.id, reason: input.reason })
-      : await unpublishReviewedAirtableRecord({ airtableRecordId, expectedReviewHash: reviewHash });
-    const cache = await purgePublicCatalogueCache();
-    await logActionStrict({ staff, action: `property.lifecycle_reconciliation.${decision}.complete`, targetTable: "properties", targetId: result.after?.propertyId || result.propertyId || airtableRecordId, reason: input.reason, metadata: { intent_id: intentId, operation_id: LIFECYCLE_RECONCILIATION_OPERATION.id, review_hash: reviewHash, decision, slug: result.after?.slug || result.slug } });
-    revalidatePath("/dashboard/operations"); revalidatePath("/dashboard/cms"); revalidatePath("/dashboard/audit");
-    return { ok: true, message: `${decision === "restore_live" ? "Supabase lifecycle, canonical slug, routing, and Airtable visibility now verify together." : "The drifted Airtable record was unpublished and verified."}${cache.purged ? "" : ` Public cache purge needs attention: ${cache.detail}`}` };
+    applied = await applyReviewedLifecycle({
+      airtableRecordId, expectedReviewHash: reviewHash, actorId: staff.id, reason: input.reason, decision,
+      recordIntent: async (candidate, tableId) => {
+        intentId = await logActionStrict({
+          staff, action: `${action}.intent`, targetTable: "properties", targetId: airtableRecordId,
+          reason: input.reason, metadata: { ...metadata, slug: candidate.slug, table_id: tableId },
+        });
+      },
+    });
   } catch (error) {
-    if (intentId) { try { await logActionStrict({ staff, action: `property.lifecycle_reconciliation.${decision}.failed`, targetTable: "properties", targetId: airtableRecordId, reason: input.reason, metadata: { intent_id: intentId, operation_id: LIFECYCLE_RECONCILIATION_OPERATION.id, review_hash: reviewHash, decision, error: error.message || "Unknown failure" } }); } catch (auditError) { console.error("Lifecycle reconciliation failure audit also failed", auditError); } }
-    return { ok: false, message: error.message || "Lifecycle reconciliation failed." };
+    if (intentId) {
+      try {
+        await logActionStrict({
+          staff, action: `${action}.failed`, targetTable: "properties", targetId: airtableRecordId,
+          reason: input.reason, metadata: { ...metadata, intent_id: intentId },
+        });
+      } catch (auditError) {
+        console.error("Lifecycle reconciliation failure audit could not be confirmed", auditError?.name);
+      }
+    }
+    return { ok: false, message: error.message || "Could not confirm this change. Refresh before retrying." };
+  }
+
+  const cache = decision === "unpublish"
+    ? await purgePublicCatalogueCache({ withdrawal: true })
+    : { purged: true };
+  const messages = {
+    bind_record: "Saved the verified Airtable binding for this public address.",
+    restore_live: "Verified the bound public record and repaired the Supabase lifecycle.",
+    unpublish: "Airtable confirmed removal of the reviewed record.",
+  };
+  let message = messages[decision];
+  try {
+    await logActionStrict({
+      staff, action: `${action}.complete`, targetTable: "properties", targetId: applied.propertyId || airtableRecordId,
+      reason: input.reason, metadata: { ...metadata, intent_id: intentId, slug: applied.slug, shared_cache_purged: cache.purged },
+    });
+  } catch (error) {
+    console.error("Lifecycle reconciliation completion audit could not be confirmed", error?.name);
+    message += " The completion entry needs an audit check.";
+  }
+  if (!cache.purged) message += " The shared catalogue refresh still needs a retry.";
+  return { ok: true, message, cacheRetryId: cache.purged ? null : intentId };
+}
+
+export async function retryLifecycleCache(intentId) {
+  const staff = await getCurrentStaff();
+  assertTier(staff, TIERS.SUPER_ADMIN);
+  if (staff.aal !== "aal2") return { ok: false, message: "Verify your authenticator before changing a public listing." };
+  if (typeof intentId !== "string" || !/^[a-f0-9-]{36}$/i.test(intentId)) {
+    return { ok: false, message: "The reviewed withdrawal reference is missing." };
+  }
+
+  try {
+    const { data: intent, error } = await createAdminClient().from("mission_control_actions")
+      .select("target_id, metadata").eq("id", intentId).eq("target_table", "properties")
+      .eq("action", WITHDRAWAL_AUDIT.intent).maybeSingle();
+    const slug = intent?.metadata?.slug;
+    if (error || !intent || intent.metadata?.operation_id !== LIFECYCLE_RECONCILIATION_OPERATION ||
+        !(await verifyWithdrawnReview(intent.target_id, slug, intent.metadata?.table_id))) {
+      return { ok: false, message: "Airtable no longer confirms the reviewed withdrawal. Refresh the review." };
+    }
+    const cache = await purgePublicCatalogueCache({ withdrawal: true });
+    if (!cache.purged) return { ok: false, message: "The shared catalogue refresh still needs a retry." };
+    let message = "Airtable removal and shared catalogue refresh are confirmed.";
+    try {
+      await logActionStrict({
+        staff, action: WITHDRAWAL_AUDIT.refreshed, targetTable: "properties", targetId: intent.target_id,
+        metadata: { operation_id: LIFECYCLE_RECONCILIATION_OPERATION, intent_id: intentId, slug },
+      });
+    } catch (auditError) {
+      console.error("Catalogue refresh audit could not be confirmed", auditError?.name);
+      message += " The completion entry needs an audit check.";
+    }
+    return { ok: true, message };
+  } catch (error) {
+    console.error("Lifecycle catalogue retry could not be confirmed", error?.name);
+    return { ok: false, message: "Could not verify the catalogue refresh. Try again." };
   }
 }
 

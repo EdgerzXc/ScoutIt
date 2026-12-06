@@ -8,33 +8,32 @@ import { supabase } from "../../lib/supabaseClient";
 import { DEEP_INTEL_SCHEMA } from "../../lib/deepIntelSchema";
 import PhotoUploader from "./PhotoUploader";
 import { sanitizeError } from "@/lib/sanitizeError";
+import { useDashboard } from "@/context/DashboardContext";
+import { useOwnerEditorDraft } from "@/lib/useOwnerEditorDraft";
+import { useOwnerPdfImport } from "@/lib/useOwnerPdfImport";
+import { buildOwnerEditorForm, ownerEditorMediaLink } from "@/lib/ownerEditorDraft";
 import { CATEGORIES, CATEGORY_FIELDS } from "../../lib/propertyEditorSchema";
 import { buildPreviewCat } from "../../lib/propertyEditorSchema";
 import { reverseMapCategoryFields } from "../../lib/propertyFieldMapping";
+import { useOwnerEditorViewport, useOwnerEditorPane, fitOwnerEditorPane } from "@/lib/useOwnerEditorViewport";
 
 export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, initialData }) {
+  const { currentUser } = useDashboard();
+  const editorViewport = useOwnerEditorViewport();
   // State initialization
   const [step, setStep] = useState(1);
-  const [formData, setFormData] = useState({
-    title: initialData?.title || "",
-    category: initialData?.category || initialData?.spaceCategory || "",
-    location: initialData?.location || "",
-    price: initialData?.price || "", // Internal price
-    mediaLink: initialData?.mediaLink || "",
-    photos: initialData?.photos || ["", "", "", "", ""],
-    image: initialData?.image || (initialData?.photos && initialData?.photos[0]) || "", 
-    description: initialData?.description || initialData?.desc || "",
-    verified: initialData?.verified || false,
-    details: initialData?.details || {},
-  });
+  const [formData, setFormData] = useState(() => buildOwnerEditorForm(initialData));
 
-  const [lastSaved, setLastSaved] = useState(null);
-  const [draftLoaded, setDraftLoaded] = useState(false);
+  const { lastSaved, isSubmitting, draftNotice, legacyDraftPresent, clearSavedDraft, submit } = useOwnerEditorDraft({
+    ownerId: currentUser?.id, isEditing, formData, setFormData, onPublish, onClose,
+  });
+  const [isExtracting, setIsExtracting] = useState(false);
   const [extractionError, setExtractionError] = useState(null);
+  const pdfImport = useOwnerPdfImport({ ownerId: currentUser?.id, formData, setFormData, isSubmitting });
   const [confirmingClearDraft, setConfirmingClearDraft] = useState(false);
 
   // Resizer state
-  const [leftWidth, setLeftWidth] = useState(50);
+  const [leftWidth, setLeftWidth] = useOwnerEditorPane(50);
   const [isResizing, setIsResizing] = useState(false);
   const [mobileTab, setMobileTab] = useState('editor'); // 'editor' | 'preview'
 
@@ -90,12 +89,9 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
 
   const resize = useCallback((e) => {
     if (isResizing) {
-      const newWidth = (e.clientX / window.innerWidth) * 100;
-      if (newWidth > 20 && newWidth < 80) {
-        setLeftWidth(newWidth);
-      }
+      setLeftWidth(fitOwnerEditorPane(e.clientX / window.innerWidth * 100, window.innerWidth));
     }
-  }, [isResizing]);
+  }, [isResizing, setLeftWidth]);
 
   useEffect(() => {
     if (isResizing) {
@@ -108,41 +104,12 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
     };
   }, [isResizing, resize, stopResizing]);
 
-  // Load Draft on Mount
-  useEffect(() => {
-    if (!isEditing) {
-      const savedDraft = localStorage.getItem("scoutit_listing_draft");
-      if (savedDraft) {
-        try {
-          const parsed = JSON.parse(savedDraft);
-          setFormData(parsed);
-          setLastSaved(new Date());
-        } catch (e) {
-          console.error("Failed to parse draft", e);
-        }
-      }
-    }
-    setDraftLoaded(true);
-  }, [isEditing]);
-
-  // Auto-Save Draft
-  useEffect(() => {
-    if (draftLoaded && !isEditing) {
-      if (formData.title.trim() || formData.location.trim()) {
-        localStorage.setItem("scoutit_listing_draft", JSON.stringify(formData));
-        setLastSaved(new Date());
-      } else {
-        localStorage.removeItem("scoutit_listing_draft");
-      }
-    }
-  }, [formData, draftLoaded, isEditing]);
-
   const clearDraft = () => {
-    localStorage.removeItem("scoutit_listing_draft");
+    if (pdfImport.busy || !clearSavedDraft()) return;
+    pdfImport.resetNotice();
     setFormData({
       title: "", category: "", location: "", price: "", mediaLink: "", image: "", photos: ["", "", "", "", ""], description: "", verified: false, details: {},
     });
-    setLastSaved(null);
     setConfirmingClearDraft(false);
     setStep(1);
   };
@@ -168,11 +135,18 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
   };
 
   const processPdfFile = async (file) => {
+    if (isSubmitting || pdfImport.busy) return;
+    if (!isEditing) return pdfImport.importPdf(file);
+    if (initialData?.lifecycleState !== "live" && initialData?.pipelineStatus !== "approved") {
+      setExtractionError("Start a new PDF draft to keep the source available for review.");
+      return;
+    }
     if (file.type !== "application/pdf") {
       setExtractionError("Please upload a PDF file.");
       return;
     }
     setExtractionError(null);
+    setIsExtracting(true);
 
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -223,6 +197,8 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
     } catch (err) {
       console.error(err);
       setExtractionError(sanitizeError(err, "Extraction failed. Please try again."));
+    } finally {
+      setIsExtracting(false);
     }
   };
 
@@ -306,33 +282,35 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
     }
   };
 
+  const pdfBusy = pdfImport.busy || isExtracting;
+  const pdfPending = Boolean(formData.pdfImportId);
+  const awaitingPdfReview = !isEditing && formData.creationSource === "pdf_assisted";
+
   const handlePublish = () => {
-    if (isPublishable) {
-      if (!isEditing) localStorage.removeItem("scoutit_listing_draft");
+    if (isPublishable && !pdfBusy && !pdfPending && !awaitingPdfReview) {
       const payload = {
         ...sanitizeObject(formData),
         type: formData.category,
-        mediaLink: formData.photos?.[0] || formData.image || "",
+        mediaLink: ownerEditorMediaLink(formData),
         completenessScore: completionStats.percentage,
         creationSource: formData.creationSource || "manual",
         verified: false,
       };
-      onPublish(payload, true);
+      void submit(payload, true);
     }
   };
 
   const handleSaveDraft = () => {
-    if (mustHaves.title) {
-      if (!isEditing) localStorage.removeItem("scoutit_listing_draft");
+    if (mustHaves.title && !pdfBusy && !pdfPending) {
       const payload = {
         ...sanitizeObject(formData),
         type: formData.category,
-        mediaLink: formData.photos?.[0] || formData.image || "",
+        mediaLink: ownerEditorMediaLink(formData),
         completenessScore: completionStats.percentage,
         creationSource: formData.creationSource || "manual",
         verified: false,
       };
-      onPublish(payload, false);
+      void submit(payload, false);
     }
   };
 
@@ -402,8 +380,8 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
 
   return (
     <div 
-      className={`fixed inset-0 h-[100dvh] z-[1000] bg-background flex flex-col md:grid md:grid-rows-[auto_1fr] overflow-hidden motion-safe:animate-[fadeIn_0.3s_ease-out] ${isResizing ? 'select-none pointer-events-none' : ''}`}
-      style={{ gridTemplateColumns: `calc(${leftWidth}% - 5px) 10px calc(${100 - leftWidth}% - 5px)` }}
+      className={`fixed inset-0 z-[1000] bg-background flex flex-col lg:grid lg:grid-rows-[minmax(0,1fr)] overflow-hidden motion-safe:animate-[fadeIn_0.3s_ease-out] ${isResizing ? 'select-none pointer-events-none' : ''}`}
+      style={{...editorViewport, gridTemplateColumns: `calc(${leftWidth}% - 4px) 8px minmax(0,1fr)` }}
       onDragOver={handleDragOver}
       onDragEnter={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -412,7 +390,7 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
       onTouchEnd={handleTouchEnd}
     >
       {/* Mobile Tab Bar */}
-      <div className="md:hidden flex bg-surface/95 backdrop-blur-md border-b border-surface-variant z-50 px-2 py-1.5 touch-manipulation">
+      <div className="lg:hidden flex bg-surface/95 backdrop-blur-md border-b border-surface-variant z-50 px-2 py-1.5 touch-manipulation">
         <button
           type="button"
           onClick={() => setMobileTab('editor')}
@@ -430,7 +408,7 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
       </div>
 
       {/* Editor Pane (Left on Desktop) */}
-      <div className={`${mobileTab === 'editor' ? 'flex' : 'hidden'} md:flex md:col-start-1 md:row-start-1 md:row-span-2 flex-col overflow-hidden relative pointer-events-auto`}>
+      <div className={`${mobileTab === 'editor' ? 'flex' : 'hidden'} lg:flex lg:col-start-1 lg:row-start-1 min-h-0 min-w-0 flex-1 flex-col overflow-hidden relative pointer-events-auto`}>
 
       {/* Header */}
       <div className="p-4 border-b border-surface-variant bg-background flex justify-between items-center z-20">
@@ -445,6 +423,7 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
                 <button
                   type="button"
                   onClick={clearDraft}
+                  disabled={isSubmitting}
                   className="min-h-11 inline-flex items-center px-2.5 rounded border border-error/40 bg-error/15 text-error text-[12px] uppercase font-label-caps tracking-wider transition hover:bg-error/25"
                 >
                   Confirm Clear
@@ -463,7 +442,7 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
                 onClick={() => setConfirmingClearDraft(true)}
                 className="min-h-11 inline-flex items-center text-error/80 hover:text-error text-[12px] uppercase font-label-caps tracking-wider transition"
               >
-                Delete draft
+                Clear device copy
               </button>
             )
           )}
@@ -493,6 +472,14 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
 
       <div className="flex-1 overflow-y-auto p-6 md:p-12 custom-scrollbar bg-surface flex flex-col items-center">
         <div className="w-full max-w-3xl">
+          {isSubmitting && <p role="status" className="mb-4 text-sm text-text-secondary">Saving your listing. Keep this editor open.</p>}
+          {draftNotice && <p role="alert" className="mb-4 rounded border border-accent-muted bg-surface-alt p-3 text-sm text-text-primary">{draftNotice}</p>}
+          {legacyDraftPresent && <p className="mb-4 text-xs text-text-secondary">An older device draft has no account label. It remains untouched and has not been opened.</p>}
+          {confirmingClearDraft && <p className="mb-4 text-xs text-text-secondary">This clears this device copy. Any listing already saved to your inventory remains there.</p>}
+          {pdfBusy && <p role="status" className="mb-4 text-sm text-text-secondary">Reading your PDF…</p>}
+          {pdfImport.notice && <p role="status" className="mb-4 text-sm text-text-secondary">{pdfImport.notice}</p>}
+          {pdfPending && !pdfBusy && <button type="button" className="mb-4 min-h-11 font-mono text-xs uppercase text-accent" onClick={() => void pdfImport.importPdf()}>Retry PDF processing</button>}
+          {awaitingPdfReview && !pdfImport.notice && <p className="mb-4 text-sm text-text-secondary">Save this draft. Staff must review the source before first publication.</p>}
           {extractionError && (
             <div className="bg-error/10 border border-error/30 text-error p-3 rounded text-sm mb-6">
               <strong>Document Intake Notice:</strong> {extractionError}
@@ -505,14 +492,14 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
               <h3 className="font-headline-editorial text-3xl text-gold-accent border-b border-surface-variant pb-2">Step 1: The Space</h3>
               <p className="text-sm text-text-secondary">Let&apos;s start with the absolute must-haves and core spatial financials.</p>
               
-              <div className="flex flex-col gap-2">
+              <div className="flex min-w-0 flex-col gap-2">
                 <label className="text-xs font-label-caps tracking-widest text-text-secondary uppercase">Asset Category <span className="text-error">*</span></label>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,140px),1fr))] gap-3">
                   {CATEGORIES.map(c => (
                     <button
                       type="button"
                       key={c.id}
-                      className={`flex flex-col items-center justify-center gap-2 px-3 py-6 rounded border text-sm transition ${formData.category === c.id ? 'bg-surface-container-low border-gold-accent text-gold-accent shadow-[0_0_15px_rgba(var(--accent-rgb),0.15)]' : 'bg-surface-alt border-surface-variant text-on-surface hover:border-gold-accent/50'}`}
+                      className={`flex min-w-0 flex-col items-center justify-center gap-2 break-words px-3 py-6 rounded border text-sm transition ${formData.category === c.id ? 'bg-surface-container-low border-gold-accent text-gold-accent shadow-[0_0_15px_rgba(var(--accent-rgb),0.15)]' : 'bg-surface-alt border-surface-variant text-on-surface hover:border-gold-accent/50'}`}
                       onClick={() => setField("category", c.id)}
                     >
                       <span className="text-2xl">{c.icon}</span> {c.label}
@@ -521,11 +508,11 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2">
+              <div className="flex min-w-0 flex-col gap-2">
                 <label className="text-xs font-label-caps tracking-widest text-text-secondary uppercase">Property Title <span className="text-error">*</span></label>
                 <input 
                   id="field-title"
-                  className="bg-surface-alt border border-surface-variant rounded px-3 py-2.5 text-on-surface focus:outline-none focus:border-gold-accent transition" 
+                  className="min-w-0 w-full bg-surface-alt border border-surface-variant rounded px-3 py-2.5 text-on-surface focus:outline-none focus:border-gold-accent transition"
                   type="text" 
                   value={formData.title} 
                   onChange={e => setField("title", e.target.value)} 
@@ -533,11 +520,11 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
                 />
               </div>
 
-              <div className="flex flex-col gap-2">
+              <div className="flex min-w-0 flex-col gap-2">
                 <label className="text-xs font-label-caps tracking-widest text-text-secondary uppercase">Location / Address <span className="text-error">*</span></label>
                 <input 
                   id="field-location"
-                  className="bg-surface-alt border border-surface-variant rounded px-3 py-2.5 text-on-surface focus:outline-none focus:border-gold-accent transition" 
+                  className="min-w-0 w-full bg-surface-alt border border-surface-variant rounded px-3 py-2.5 text-on-surface focus:outline-none focus:border-gold-accent transition"
                   type="text" 
                   value={formData.location} 
                   onChange={e => setField("location", e.target.value)} 
@@ -545,11 +532,11 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
                 />
               </div>
 
-              <div className="flex flex-col gap-2">
+              <div className="flex min-w-0 flex-col gap-2">
                 <label className="text-xs font-label-caps tracking-widest text-text-secondary uppercase">Listed Price (₱) <span className="text-error">*</span></label>
                 <input 
                   id="field-price"
-                  className="bg-surface-alt border border-surface-variant rounded px-3 py-2.5 text-on-surface focus:outline-none focus:border-gold-accent transition" 
+                  className="min-w-0 w-full bg-surface-alt border border-surface-variant rounded px-3 py-2.5 text-on-surface focus:outline-none focus:border-gold-accent transition"
                   type="number" 
                   value={formData.price} 
                   onChange={e => setField("price", e.target.value)} 
@@ -562,20 +549,20 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
                 <PhotoUploader 
                   photos={formData.photos} 
                   onChange={(newPhotos) => setField("photos", newPhotos)}
-                  onSetImage={(url) => setField("image", url)}
+                  onSetImage={(url) => setFormData((previous) => ({ ...previous, image: url, mediaLink: url }))}
                 />
               </div>
 
               <div className="flex flex-col gap-3 mt-4">
                 <label className="text-xs font-label-caps tracking-widest text-text-secondary uppercase">Space Specs <span className="text-error">*</span></label>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-2 mb-6 border-b border-surface-variant pb-6">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-4 mt-2 mb-6 border-b border-surface-variant pb-6">
                   {categoryFields.map(field => (
-                    <div key={field.key} className="flex flex-col gap-2">
+                    <div key={field.key} className="flex min-w-0 flex-col gap-2">
                       <label htmlFor={`field-${field.key}`} className="text-xs font-label-caps tracking-widest text-text-secondary uppercase">{field.label}</label>
                       {field.type === "select" ? (
                         <select
                           id={`field-${field.key}`}
-                          className="bg-surface-alt border border-surface-variant rounded px-3 py-2 text-on-surface text-sm focus:outline-none focus:border-gold-accent transition min-h-[40px]"
+                          className="min-w-0 w-full bg-surface-alt border border-surface-variant rounded px-3 py-2 text-on-surface text-sm focus:outline-none focus:border-gold-accent transition min-h-[44px]"
                           value={formData.details[field.key] || ''}
                           onChange={e => setDetail(field.key, e.target.value)}
                         >
@@ -585,7 +572,7 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
                           ))}
                         </select>
                       ) : field.type === "checkbox" ? (
-                        <label className="inline-flex items-center gap-2.5 min-h-[40px] cursor-pointer">
+                        <label className="inline-flex items-center gap-2.5 min-h-[44px] cursor-pointer">
                           <input
                             id={`field-${field.key}`}
                             type="checkbox"
@@ -598,7 +585,7 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
                       ) : (
                         <input
                           id={`field-${field.key}`}
-                          className="bg-surface-alt border border-surface-variant rounded px-3 py-2 text-on-surface text-sm focus:outline-none focus:border-gold-accent transition"
+                          className="min-w-0 w-full bg-surface-alt border border-surface-variant rounded px-3 py-2 text-on-surface text-sm focus:outline-none focus:border-gold-accent transition"
                           type={field.type || "text"}
                           value={formData.details[field.key] || ''}
                           onChange={e => setDetail(field.key, e.target.value)}
@@ -612,11 +599,11 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                 {(DEEP_INTEL_SCHEMA[formData.category || "commercial"]?.[1] || []).map((field) => (
-                  <div key={field.key} className="flex flex-col gap-2">
+                  <div key={field.key} className="flex min-w-0 flex-col gap-2">
                     <label className="text-xs font-label-caps tracking-widest text-text-secondary uppercase">{field.label}</label>
                     <input 
                       id={`field-${field.key}`}
-                      className="bg-surface-alt border border-surface-variant rounded px-3 py-2.5 text-on-surface text-sm focus:outline-none focus:border-gold-accent transition" 
+                      className="min-w-0 w-full bg-surface-alt border border-surface-variant rounded px-3 py-2.5 text-on-surface text-sm focus:outline-none focus:border-gold-accent transition"
                       type="text" 
                       value={formData.details[field.key] || ''} 
                       onChange={e => setDetail(field.key, e.target.value)} 
@@ -651,7 +638,7 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
                         <textarea
                           id={`field-${field.key}`}
                           rows={3}
-                          className="bg-surface-alt border border-surface-variant rounded px-3 py-2.5 text-on-surface text-sm focus:outline-none focus:border-gold-accent transition resize-y"
+                          className="min-w-0 w-full bg-surface-alt border border-surface-variant rounded px-3 py-2.5 text-on-surface text-sm focus:outline-none focus:border-gold-accent transition resize-y"
                           value={formData.details[field.key] || ''}
                           onChange={e => setDetail(field.key, e.target.value)}
                           placeholder={field.placeholder}
@@ -659,7 +646,7 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
                       ) : (
                         <input
                           id={`field-${field.key}`}
-                          className="bg-surface-alt border border-surface-variant rounded px-3 py-2.5 text-on-surface text-sm focus:outline-none focus:border-gold-accent transition"
+                          className="min-w-0 w-full bg-surface-alt border border-surface-variant rounded px-3 py-2.5 text-on-surface text-sm focus:outline-none focus:border-gold-accent transition"
                           type="text"
                           value={formData.details[field.key] || ''}
                           onChange={e => setDetail(field.key, e.target.value)}
@@ -689,7 +676,7 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
               <button
                 type="button"
                 onClick={handleSaveDraft}
-                disabled={!mustHaves.title}
+                disabled={!mustHaves.title || isSubmitting || pdfBusy || pdfPending}
                 className="min-h-11 px-6 py-2 rounded text-gold-accent text-sm font-label-caps tracking-widest uppercase hover:bg-gold-accent/10 disabled:opacity-50 transition"
               >
                 Save Draft
@@ -708,7 +695,7 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
                 <button
                   type="button"
                   onClick={handlePublish}
-                  disabled={!isPublishable}
+                  disabled={!isPublishable || isSubmitting || pdfBusy || pdfPending || awaitingPdfReview}
                   className="min-h-11 px-6 py-2 rounded bg-gold-accent text-background text-sm font-label-caps tracking-widest uppercase hover:bg-gold-bright disabled:opacity-50 transition shadow-[0_0_15px_rgba(var(--accent-rgb),0.3)]"
                 >
                   Publish listing
@@ -723,7 +710,17 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
       
       {/* Resizer */}
       <div 
-        className="hidden md:flex md:col-start-2 md:row-start-1 md:row-span-2 cursor-col-resize items-center justify-center bg-surface-variant z-50 hover:bg-gold-accent transition pointer-events-auto"
+        className="hidden lg:flex lg:col-start-2 lg:row-start-1 cursor-col-resize items-center justify-center bg-surface-variant z-50 hover:bg-gold-accent transition pointer-events-auto"
+        role="separator"
+        aria-label="Resize editor and preview"
+        aria-orientation="vertical"
+        aria-valuenow={Math.round(leftWidth)}
+        tabIndex={0}
+        onKeyDown={(event) => {
+          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+          event.preventDefault();
+          setLeftWidth(current => fitOwnerEditorPane(event.key === "Home" ? 0 : event.key === "End" ? 100 : current + (event.key === "ArrowLeft" ? -2 : 2), window.innerWidth));
+        }}
         onMouseDown={startResizing}
       >
         <div className="w-1 h-8 bg-on-surface/20 rounded-full"></div>
@@ -731,19 +728,19 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
       
       {/* Preview Pane (Right on Desktop) */}
       <div 
-        className={`${mobileTab === 'preview' ? 'block motion-safe:animate-[fadeIn_0.25s_cubic-bezier(0.16,1,0.3,1)]' : 'hidden'} md:block md:col-start-3 md:row-span-2 relative bg-surface-alt md:border-l border-surface-variant overflow-y-auto custom-scrollbar pointer-events-auto flex-1`}
+        className={`${mobileTab === 'preview' ? 'block motion-safe:animate-[fadeIn_0.25s_cubic-bezier(0.16,1,0.3,1)]' : 'hidden'} lg:block lg:col-start-3 lg:row-start-1 min-h-0 min-w-0 relative bg-surface-alt lg:border-l border-surface-variant overflow-y-auto custom-scrollbar pointer-events-auto flex-1`}
         style={{ touchAction: "pan-y" }}
       >
         <div className="sticky top-0 left-0 w-full z-50 bg-gold-accent text-background py-1.5 font-label-caps text-[12px] tracking-[0.12em] font-bold shadow-md flex items-center justify-between px-3">
           <button
             type="button"
             onClick={() => setMobileTab('editor')}
-            className="md:hidden min-h-[44px] px-2 text-xs font-mono uppercase underline hover:opacity-80 flex items-center active:scale-95 transition touch-manipulation"
+            className="lg:hidden min-h-[44px] px-2 text-xs font-mono uppercase underline hover:opacity-80 flex items-center active:scale-95 transition touch-manipulation"
           >
             ← Back to Editor
           </button>
           <span className="flex-1 text-center font-bold">LIVE PREVIEW / DRAFT MODE</span>
-          <span className="md:hidden text-xs font-mono opacity-80">{completionStats.percentage}%</span>
+          <span className="lg:hidden text-xs font-mono opacity-80">{completionStats.percentage}%</span>
         </div>
         <div className="mt-4 md:mt-10 opacity-90 md:scale-[0.98] origin-top transition pointer-events-auto">
           {['commercial', 'restaurants', 'venues', 'str', 'hospitality'].includes(formData.category) ? (
