@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { resolveUserId } from "@/lib/serverAuth";
 import { sanitizeError } from "@/lib/sanitizeError";
 import { isRoutedDealRecipient } from "@/lib/dealParty";
+import { isAuthorizedDealParticipant } from "@/lib/dealParticipantAuth";
 import { writeAuditLog } from "@/lib/auditTrail";
 import { createRateLimiter } from "@/lib/rateLimit";
 import { buildTranscript, transcriptFilename } from "@/lib/conversationExport";
@@ -86,11 +87,7 @@ export async function GET(request, { params }) {
     // The same party test the close and dispute routes apply. A second
     // definition of "party to this deal" is a second thing that can drift.
     const isRoutedRecipient = await isRoutedDealRecipient(supabaseAdmin, dealId, userId);
-    const isParty =
-      deal.buyer_id === userId ||
-      deal.broker_id === userId ||
-      deal.properties?.owner_id === userId ||
-      isRoutedRecipient;
+    const isParty = isAuthorizedDealParticipant(deal, userId, isRoutedRecipient);
 
     if (!isParty) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });

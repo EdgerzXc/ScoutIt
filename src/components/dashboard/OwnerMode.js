@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, memo } from "react";
+import { useState, useEffect, useRef, useMemo, memo } from "react";
 import LiveEditorWorkspace from "./LiveEditorWorkspace";
 import GeoPricingGauge from "./GeoPricingGauge";
 import DeepIntelligenceStudio from "./DeepIntelligenceStudio";
@@ -125,7 +125,10 @@ export default function OwnerMode() {
   // Check if current user has any listings (match the logged-in owner's id).
   // Archived (mass-deleted) listings are filtered out here rather than never
   // fetched, since the archive is a soft-delete via pipeline_status.
-  const myListings = listings.filter(l => currentUser && l.ownerId === currentUser.id && l.pipelineStatus !== 'archived' && !justArchivedIds.includes(l.id));
+  const myListings = useMemo(
+    () => listings.filter(l => currentUser && l.ownerId === currentUser.id && l.pipelineStatus !== 'archived' && !justArchivedIds.includes(l.id)),
+    [listings, currentUser, justArchivedIds]
+  );
   const hasListing = myListings.length > 0;
 
   // Private notes on an incoming pitch/deal -- same deals.private_notes

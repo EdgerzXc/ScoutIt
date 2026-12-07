@@ -48,6 +48,11 @@ export default function PropertyUpdateHub({
   const [isProcessingQueue, setIsProcessingQueue] = useState(false);
   const [queueInfo, setQueueInfo] = useState(null); // { queueNumber, propertyId, status }
   const fileInputRef = useRef(null);
+  const fetchedUnitPropIdsRef = useRef(new Set());
+  const listingIdsKey = useMemo(
+    () => listings.map(p => p?.id).filter(Boolean).join(","),
+    [listings]
+  );
 
   async function buildAuthHeaders(extra = {}) {
     const headers = { ...extra };
@@ -62,33 +67,42 @@ export default function PropertyUpdateHub({
     return headers;
   }
 
-  // Fetch real property_units rows for accurate unit-level searching
+  // Fetch real property_units rows once per listing ID without refiring on unrelated re-renders
   useEffect(() => {
+    const idsToFetch = listingIdsKey
+      .split(",")
+      .filter((id) => id && !fetchedUnitPropIdsRef.current.has(id));
+    if (idsToFetch.length === 0) return undefined;
+
     let isMounted = true;
+    const controller = new AbortController();
     async function loadUnits() {
       const headers = await buildAuthHeaders();
-      for (const p of listings) {
-        if (!p.id) continue;
+      for (const propId of idsToFetch) {
+        if (!isMounted || controller.signal.aborted) break;
         try {
-          const res = await fetch(`/api/dashboard/units?propertyId=${encodeURIComponent(p.id)}`, {
+          const res = await fetch(`/api/dashboard/units?propertyId=${encodeURIComponent(propId)}`, {
             headers,
+            signal: controller.signal,
           });
           if (res.ok) {
+            fetchedUnitPropIdsRef.current.add(propId);
             const data = await res.json();
             if (isMounted && Array.isArray(data.units)) {
-              setLoadedUnitsByProp(prev => ({ ...prev, [p.id]: data.units }));
+              setLoadedUnitsByProp(prev => ({ ...prev, [propId]: data.units }));
             }
           }
         } catch {
-          // Non-blocking unit fetch
+          // Non-blocking unit fetch (including AbortError on unmount/navigation)
         }
       }
     }
-    if (listings.length > 0) {
-      loadUnits();
-    }
-    return () => { isMounted = false; };
-  }, [listings]);
+    loadUnits();
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
+  }, [listingIdsKey]);
 
   // Undo expiration timer (10 seconds)
   useEffect(() => {

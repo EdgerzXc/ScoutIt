@@ -689,6 +689,7 @@ export default function BrokerMode({ subRole = "broker" }) {
                       on purpose — never a side door around the contact gate. */}
                   <LeadExportButton
                     lead={{
+                      id: deal.id,
                       name: deal.ownerName || property?.ownerName,
                       email: deal.ownerContact?.email,
                       phone: deal.ownerContact?.phone,

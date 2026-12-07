@@ -528,12 +528,25 @@ export async function POST(request) {
     // Legacy per-user wallet stays authoritative (owner decision, A-144).
     const spendRefId = property?.id || otherPartyEmail;
     const spendRole = isLayer4ServiceInquiry ? 'seeker' : (isOwner ? 'owner' : 'broker');
-    await ensureConnectBalancesWallet(supabaseAdmin, userId, spendRole, 'starry');
+    let callerTier = 'starry';
+    try {
+      const { data: callerProfile } = await supabaseAdmin
+        .from('user_profiles')
+        .select('subscription_tier')
+        .eq('id', userId)
+        .maybeSingle();
+      if (typeof callerProfile?.subscription_tier === 'string' && callerProfile.subscription_tier.trim()) {
+        callerTier = callerProfile.subscription_tier.trim().toLowerCase();
+      }
+    } catch {
+      // Fall back to starry when tier lookup is unavailable
+    }
+    await ensureConnectBalancesWallet(supabaseAdmin, userId, spendRole, callerTier);
     const { data: spendData, error: spendError } = await supabaseAdmin.rpc('spend_connects_atomic', {
       p_user_id: userId,
       p_role: spendRole,
       p_amount: 1,
-      p_tier: 'starry',
+      p_tier: callerTier,
       p_source: isLayer4ServiceInquiry ? 'layer4_service_deal' : 'manual_deal',
       p_reason: isLayer4ServiceInquiry
         ? `Layer 4 ${normalizedTargetRole} inquiry`

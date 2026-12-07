@@ -6,6 +6,7 @@ import { z } from "zod";
 import { turnstileGuard } from "@/lib/turnstile";
 import { createRateLimiter } from "@/lib/rateLimit";
 import { clientIp } from "@/lib/clientIp";
+import { resolveUserId } from "@/lib/serverAuth";
 
 // A-144 (§13 Enterprise Free Inquiry, §15 abuse): the public form is the most
 // abusable free-contact path. Meter per IP before any other work; the IP is
@@ -163,32 +164,8 @@ export async function POST(req) {
     }
 
     // A-305: Strict block enforcement on free inquiries when sender identity is resolved.
-    let senderId = null;
-    const authHeader = req.headers.get("authorization");
-    if (authHeader?.startsWith("Bearer ")) {
-      try {
-        const token = authHeader.replace("Bearer ", "").trim();
-        const { data: authUser } = await supabaseAdmin.auth.getUser(token);
-        senderId = authUser?.user?.id || null;
-      } catch {
-        // Fallback to email resolution
-      }
-    }
-    if (!senderId && email) {
-      try {
-        const { data: senderProf } = await supabaseAdmin
-          .from("user_profiles")
-          .select("id")
-          .eq("email", email.toLowerCase().trim())
-          .limit(1)
-          .maybeSingle();
-        if (senderProf?.id) {
-          senderId = senderProf.id;
-        }
-      } catch {
-        // Fallback gracefully
-      }
-    }
+    // user_profiles does not carry an email column, so resolve authenticated sessions via resolveUserId.
+    const senderId = await resolveUserId(req).catch(() => null);
 
     if (senderId) {
       const recipientIds = routing.recipients.map((r) => r.recipientId).filter(Boolean);

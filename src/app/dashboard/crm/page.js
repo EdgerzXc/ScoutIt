@@ -21,7 +21,13 @@ import {
   normalizeDashboardMode,
   setPersistedWorkspaceRole,
 } from "../../../lib/dashboardModes";
-import { leadsToCsv, exportFilename } from "../../../lib/leadExport";
+import {
+  leadsToCsv,
+  exportFilename,
+  normalizeLeadIds,
+  requestLeadExportAudit,
+  hasValidLeadExportReceipt,
+} from "../../../lib/leadExport";
 import { contactToPipelineCard } from "../../../lib/crmContactMerge";
 import { Briefcase, Calendar, ListChecks, Mail, Zap, ChevronDown, Check, ArrowLeft, LockKeyhole, Upload, Download } from "lucide-react";
 import Link from "next/link";
@@ -280,9 +286,22 @@ function CRMPageInner() {
     }
   };
 
-  const handleExportPipelineCsv = () => {
+  const handleExportPipelineCsv = async () => {
     if (deals.length === 0) {
       flashToast("No deals in pipeline to export.");
+      return;
+    }
+    const leadIds = normalizeLeadIds(deals);
+    if (!leadIds) {
+      flashToast("Only verified deal records can be exported.", "error");
+      return;
+    }
+    const receipt = await requestLeadExportAudit({ leadIds, format: "csv" });
+    if (!hasValidLeadExportReceipt(receipt, leadIds.length, "csv")) {
+      flashToast(
+        receipt?.data?.message || receipt?.data?.error || "Export audit authorization is required before downloading leads.",
+        "error"
+      );
       return;
     }
     const csvContent = leadsToCsv(deals);

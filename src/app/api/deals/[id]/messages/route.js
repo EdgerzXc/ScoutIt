@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { resolveUserId } from "@/lib/serverAuth";
 import { sanitizeError } from "@/lib/sanitizeError";
 import { isRoutedDealRecipient } from "@/lib/dealParty";
+import { isAuthorizedDealParticipant } from "@/lib/dealParticipantAuth";
 import { canPostInDealStatus } from "@/lib/deals/dealStatus";
 import { notifyUser } from "@/lib/notifications";
 import { createRateLimiter } from "@/lib/rateLimit";
@@ -51,11 +52,12 @@ export async function GET(request, { params }) {
     }
 
     // Validate access (buyer, broker, or owner)
-    const { data: deal, error: dealError } = await supabaseAdmin
-      .from('deals')
-      .select('buyer_id, broker_id, properties(owner_id)')
-      .eq('id', dealId)
-      .single();
+    const dealFields = 'buyer_id, broker_id, properties(owner_id)';
+    let dealResult = await supabaseAdmin.from('deals').select(`${dealFields}, open_gate_inbound`).eq('id', dealId).single();
+    if (dealResult.error?.code === '42703') {
+      dealResult = await supabaseAdmin.from('deals').select(dealFields).eq('id', dealId).single();
+    }
+    const { data: deal, error: dealError } = dealResult;
 
     if (dealError || !deal) {
       return NextResponse.json({ error: "Deal not found" }, { status: 404 });
@@ -63,11 +65,7 @@ export async function GET(request, { params }) {
 
     const isRoutedRecipient = await isRoutedDealRecipient(supabaseAdmin, dealId, userId);
 
-    const isParty =
-      deal.buyer_id === userId ||
-      deal.broker_id === userId ||
-      deal.properties?.owner_id === userId ||
-      isRoutedRecipient;
+    const isParty = isAuthorizedDealParticipant(deal, userId, isRoutedRecipient);
 
     if (!isParty) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -141,11 +139,12 @@ export async function POST(request, { params }) {
 
 
     // Validate access & check if deal is active
-    const { data: deal, error: dealError } = await supabaseAdmin
-      .from('deals')
-      .select('status, property_id, buyer_id, broker_id, properties(id, title, owner_id)')
-      .eq('id', dealId)
-      .single();
+    const dealFields = 'status, property_id, buyer_id, broker_id, properties(id, title, owner_id)';
+    let dealResult = await supabaseAdmin.from('deals').select(`${dealFields}, open_gate_inbound`).eq('id', dealId).single();
+    if (dealResult.error?.code === '42703') {
+      dealResult = await supabaseAdmin.from('deals').select(dealFields).eq('id', dealId).single();
+    }
+    const { data: deal, error: dealError } = dealResult;
 
     if (dealError || !deal) return NextResponse.json({ error: "Deal not found" }, { status: 404 });
 
@@ -163,11 +162,7 @@ export async function POST(request, { params }) {
 
     const isRoutedRecipient = await isRoutedDealRecipient(supabaseAdmin, dealId, userId);
 
-    const isParty =
-      deal.buyer_id === userId ||
-      deal.broker_id === userId ||
-      deal.properties?.owner_id === userId ||
-      isRoutedRecipient;
+    const isParty = isAuthorizedDealParticipant(deal, userId, isRoutedRecipient);
 
     if (!isParty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
@@ -250,21 +245,18 @@ export async function PATCH(request, { params }) {
       return NextResponse.json({ error: "Database service unavailable" }, { status: 503 });
     }
 
-    const { data: deal, error: dealError } = await supabaseAdmin
-      .from('deals')
-      .select('buyer_id, broker_id, properties(owner_id)')
-      .eq('id', dealId)
-      .single();
+    const dealFields = 'buyer_id, broker_id, properties(owner_id)';
+    let dealResult = await supabaseAdmin.from('deals').select(`${dealFields}, open_gate_inbound`).eq('id', dealId).single();
+    if (dealResult.error?.code === '42703') {
+      dealResult = await supabaseAdmin.from('deals').select(dealFields).eq('id', dealId).single();
+    }
+    const { data: deal, error: dealError } = dealResult;
 
     if (dealError || !deal) return NextResponse.json({ error: "Deal not found" }, { status: 404 });
 
     const isRoutedRecipient = await isRoutedDealRecipient(supabaseAdmin, dealId, userId);
 
-    const isParty =
-      deal.buyer_id === userId ||
-      deal.broker_id === userId ||
-      deal.properties?.owner_id === userId ||
-      isRoutedRecipient;
+    const isParty = isAuthorizedDealParticipant(deal, userId, isRoutedRecipient);
 
     if (!isParty) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 

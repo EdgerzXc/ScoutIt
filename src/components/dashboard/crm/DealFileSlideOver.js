@@ -6,7 +6,13 @@ import { X, Building2, UserCircle2, Calendar, FileText, CheckCircle2, MapPin, Cl
 import { crmFetch } from "../../../lib/crmClient";
 import { getSession } from "../../../lib/authClient";
 import { isDevelopmentMockAllowed } from "../../../lib/developmentMock";
-import { leadToVCard, exportFilename } from "../../../lib/leadExport";
+import {
+  leadToVCard,
+  exportFilename,
+  normalizeLeadIds,
+  requestLeadExportAudit,
+  hasValidLeadExportReceipt,
+} from "../../../lib/leadExport";
 import { PIPELINE_COLUMNS, columnIdForDeal } from "@/lib/deals/dealStages";
 import DealTimeline from "./DealTimeline";
 
@@ -19,7 +25,7 @@ export default function DealFileSlideOver({ isOpen, onClose, deal, onDealUpdate,
   const [actionError, setActionError] = useState(null);
   const saveTimeout = useRef(null);
 
-  const handleDownloadVCard = () => {
+  const handleDownloadVCard = async () => {
     setContactFeedback(null);
     const vcard = leadToVCard({
       ...deal,
@@ -29,6 +35,23 @@ export default function DealFileSlideOver({ isOpen, onClose, deal, onDealUpdate,
     });
     if (!vcard) {
       setContactFeedback("No contact details to save yet.");
+      return;
+    }
+    const leadIds = normalizeLeadIds([deal]);
+    if (!leadIds) {
+      setContactFeedback("Only verified deal contacts can be exported.");
+      return;
+    }
+    const { data: { session } } = await getSession();
+    const receipt = await requestLeadExportAudit({
+      leadIds,
+      format: "vcard",
+      accessToken: session?.access_token || null,
+    });
+    if (!hasValidLeadExportReceipt(receipt, 1, "vcard")) {
+      setContactFeedback(
+        receipt?.data?.message || receipt?.data?.error || "Export audit authorization is required before saving contacts."
+      );
       return;
     }
     const blob = new Blob([vcard], { type: "text/vcard;charset=utf-8;" });

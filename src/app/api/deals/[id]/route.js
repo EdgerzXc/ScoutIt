@@ -151,6 +151,16 @@ export async function PATCH(request, { params }) {
        updateData.closed_at = null;
     }
 
+    const shouldAssignAcceptedRoutedBroker =
+      status === "accepted" &&
+      !isBrokerRepresentationDeal(deal) &&
+      isRoutedRecipient &&
+      userId !== deal.buyer_id &&
+      userId !== deal.properties?.owner_id;
+    if (shouldAssignAcceptedRoutedBroker) {
+      updateData.broker_id = userId;
+    }
+
     const { error: updateError } = await supabaseAdmin
       .from("deals")
       .update(updateData)
@@ -159,6 +169,17 @@ export async function PATCH(request, { params }) {
     if (updateError) {
       console.error("[DEALS API] Failed to update status:", updateError);
       return NextResponse.json({ error: "Failed to update status" }, { status: 500 });
+    }
+
+    if (shouldAssignAcceptedRoutedBroker) {
+      try {
+        const drr = supabaseAdmin.from("deal_routing_recipients");
+        if (typeof drr?.delete === "function") {
+          await drr.delete().eq("deal_id", dealId).eq("recipient_type", "broker").neq("recipient_id", userId);
+        }
+      } catch (pruneErr) {
+        console.error("[DEALS API] Failed to prune non-winning routed brokers:", pruneErr);
+      }
     }
 
     if (representationState) {

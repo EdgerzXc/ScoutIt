@@ -170,11 +170,25 @@ export function exportFilename(prefix = "scoutit-leads", ext = "csv") {
 /**
  * Requests server audit authorization before releasing lead contact details.
  */
-export async function requestLeadExportAudit({ leadIds, format }) {
+export async function requestLeadExportAudit({ leadIds, format, accessToken } = {}) {
   try {
+    let token = typeof accessToken === "string" && accessToken.trim() ? accessToken.trim() : null;
+    if (!token) {
+      try {
+        const { getSession } = await import("./authClient");
+        const sessionRes = await getSession();
+        token = sessionRes?.data?.session?.access_token || null;
+      } catch {
+        token = null;
+      }
+    }
+    const headers = {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
     const res = await fetch("/api/leads/export-audit", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ leadIds, format }),
     });
     const data = await res.json().catch(() => null);

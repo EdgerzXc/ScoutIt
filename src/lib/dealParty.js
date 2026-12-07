@@ -1,3 +1,5 @@
+export { isAuthorizedDealParticipant } from "./dealParticipantAuth";
+
 export async function isRoutedDealRecipient(supabaseAdmin, dealId, userId) {
   if (!supabaseAdmin || !dealId || !userId) return false;
   try {

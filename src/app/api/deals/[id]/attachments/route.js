@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { resolveUserId } from "@/lib/serverAuth";
 import { sanitizeError } from "@/lib/sanitizeError";
 import { isRoutedDealRecipient } from "@/lib/dealParty";
+import { isAuthorizedDealParticipant } from "@/lib/dealParticipantAuth";
 import { canPostInDealStatus } from "@/lib/deals/dealStatus";
 import { verifyFileFamily } from "@/lib/fileTypeCheck";
 import { createRateLimiter } from "@/lib/rateLimit";
@@ -73,22 +74,23 @@ function decodeHexBytes(hex) {
 }
 
 async function authorizeDealParticipant(dealId, userId, { requireWritableStatus = false } = {}) {
-  const { data: deal, error: dealError } = await supabaseAdmin
+  const dealFields = "status, property_id, buyer_id, broker_id, properties(id, title, owner_id)";
+  let dealResult = await supabaseAdmin
     .from("deals")
-    .select("status, property_id, buyer_id, broker_id, properties(id, title, owner_id)")
+    .select(`${dealFields}, open_gate_inbound`)
     .eq("id", dealId)
     .single();
+  if (dealResult.error?.code === "42703") {
+    dealResult = await supabaseAdmin.from("deals").select(dealFields).eq("id", dealId).single();
+  }
+  const { data: deal, error: dealError } = dealResult;
 
   if (dealError || !deal) {
     return { ok: false, status: 404, error: "Deal not found" };
   }
 
   const isRoutedRecipient = await isRoutedDealRecipient(supabaseAdmin, dealId, userId);
-  const isParty =
-    deal.buyer_id === userId ||
-    deal.broker_id === userId ||
-    deal.properties?.owner_id === userId ||
-    isRoutedRecipient;
+  const isParty = isAuthorizedDealParticipant(deal, userId, isRoutedRecipient);
 
   if (!isParty) {
     return { ok: false, status: 403, error: "Forbidden" };
