@@ -368,11 +368,11 @@ export default function TeamManagementPanel({ currentUser = null, properties = [
                 </div>
 
                 {/* Sub-Navigation Tabs */}
-                <div className="flex items-center gap-1 overflow-x-auto scrollbar-hide border-b border-white/5 px-2">
+                <div className="grid grid-cols-2 md:flex md:items-center gap-1 border-b border-white/5 px-2">
                   <button 
                     type="button"
                     onClick={() => setActiveTab('permissions')}
-                    className={`shrink-0 md:flex-1 px-3 py-3 whitespace-nowrap text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
+                    className={`md:flex-1 px-2.5 md:px-3 py-2.5 md:py-3 whitespace-nowrap text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
                       activeTab === 'permissions' ? 'text-gold-accent border-b-2 border-gold-accent' : 'text-white/70 hover:text-white/80 border-b-2 border-transparent'
                     }`}
                   >
@@ -381,7 +381,7 @@ export default function TeamManagementPanel({ currentUser = null, properties = [
                   <button 
                     type="button"
                     onClick={() => setActiveTab('tasks')}
-                    className={`shrink-0 md:flex-1 px-3 py-3 whitespace-nowrap text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
+                    className={`md:flex-1 px-2.5 md:px-3 py-2.5 md:py-3 whitespace-nowrap text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
                       activeTab === 'tasks' ? 'text-gold-accent border-b-2 border-gold-accent' : 'text-white/70 hover:text-white/80 border-b-2 border-transparent'
                     }`}
                   >
@@ -390,7 +390,7 @@ export default function TeamManagementPanel({ currentUser = null, properties = [
                   <button
                     type="button"
                     onClick={() => setActiveTab('activity')}
-                    className={`shrink-0 md:flex-1 px-3 py-3 whitespace-nowrap text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
+                    className={`md:flex-1 px-2.5 md:px-3 py-2.5 md:py-3 whitespace-nowrap text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
                       activeTab === 'activity' ? 'text-gold-accent border-b-2 border-gold-accent' : 'text-white/70 hover:text-white/80 border-b-2 border-transparent'
                     }`}
                   >
@@ -399,7 +399,7 @@ export default function TeamManagementPanel({ currentUser = null, properties = [
                   <button
                     type="button"
                     onClick={() => setActiveTab('connections')}
-                    className={`shrink-0 md:flex-1 px-3 py-3 whitespace-nowrap text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
+                    className={`md:flex-1 px-2.5 md:px-3 py-2.5 md:py-3 whitespace-nowrap text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
                       activeTab === 'connections' ? 'text-gold-accent border-b-2 border-gold-accent' : 'text-white/70 hover:text-white/80 border-b-2 border-transparent'
                     }`}
                   >

@@ -144,7 +144,7 @@ export default function AmbientRail({ user, context = null }) {
         .ambient-rail {
           position: relative;
           width: 100%;
-          max-width: 460px;
+          max-width: 480px;
           min-width: 0;
           min-height: 44px;
           padding: 4px 10px 5px;
@@ -212,7 +212,7 @@ export default function AmbientRail({ user, context = null }) {
           font-family: var(--font-mono);
           font-size: 12px;
           font-weight: 700;
-          letter-spacing: .09em;
+          letter-spacing: .06em;
           line-height: 1.3;
           color: var(--text-secondary);
           text-shadow: none;

@@ -1186,7 +1186,7 @@ export default function MissionControlMode() {
                     </h3>
                     <p className="text-[12px] text-text-secondary font-mono tracking-widest uppercase mt-1">Makati CBD vs BGC · illustrative (live data connects at launch)</p>
                   </div>
-                  <select aria-label="Chart metric" className="min-h-11 bg-black/50 border border-white/10 text-base md:text-xs text-white rounded px-2 py-1 outline-none focus:border-gold-accent transition">
+                  <select aria-label="Chart metric" className="shrink-0 whitespace-nowrap min-h-11 bg-black/50 border border-white/10 text-base md:text-xs text-white rounded px-2 py-1 outline-none focus:border-gold-accent transition">
                     <option>Yield (%)</option>
                     <option>Price / sqm</option>
                   </select>

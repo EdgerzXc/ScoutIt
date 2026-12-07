@@ -172,7 +172,8 @@ html.lite-mode .dashboard-lens-motion .card-atmosphere-gold::after {
 /* The workspace keeps its role controls and uses the same information rail as
    the public header. The selected forecast city is explicit and changeable. */
 .dashboard-ambient-strip {
-  display: inline-flex;
+  display: flex;
+  width: 100%;
   align-items: center;
   justify-content: center;
   gap: 10px;
@@ -180,7 +181,9 @@ html.lite-mode .dashboard-lens-motion .card-atmosphere-gold::after {
 }
 
 .dashboard-ambient-rail {
-  width: min(460px, 100%);
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 480px;
   min-width: 0;
 }
 
