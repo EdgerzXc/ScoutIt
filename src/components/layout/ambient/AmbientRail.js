@@ -147,7 +147,7 @@ export default function AmbientRail({ user, context = null }) {
           max-width: 480px;
           min-width: 0;
           min-height: 44px;
-          padding: 4px 10px 5px;
+          padding: 4px 8px 5px;
           display: flex;
           flex-direction: column;
           justify-content: center;
@@ -171,7 +171,7 @@ export default function AmbientRail({ user, context = null }) {
         .ambient-content {
           width: 100%;
           display: grid;
-          grid-template-columns: 24px minmax(0, 1fr) 24px;
+          grid-template-columns: 20px minmax(0, 1fr) 20px;
           align-items: center;
           justify-items: center;
         }
@@ -212,7 +212,7 @@ export default function AmbientRail({ user, context = null }) {
           font-family: var(--font-mono);
           font-size: 12px;
           font-weight: 700;
-          letter-spacing: .06em;
+          letter-spacing: .04em;
           line-height: 1.3;
           color: var(--text-secondary);
           text-shadow: none;
@@ -228,7 +228,7 @@ export default function AmbientRail({ user, context = null }) {
         .ambient-token + .ambient-token::before {
           content: "\\00B7";
           flex: 0 0 auto;
-          margin: 0 .48em;
+          margin: 0 .35em;
           color: rgba(var(--accent-rgb),.42);
         }
         .ambient-token-context { color: var(--text-primary); }
@@ -261,8 +261,8 @@ export default function AmbientRail({ user, context = null }) {
             0 6px 22px rgba(var(--bg-rgb), .08);
         }
         .ambient-nav {
-          width: 24px;
-          height: 24px;
+          width: 20px;
+          height: 20px;
           padding: 0;
           display: flex;
           align-items: center;

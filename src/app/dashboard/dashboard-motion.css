@@ -176,7 +176,7 @@ html.lite-mode .dashboard-lens-motion .card-atmosphere-gold::after {
   width: 100%;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -215,6 +215,12 @@ html.lite-mode .dashboard-lens-motion .card-atmosphere-gold::after {
 .dashboard-ambient-city select:focus-visible {
   outline: 2px solid var(--accent-bright);
   outline-offset: 2px;
+}
+
+@media (min-width: 521px) and (max-width: 1599px) {
+  .dashboard-ambient-city span {
+    display: none;
+  }
 }
 
 @media (max-width: 520px) {
