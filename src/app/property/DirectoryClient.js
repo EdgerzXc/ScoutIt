@@ -26,7 +26,20 @@ const ComparisonMatrix = dynamic(() => import("@/components/property/ComparisonM
 import { motion, AnimatePresence } from "framer-motion";
 import "./property.css";
 import { loadPublicCatalog } from "../../lib/cms/publicCatalog";
-import { matchesPropertyCategory, matchesUnitCategory, getAdaptivePriceBands, unitCategoryLabel } from "@/lib/unitCategory";
+import { matchesPropertyCategory, matchesUnitCategory, getAdaptivePriceBands, unitCategoryLabel, LISTING_PURPOSES, LISTING_PURPOSE_LABELS } from "@/lib/unitCategory";
+import {
+  parsePriceAmount,
+  parseNumericInput,
+  formatCompactPhp,
+  getCandidatePrices,
+  getPropertyFloorSqm,
+  getPropertyCapacity,
+  matchesListingPurposes,
+  SIZE_PRESETS,
+  SORT_OPTIONS,
+  sortDirectoryBuildings,
+  sortDirectoryUnits,
+} from "@/lib/directoryFilters";
 import { isBuildingShell } from "@/lib/buildingShell";
 import { useSimpleMode } from "@/hooks/useSimpleMode";
 import { directorySecondaryCollapsed } from "@/lib/simpleModeSurfaces";
@@ -124,9 +137,7 @@ function getCardSpecBadges(p) {
 // Used solely to bucket a listing into a qualitative band. NEVER rendered —
 // money is "Your Move" only (compliance).
 function parsePrice(str) {
-  if (!str) return null;
-  const m = String(str).replace(/,/g, "").match(/\d+(\.\d+)?/);
-  return m ? Number(m[0]) : null;
+  return parsePriceAmount(str);
 }
 
 // Qualitative price bands. Thresholds (PHP) are internal filter logic; only the
@@ -247,16 +258,29 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
   const [centerLng, setCenterLng] = useState(121.0215);
   const [centerLat, setCenterLat] = useState(14.5547);
 
-  // Price Band State — qualitative tiers only (adaptive to selected sectors).
-  // No monetary amounts are ever displayed; thresholds live in code for filtering.
+  // Price Range & Band State (adaptive presets + custom Min/Max PHP range).
   const [selectedPriceBands, setSelectedPriceBands] = useState([]);
+  const [priceMinInput, setPriceMinInput] = useState("");
+  const [priceMaxInput, setPriceMaxInput] = useState("");
   const activePriceBands = useMemo(() => getAdaptivePriceBands(selectedSectors), [selectedSectors]);
+
+  // Size (sqm), Deal Type, Capacity, Media/Units & Sort States
+  const [selectedPurposes, setSelectedPurposes] = useState([]);
+  const [sqmMinInput, setSqmMinInput] = useState("");
+  const [sqmMaxInput, setSqmMaxInput] = useState("");
+  const [minCapacityInput, setMinCapacityInput] = useState("");
+  const [onlyWithUnits, setOnlyWithUnits] = useState(false);
+  const [onlyWithPhotos, setOnlyWithPhotos] = useState(false);
+  const [sortBy, setSortBy] = useState("default");
 
   // Collapsible panels state
   const [openFilters, setOpenFilters] = useState({
     sectors: true,
     prices: true,
+    purpose: true,
     locations: true,
+    size: false,
+    quick: false,
     aesthetics: false,
     buildingGrades: true,
   });
@@ -293,15 +317,45 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
     }
   }, [initialType]);
 
+  const showCapacityFilter = selectedSectors.some(
+    (s) => s === "Restaurants" || s === "Venues/Events" || s === "Hospitality"
+  );
+
+  const rawPriceMin = parseNumericInput(priceMinInput);
+  const rawPriceMax = parseNumericInput(priceMaxInput);
+  const [priceMin, priceMax] =
+    rawPriceMin !== null && rawPriceMax !== null && rawPriceMin > rawPriceMax
+      ? [rawPriceMax, rawPriceMin]
+      : [rawPriceMin, rawPriceMax];
+
+  const rawSqmMin = parseNumericInput(sqmMinInput);
+  const rawSqmMax = parseNumericInput(sqmMaxInput);
+  const [sqmMin, sqmMax] =
+    rawSqmMin !== null && rawSqmMax !== null && rawSqmMin > rawSqmMax
+      ? [rawSqmMax, rawSqmMin]
+      : [rawSqmMin, rawSqmMax];
+
+  const parsedMinCapacity = parseNumericInput(minCapacityInput);
+  const minCapacity = showCapacityFilter ? parsedMinCapacity : null;
+
   const resetAllFilters = () => {
     setSelectedSectors([]);
     setSelectedLocations([]);
     setSelectedAesthetics([]);
     setSelectedPriceBands([]);
+    setPriceMinInput("");
+    setPriceMaxInput("");
+    setSelectedPurposes([]);
+    setSqmMinInput("");
+    setSqmMaxInput("");
+    setMinCapacityInput("");
+    setOnlyWithUnits(false);
+    setOnlyWithPhotos(false);
     setSelectedBuildingGrades([]);
     setSelectedBeds([]);
     setSearchQuery("");
     setRadius("any");
+    setSortBy("default");
   };
 
   const activeFilterCount = useMemo(() => {
@@ -310,6 +364,12 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
     count += selectedLocations.length;
     count += selectedAesthetics.length;
     count += selectedPriceBands.length;
+    if (priceMin !== null || priceMax !== null) count += 1;
+    count += selectedPurposes.length;
+    if (sqmMin !== null || sqmMax !== null) count += 1;
+    if (minCapacity !== null) count += 1;
+    if (onlyWithUnits) count += 1;
+    if (onlyWithPhotos) count += 1;
     count += selectedBuildingGrades.length;
     count += selectedBeds.length;
     if (radius && radius !== "any") count += 1;
@@ -319,6 +379,14 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
     selectedLocations,
     selectedAesthetics,
     selectedPriceBands,
+    priceMin,
+    priceMax,
+    selectedPurposes,
+    sqmMin,
+    sqmMax,
+    minCapacity,
+    onlyWithUnits,
+    onlyWithPhotos,
     selectedBuildingGrades,
     selectedBeds,
     radius,
@@ -449,9 +517,29 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
     return c;
   };
 
-  // Compile filter choices dynamically based on loaded property options
+  // Compile filter choices & live counts dynamically based on loaded property options
   const sectors = ["Residential", "Commercial", "STR", "Hospitality", "Restaurants", "Venues/Events"];
-  const locations = Array.from(new Set(rawProperties.map(p => normalizeCity(p.city)).filter(Boolean)));
+  const sectorCounts = useMemo(() => {
+    const counts = {};
+    for (const sec of sectors) {
+      counts[sec] = rawProperties.filter((p) => !isBuildingShell(p) && matchesPropertyCategory(p, [sec])).length;
+    }
+    return counts;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawProperties]);
+
+  const locationCounts = useMemo(() => {
+    const counts = {};
+    for (const p of rawProperties) {
+      if (isBuildingShell(p)) continue;
+      const city = normalizeCity(p.city);
+      if (!city) continue;
+      counts[city] = (counts[city] || 0) + 1;
+    }
+    return counts;
+  }, [rawProperties]);
+
+  const locations = Object.keys(locationCounts).sort((a, b) => a.localeCompare(b));
   const aesthetics = Array.from(new Set(rawProperties.map(p => p.aestheticTag).filter(Boolean)));
   const buildingGrades = Array.from(new Set(rawProperties.filter(p => p.spaceCategory === "Commercial").map(p => p.cat?.commercial?.buildingGrade).filter(Boolean)));
   const bedOptions = ["1", "2", "3", "4+"];
@@ -480,23 +568,50 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
     if (selectedAesthetics.length > 0 && !selectedAesthetics.includes(p.aestheticTag)) {
       return false;
     }
-    // Price Band filter — buckets by internal price magnitude; no amounts shown.
-    if (selectedPriceBands.length > 0) {
-      const candidatePrices = [];
-      const pPrice = parsePrice(p.listed_price);
-      if (pPrice !== null) candidatePrices.push(pPrice);
-      const units = Array.isArray(p.units_inventory) ? p.units_inventory : [];
-      units.forEach((u) => {
-        if (selectedSectors.length > 0 && !matchesUnitCategory(u, p, selectedSectors)) return;
-        const unitPrice = parsePrice(u?.details?.nightly_rate) ?? parsePrice(u?.price);
-        if (unitPrice !== null) candidatePrices.push(unitPrice);
-      });
+    // Deal Type filter (Lease, Sale, Short Stay, Flex)
+    if (selectedPurposes.length > 0 && !matchesListingPurposes(p, selectedPurposes)) {
+      return false;
+    }
+    // Custom Price Range & Price Band presets
+    if (selectedPriceBands.length > 0 || priceMin !== null || priceMax !== null) {
+      const candidatePrices = getCandidatePrices(p, selectedSectors, matchesUnitCategory);
       if (candidatePrices.length === 0) return false;
-      const inBand = selectedPriceBands.some(label => {
-        const band = activePriceBands.find(b => b.label === label);
-        return band && candidatePrices.some((priceVal) => priceVal >= band.min && priceVal < band.max);
-      });
-      if (!inBand) return false;
+
+      if (selectedPriceBands.length > 0) {
+        const inBand = selectedPriceBands.some(label => {
+          const band = activePriceBands.find(b => b.label === label);
+          return band && candidatePrices.some((priceVal) => priceVal >= band.min && priceVal < band.max);
+        });
+        if (!inBand) return false;
+      }
+
+      if (priceMin !== null || priceMax !== null) {
+        const inRange = candidatePrices.some((priceVal) => {
+          if (priceMin !== null && priceVal < priceMin) return false;
+          if (priceMax !== null && priceVal > priceMax) return false;
+          return true;
+        });
+        if (!inRange) return false;
+      }
+    }
+    // Floor Area (sqm) range
+    if (sqmMin !== null || sqmMax !== null) {
+      const sqm = getPropertyFloorSqm(p);
+      if (sqm === null) return false;
+      if (sqmMin !== null && sqm < sqmMin) return false;
+      if (sqmMax !== null && sqm > sqmMax) return false;
+    }
+    // Capacity filter (Restaurants, Venues/Events, Hospitality)
+    if (minCapacity !== null) {
+      const cap = getPropertyCapacity(p);
+      if (cap === null || cap < minCapacity) return false;
+    }
+    // More Filters: Has available units / Has photos
+    if (onlyWithUnits && !(Array.isArray(p.units_inventory) && p.units_inventory.length > 0)) {
+      return false;
+    }
+    if (onlyWithPhotos && !p.image) {
+      return false;
     }
     // Polymorphic filter: Building Grade (Commercial)
     if (selectedSectors.includes("Commercial") && selectedBuildingGrades.length > 0) {
@@ -528,8 +643,16 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
     selectedSectors,
     selectedLocations,
     selectedAesthetics,
+    selectedPurposes,
     selectedPriceBands,
     activePriceBands,
+    priceMin,
+    priceMax,
+    sqmMin,
+    sqmMax,
+    minCapacity,
+    onlyWithUnits,
+    onlyWithPhotos,
     selectedBuildingGrades,
     selectedBeds,
     searchQuery,
@@ -542,8 +665,8 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
     [rawProperties]
   );
   const visibleBuildings = useMemo(
-    () => filteredProperties.filter((p) => !isBuildingShell(p)),
-    [filteredProperties]
+    () => sortDirectoryBuildings(filteredProperties.filter((p) => !isBuildingShell(p)), sortBy),
+    [filteredProperties, sortBy]
   );
 
   // Flattened Units collection for Unit-level Discovery (A-154)
@@ -555,6 +678,29 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
         if (selectedSectors.length > 0 && !matchesUnitCategory(u, p, selectedSectors)) {
           return;
         }
+        if (selectedPurposes.length > 0) {
+          const uHasPurpose = Boolean(u?.listing_purpose || u?.listingPurpose || u?.unit_category || u?.unitCategory);
+          const purposeSource = uHasPurpose
+            ? { units_inventory: [u], spaceCategory: p.spaceCategory }
+            : p;
+          if (!matchesListingPurposes(purposeSource, selectedPurposes)) return;
+        }
+        if (priceMin !== null || priceMax !== null) {
+          const uPrice = parsePrice(u?.details?.nightly_rate) ?? parsePrice(u?.price) ?? parsePrice(p.listed_price);
+          if (uPrice === null) return;
+          if (priceMin !== null && uPrice < priceMin) return;
+          if (priceMax !== null && uPrice > priceMax) return;
+        }
+        if (sqmMin !== null || sqmMax !== null) {
+          const uSqm = parsePrice(u?.size ?? u?.floor_sqm) ?? getPropertyFloorSqm(p);
+          if (uSqm === null) return;
+          if (sqmMin !== null && uSqm < sqmMin) return;
+          if (sqmMax !== null && uSqm > sqmMax) return;
+        }
+        if (onlyWithPhotos) {
+          const unitPhoto = (Array.isArray(u.photos) && u.photos.length > 0 ? u.photos[0] : (u.image || u.photo)) || p.image;
+          if (!unitPhoto) return;
+        }
         list.push({
           parent: p,
           unit: u,
@@ -562,8 +708,8 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
         });
       });
     });
-    return list;
-  }, [filteredProperties, selectedSectors]);
+    return sortDirectoryUnits(list, sortBy);
+  }, [filteredProperties, selectedSectors, selectedPurposes, priceMin, priceMax, sqmMin, sqmMax, onlyWithPhotos, sortBy]);
 
   // Compile Dynamic "Neighborhood Intel" Sidebar Widget
   const getWidgetArticles = () => {
@@ -594,7 +740,7 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
 
   const renderFilterSections = () => (
     <>
-      {/* Filter Section: Sectors */}
+      {/* Filter Section: Space Type */}
       <div className="filter-card">
         <button
           type="button"
@@ -602,7 +748,7 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
           onClick={() => toggleFilterSection("sectors")}
           aria-expanded={openFilters.sectors}
         >
-          <span>Sectors</span>
+          <span>Space Type</span>
           <span className={`filter-chevron ${openFilters.sectors ? "open" : ""}`}>▼</span>
         </button>
         {openFilters.sectors && (
@@ -616,6 +762,7 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                   onChange={() => handleCheckboxChange(sec, selectedSectors, setSelectedSectors)}
                 />
                 <span>{sec}</span>
+                <span className="filter-count-pill">{sectorCounts[sec] || 0}</span>
               </label>
             ))}
           </div>
@@ -675,7 +822,37 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
         </div>
       )}
 
-      {/* Filter Section: Price Band — qualitative tiers only, NO peso amounts */}
+      {/* Polymorphic Filter: Min Guests / Seats (Restaurants, Venues/Events, Hospitality) */}
+      {showCapacityFilter && (
+        <div className="filter-card animate-[fadeIn_0.3s_ease-out]">
+          <div className="filter-options" style={{ paddingTop: "14px" }}>
+            <span className="filter-range-label">Min Guests / Seats</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              className="filter-range-input"
+              placeholder="e.g. 100"
+              value={minCapacityInput}
+              onChange={(e) => setMinCapacityInput(e.target.value)}
+              aria-label="Minimum guest or seat capacity"
+            />
+            <div className="filter-preset-grid">
+              {["50", "150", "300"].map((cap) => (
+                <button
+                  key={cap}
+                  type="button"
+                  className={`filter-preset-pill ${minCapacityInput.trim() === cap ? "active" : ""}`}
+                  onClick={() => setMinCapacityInput(minCapacityInput.trim() === cap ? "" : cap)}
+                >
+                  {cap}+
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Filter Section: Price Range (Min/Max PHP inputs + quick qualitative bands) */}
       <div className="filter-card">
         <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
           <button
@@ -685,17 +862,17 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
             aria-expanded={openFilters.prices}
             style={{ width: "auto", paddingRight: "8px" }}
           >
-            <span>Price Band</span>
+            <span>Price Range</span>
           </button>
           <div onClick={(e) => e.stopPropagation()} style={{ display: "flex", alignItems: "center" }}>
-            <InfoTip tipId="priceBands" label="About price bands" />
+            <InfoTip tipId="priceBands" label="About price ranges" />
           </div>
           <button
             type="button"
             className="filter-trigger"
             onClick={() => toggleFilterSection("prices")}
             aria-expanded={openFilters.prices}
-            aria-label="Toggle price band filter"
+            aria-label="Toggle price range filter"
             style={{ flex: 1, justifyContent: "flex-end", paddingLeft: "8px" }}
           >
             <span className={`filter-chevron ${openFilters.prices ? "open" : ""}`}>▼</span>
@@ -703,8 +880,40 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
         </div>
         {openFilters.prices && (
           <div className="filter-options">
+            <div className="filter-range-row">
+              <label className="filter-range-field">
+                <span className="filter-range-label">Min ₱</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className="filter-range-input"
+                  placeholder="e.g. 50k"
+                  title="Enter minimum budget in PHP (supports 50k or 5M)"
+                  value={priceMinInput}
+                  onChange={(e) => setPriceMinInput(e.target.value)}
+                  aria-label="Minimum price in PHP"
+                />
+              </label>
+              <label className="filter-range-field">
+                <span className="filter-range-label">Max ₱</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className="filter-range-input"
+                  placeholder="e.g. 5M"
+                  title="Enter maximum budget in PHP (supports 50k or 5M)"
+                  value={priceMaxInput}
+                  onChange={(e) => setPriceMaxInput(e.target.value)}
+                  aria-label="Maximum price in PHP"
+                />
+              </label>
+            </div>
             {activePriceBands.map((band) => (
-              <label key={band.label} className="filter-checkbox-label">
+              <label
+                key={band.label}
+                className="filter-checkbox-label"
+                title="Quick budget tier preset"
+              >
                 <input
                   type="checkbox"
                   className="filter-checkbox"
@@ -714,6 +923,39 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                 <span>{band.label}</span>
               </label>
             ))}
+          </div>
+        )}
+      </div>
+
+      {/* Filter Section: Deal Type */}
+      <div className="filter-card">
+        <button
+          type="button"
+          className="filter-trigger"
+          onClick={() => toggleFilterSection("purpose")}
+          aria-expanded={openFilters.purpose}
+        >
+          <span>Deal Type</span>
+          <span className={`filter-chevron ${openFilters.purpose ? "open" : ""}`}>▼</span>
+        </button>
+        {openFilters.purpose && (
+          <div className="filter-options">
+            <div className="filter-preset-grid">
+              {LISTING_PURPOSES.map((purpose) => {
+                const active = selectedPurposes.includes(purpose);
+                return (
+                  <button
+                    key={purpose}
+                    type="button"
+                    aria-pressed={active}
+                    className={`filter-preset-pill ${active ? "active" : ""}`}
+                    onClick={() => handleCheckboxChange(purpose, selectedPurposes, setSelectedPurposes)}
+                  >
+                    {LISTING_PURPOSE_LABELS[purpose] || purpose}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
@@ -740,39 +982,143 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                   onChange={() => handleCheckboxChange(loc, selectedLocations, setSelectedLocations)}
                 />
                 <span>{loc}</span>
+                <span className="filter-count-pill">{locationCounts[loc] || 0}</span>
               </label>
             ))}
           </div>
         )}
       </div>
 
-      {/* Filter Section: Aesthetics */}
+      {/* Filter Section: Size (sqm) */}
       <div className="filter-card">
         <button
           type="button"
           className="filter-trigger"
-          onClick={() => toggleFilterSection("aesthetics")}
-          aria-expanded={openFilters.aesthetics}
+          onClick={() => toggleFilterSection("size")}
+          aria-expanded={openFilters.size}
         >
-          <span>Aesthetics</span>
-          <span className={`filter-chevron ${openFilters.aesthetics ? "open" : ""}`}>▼</span>
+          <span>Size (sqm)</span>
+          <span className={`filter-chevron ${openFilters.size ? "open" : ""}`}>▼</span>
         </button>
-        {openFilters.aesthetics && (
+        {openFilters.size && (
           <div className="filter-options">
-            {aesthetics.map((aes) => (
-              <label key={aes} className="filter-checkbox-label">
+            <div className="filter-range-row">
+              <label className="filter-range-field">
+                <span className="filter-range-label">Min sqm</span>
                 <input
-                  type="checkbox"
-                  className="filter-checkbox"
-                  checked={selectedAesthetics.includes(aes)}
-                  onChange={() => handleCheckboxChange(aes, selectedAesthetics, setSelectedAesthetics)}
+                  type="text"
+                  inputMode="numeric"
+                  className="filter-range-input"
+                  placeholder="0"
+                  value={sqmMinInput}
+                  onChange={(e) => setSqmMinInput(e.target.value)}
+                  aria-label="Minimum floor area in sqm"
                 />
-                <span>{aes}</span>
               </label>
-            ))}
+              <label className="filter-range-field">
+                <span className="filter-range-label">Max sqm</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  className="filter-range-input"
+                  placeholder="Any"
+                  value={sqmMaxInput}
+                  onChange={(e) => setSqmMaxInput(e.target.value)}
+                  aria-label="Maximum floor area in sqm"
+                />
+              </label>
+            </div>
+            <div className="filter-preset-grid">
+              {SIZE_PRESETS.map((preset) => {
+                const active = sqmMinInput.trim() === preset.min && sqmMaxInput.trim() === preset.max;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`filter-preset-pill ${active ? "active" : ""}`}
+                    onClick={() => {
+                      if (active) {
+                        setSqmMinInput("");
+                        setSqmMaxInput("");
+                      } else {
+                        setSqmMinInput(preset.min);
+                        setSqmMaxInput(preset.max);
+                      }
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
+
+      {/* Filter Section: More Filters */}
+      <div className="filter-card">
+        <button
+          type="button"
+          className="filter-trigger"
+          onClick={() => toggleFilterSection("quick")}
+          aria-expanded={openFilters.quick}
+        >
+          <span>More Filters</span>
+          <span className={`filter-chevron ${openFilters.quick ? "open" : ""}`}>▼</span>
+        </button>
+        {openFilters.quick && (
+          <div className="filter-options">
+            <label className="filter-checkbox-label">
+              <input
+                type="checkbox"
+                className="filter-checkbox"
+                checked={onlyWithUnits}
+                onChange={(e) => setOnlyWithUnits(e.target.checked)}
+              />
+              <span>Has available units</span>
+            </label>
+            <label className="filter-checkbox-label">
+              <input
+                type="checkbox"
+                className="filter-checkbox"
+                checked={onlyWithPhotos}
+                onChange={(e) => setOnlyWithPhotos(e.target.checked)}
+              />
+              <span>Has photos</span>
+            </label>
+          </div>
+        )}
+      </div>
+
+      {/* Filter Section: Style (only shown if aesthetic tags exist) */}
+      {aesthetics.length > 0 && (
+        <div className="filter-card">
+          <button
+            type="button"
+            className="filter-trigger"
+            onClick={() => toggleFilterSection("aesthetics")}
+            aria-expanded={openFilters.aesthetics}
+          >
+            <span>Style</span>
+            <span className={`filter-chevron ${openFilters.aesthetics ? "open" : ""}`}>▼</span>
+          </button>
+          {openFilters.aesthetics && (
+            <div className="filter-options">
+              {aesthetics.map((aes) => (
+                <label key={aes} className="filter-checkbox-label">
+                  <input
+                    type="checkbox"
+                    className="filter-checkbox"
+                    checked={selectedAesthetics.includes(aes)}
+                    onChange={() => handleCheckboxChange(aes, selectedAesthetics, setSelectedAesthetics)}
+                  />
+                  <span>{aes}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 
@@ -978,9 +1324,24 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                     <span>Suites &amp; Stays</span>
                   </button>
                 </div>
-                <span className="granularity-count">
-                  {granularity === "buildings" ? `${visibleBuildings.length} spaces` : `${flattenedUnits.length} units`}
-                </span>
+                <div className="granularity-meta">
+                  <span className="granularity-count">
+                    {granularity === "buildings" ? `${visibleBuildings.length} spaces` : `${flattenedUnits.length} units`}
+                  </span>
+                  <select
+                    className="directory-sort-select"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    aria-label="Sort spaces"
+                    title="Sort visible results"
+                  >
+                    {SORT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="search-wrapper" data-scoutit-guide="scoutit-discover-search">
@@ -1054,6 +1415,26 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                       <span className="active-filter-chip-remove" aria-hidden="true">✕</span>
                     </button>
                   ))}
+                  {(priceMin !== null || priceMax !== null) && (
+                    <button
+                      type="button"
+                      className="active-filter-chip"
+                      onClick={() => {
+                        setPriceMinInput("");
+                        setPriceMaxInput("");
+                      }}
+                      title="Remove custom price range"
+                    >
+                      <span>
+                        {priceMin !== null && priceMax !== null
+                          ? `${formatCompactPhp(priceMin)} - ${formatCompactPhp(priceMax)}`
+                          : priceMin !== null
+                            ? `Min ${formatCompactPhp(priceMin)}`
+                            : `Up to ${formatCompactPhp(priceMax)}`}
+                      </span>
+                      <span className="active-filter-chip-remove" aria-hidden="true">✕</span>
+                    </button>
+                  )}
                   {selectedPriceBands.map((band) => (
                     <button
                       key={`band-${band}`}
@@ -1066,6 +1447,71 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                       <span className="active-filter-chip-remove" aria-hidden="true">✕</span>
                     </button>
                   ))}
+                  {selectedPurposes.map((purpose) => (
+                    <button
+                      key={`purpose-${purpose}`}
+                      type="button"
+                      className="active-filter-chip"
+                      onClick={() => setSelectedPurposes((prev) => prev.filter((p) => p !== purpose))}
+                      title={`Remove ${LISTING_PURPOSE_LABELS[purpose] || purpose} filter`}
+                    >
+                      <span>{LISTING_PURPOSE_LABELS[purpose] || purpose}</span>
+                      <span className="active-filter-chip-remove" aria-hidden="true">✕</span>
+                    </button>
+                  ))}
+                  {(sqmMin !== null || sqmMax !== null) && (
+                    <button
+                      type="button"
+                      className="active-filter-chip"
+                      onClick={() => {
+                        setSqmMinInput("");
+                        setSqmMaxInput("");
+                      }}
+                      title="Remove size filter"
+                    >
+                      <span>
+                        {sqmMin !== null && sqmMax !== null
+                          ? `${sqmMin}-${sqmMax} sqm`
+                          : sqmMin !== null
+                            ? `${sqmMin}+ sqm`
+                            : `Under ${sqmMax} sqm`}
+                      </span>
+                      <span className="active-filter-chip-remove" aria-hidden="true">✕</span>
+                    </button>
+                  )}
+                  {minCapacity !== null && (
+                    <button
+                      type="button"
+                      className="active-filter-chip"
+                      onClick={() => setMinCapacityInput("")}
+                      title="Remove minimum guest capacity filter"
+                    >
+                      <span>{minCapacity}+ guests</span>
+                      <span className="active-filter-chip-remove" aria-hidden="true">✕</span>
+                    </button>
+                  )}
+                  {onlyWithUnits && (
+                    <button
+                      type="button"
+                      className="active-filter-chip"
+                      onClick={() => setOnlyWithUnits(false)}
+                      title="Remove available units filter"
+                    >
+                      <span>Has Units</span>
+                      <span className="active-filter-chip-remove" aria-hidden="true">✕</span>
+                    </button>
+                  )}
+                  {onlyWithPhotos && (
+                    <button
+                      type="button"
+                      className="active-filter-chip"
+                      onClick={() => setOnlyWithPhotos(false)}
+                      title="Remove photos filter"
+                    >
+                      <span>Has Photos</span>
+                      <span className="active-filter-chip-remove" aria-hidden="true">✕</span>
+                    </button>
+                  )}
                   {selectedBuildingGrades.map((bg) => (
                     <button
                       key={`bg-${bg}`}
