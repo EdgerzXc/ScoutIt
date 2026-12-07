@@ -46,59 +46,59 @@ const SOCIAL_LINKS = [
 
 const FOOTER_SECTIONS = [
   {
-    title: "Catalog & Spaces",
+    title: "Browse Spaces",
     links: [
-      { label: "Space Catalog", href: "/property" },
-      { label: "Commercial & Offices", href: "/property?type=Commercial" },
-      { label: "Luxury Residences", href: "/property?type=Residential" },
-      { label: "Restaurants & F&B", href: "/property?type=Restaurants" },
+      { label: "All Spaces", href: "/property" },
+      { label: "Offices & Commercial", href: "/property?type=Commercial" },
+      { label: "Homes & Condos", href: "/property?type=Residential" },
+      { label: "Restaurants & Retail", href: "/property?type=Restaurants" },
       { label: "Event Venues", href: "/property?type=Venues" },
-      { label: "STR & Stays", href: "/property?type=STR" },
-      { label: "Hospitality", href: "/property?type=Hospitality" },
+      { label: "Short-Term Stays", href: "/property?type=STR" },
+      { label: "Hotels & Resorts", href: "/property?type=Hospitality" },
     ],
   },
   {
-    title: "Community & Signals",
+    title: "Market & Posts",
     links: [
-      { label: "Stratosphere Radar", href: "/stratosphere" },
-      { label: "Community Signals", href: "/stratosphere?view=radar" },
-      { label: "Post a Demand Signal", href: "/stratosphere?action=post" },
-      { label: "Market Intel Briefings", href: "/intel" },
-      { label: "6-Layer Descent", href: "/descent" },
-      { label: "Your Board", href: "/wishlist" },
+      { label: "Market Feed", href: "/stratosphere", tooltip: "Live local market activity and updates" },
+      { label: "Live Requests", href: "/stratosphere?view=radar", tooltip: "See what buyers and tenants are looking for" },
+      { label: "Post a Request", href: "/stratosphere?action=post", tooltip: "Share a space need or listing update" },
+      { label: "Market Articles", href: "/intel", tooltip: "Property briefings and district guides" },
+      { label: "Explore by Layer", href: "/descent", tooltip: "Step through ScoutIt's 6 platform layers" },
+      { label: "Saved Spaces", href: "/wishlist", tooltip: "Your bookmarked spaces and comparisons" },
     ],
   },
   {
-    title: "Professional Roster",
+    title: "Trusted Pros",
     links: [
       { label: "Licensed Brokers", href: "/brokers" },
-      { label: "Spatial Photographers", href: "/photographers" },
-      { label: "Area Researchers", href: "/researchers" },
+      { label: "Photographers", href: "/photographers", tooltip: "Space and 3D tour photographers" },
+      { label: "Market Researchers", href: "/researchers" },
       { label: "Event Planners", href: "/event-planners" },
-      { label: "Pioneer Badges", href: "/badges" },
-      { label: "Connects & Pricing", href: "/pricing" },
+      { label: "Verified Badges", href: "/badges", tooltip: "How ScoutIt badges and credentials work" },
+      { label: "Plans & Pricing", href: "/pricing", tooltip: "Subscriptions and Connects pricing" },
     ],
   },
   {
-    title: "Ecosystem & Company",
+    title: "Company & Help",
     links: [
       { label: "About ScoutIt", href: "/about" },
-      { label: "Platform Tour & Guide", href: "/platform-tour" },
-      { label: "Owner Publishing Guide", href: "/tutorials/owner-publish" },
-      { label: "Enterprise Solutions", href: "/enterprise" },
-      { label: "Workspace Dashboard", href: "/dashboard" },
-      { label: "Contact & Support", href: "/contact?topic=support" },
+      { label: "How It Works", href: "/platform-tour", tooltip: "Guided walkthrough of ScoutIt" },
+      { label: "How to List a Space", href: "/tutorials/owner-publish", tooltip: "Step-by-step guide for property owners" },
+      { label: "Enterprise", href: "/enterprise", tooltip: "Tools for multi-property teams" },
+      { label: "Your Workspace", href: "/dashboard", tooltip: "Manage listings, messages, and saved spaces" },
+      { label: "Contact & Help", href: "/contact?topic=support", tooltip: "Reach ScoutIt support" },
     ],
   },
 ];
 
 const QUICK_LANES = [
-  { label: "CATALOG", href: "/property" },
-  { label: "SIGNALS", href: "/stratosphere?view=radar" },
-  { label: "INTEL", href: "/intel" },
-  { label: "ROSTER", href: "/brokers" },
-  { label: "BOARD", href: "/wishlist" },
-  { label: "DASH", href: "/dashboard" },
+  { label: "Spaces", href: "/property", tooltip: "Browse all properties and spaces" },
+  { label: "Updates", href: "/stratosphere?view=radar", tooltip: "Live market posts and property requests" },
+  { label: "Articles", href: "/intel", tooltip: "Market reports and district guides" },
+  { label: "Brokers", href: "/brokers", tooltip: "Find licensed real estate brokers" },
+  { label: "Saved", href: "/wishlist", tooltip: "View your saved spaces" },
+  { label: "Workspace", href: "/dashboard", tooltip: "Open your personal dashboard" },
 ];
 
 export default function Footer() {
@@ -109,15 +109,15 @@ export default function Footer() {
         <div className="footer-branding">
           <ScoutItWordmark href="/" className="footer-brand" leading={<ScoutItMark />} />
           <p className="footer-tagline">
-            Space intelligence for the Philippines. Clear property briefings, local signals, and direct connections.
+            Space intelligence for the Philippines. Clear property listings, local market updates, and direct connections.
           </p>
 
-          {/* Quick fast-track navigation for mobile and desktop */}
-          <div className="footer-quick-bar" aria-label="Quick directory shortcuts">
-            <span className="quick-bar-label">FAST LANES:</span>
+          {/* Quick links for 1-tap navigation on mobile and desktop */}
+          <div className="footer-quick-bar" aria-label="Quick navigation links">
+            <span className="quick-bar-label">QUICK LINKS</span>
             <div className="quick-bar-track">
               {QUICK_LANES.map((lane) => (
-                <Link key={lane.label} href={lane.href} className="quick-bar-chip">
+                <Link key={lane.label} href={lane.href} title={lane.tooltip} className="quick-bar-chip">
                   {lane.label}
                 </Link>
               ))}
@@ -151,11 +151,11 @@ export default function Footer() {
               <h2>{section.title}</h2>
               {section.links.map((link) =>
                 link.isExternal ? (
-                  <a key={link.label} href={link.href}>
+                  <a key={link.label} href={link.href} title={link.tooltip}>
                     {link.label}
                   </a>
                 ) : (
-                  <Link key={link.label} href={link.href}>
+                  <Link key={link.label} href={link.href} title={link.tooltip}>
                     <span>{link.label}</span>
                   </Link>
                 )

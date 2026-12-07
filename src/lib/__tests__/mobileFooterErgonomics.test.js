@@ -7,9 +7,9 @@ const read = (file) => readFileSync(resolve(process.cwd(), file), "utf8");
 describe("Mobile Footer Ergonomics & Architecture Contract", () => {
   const footerSource = read("src/components/layout/Footer.js");
 
-  it("contains direct navigation for Space Catalog, Categories, and Community Signals", () => {
-    // Catalog & Categories
-    expect(footerSource).toContain("Catalog & Spaces");
+  it("contains direct plain-English navigation for spaces, market updates, pros, and help", () => {
+    // Browse Spaces
+    expect(footerSource).toContain("Browse Spaces");
     expect(footerSource).toContain('href: "/property"');
     expect(footerSource).toContain('href: "/property?type=Commercial"');
     expect(footerSource).toContain('href: "/property?type=Residential"');
@@ -18,23 +18,27 @@ describe("Mobile Footer Ergonomics & Architecture Contract", () => {
     expect(footerSource).toContain('href: "/property?type=STR"');
     expect(footerSource).toContain('href: "/property?type=Hospitality"');
 
-    // Community & Signals
-    expect(footerSource).toContain("Community & Signals");
+    // Market & Posts + Trusted Pros + Company & Help
+    expect(footerSource).toContain("Market & Posts");
+    expect(footerSource).toContain("Trusted Pros");
+    expect(footerSource).toContain("Company & Help");
     expect(footerSource).toContain('href: "/stratosphere"');
     expect(footerSource).toContain('href: "/stratosphere?view=radar"');
     expect(footerSource).toContain('href: "/stratosphere?action=post"');
     expect(footerSource).toContain('href: "/intel"');
     expect(footerSource).toContain('href: "/wishlist"');
+    expect(footerSource).toContain("title={link.tooltip}");
   });
 
-  it("provides Fast Lanes quick bar for 1-tap mobile navigation", () => {
-    expect(footerSource).toContain("FAST LANES:");
-    expect(footerSource).toContain('"CATALOG"');
-    expect(footerSource).toContain('"SIGNALS"');
-    expect(footerSource).toContain('"INTEL"');
-    expect(footerSource).toContain('"ROSTER"');
-    expect(footerSource).toContain('"BOARD"');
-    expect(footerSource).toContain('"DASH"');
+  it("provides plain-English Quick Links bar with tooltips for 1-tap navigation", () => {
+    expect(footerSource).toContain("QUICK LINKS");
+    expect(footerSource).toContain('"Spaces"');
+    expect(footerSource).toContain('"Updates"');
+    expect(footerSource).toContain('"Articles"');
+    expect(footerSource).toContain('"Brokers"');
+    expect(footerSource).toContain('"Saved"');
+    expect(footerSource).toContain('"Workspace"');
+    expect(footerSource).toContain("title={lane.tooltip}");
   });
 
   it("enforces 2-column balanced grid on mobile to eliminate endless single-column scrolling", () => {
