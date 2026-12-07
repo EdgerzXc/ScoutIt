@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import TurnstileGate from "@/components/ui/TurnstileGate";
 import PrivacyNotice from "@/components/ui/PrivacyNotice";
 import { CONTACT_RETENTION_NOTICE } from "@/lib/contactRetention";
@@ -38,35 +39,17 @@ const TOPICS = [
     label: "Listing & Claims",
     desc: "Torrens titles, PDFs & publishing",
   },
-  {
-    id: "enterprise",
-    label: "Enterprise & Business",
-    desc: "Restaurants, developers, brokerages, hotels & venues",
-  },
 ];
 
-const VERTICAL_LABELS = {
-  restaurant: "Restaurants & F&B Groups",
-  developer: "Real Estate Developers",
-  brokerage: "Licensed Brokerages & Advisory",
-  hospitality: "Hospitality & Hotel Groups",
-  str: "Short-Term Rental (STR) Operators",
-  venue: "Event Venues & Commercial Spaces",
-};
-
-export default function ContactClient({ initialTopic = "general", initialVertical = "" }) {
-  const validInitialTopic = ["support", "vip_support", "enterprise", "listing", "general"].includes(initialTopic)
+export default function ContactClient({ initialTopic = "general" }) {
+  const cameFromEnterprise = initialTopic === "enterprise";
+  const validInitialTopic = ["support", "vip_support", "listing", "general"].includes(initialTopic)
     ? initialTopic
     : "general";
-  const verticalLabel = initialVertical ? (VERTICAL_LABELS[initialVertical] || initialVertical) : "";
-  const defaultSubject =
-    validInitialTopic === "enterprise" && verticalLabel
-      ? `Enterprise Intake: ${verticalLabel}`
-      : "";
 
   const [topic, setTopic] = useState(validInitialTopic);
   const [priority, setPriority] = useState("normal");
-  const [form, setForm] = useState({ name: "", email: "", subject: defaultSubject, message: "" });
+  const [form, setForm] = useState({ name: "", email: "", subject: "", message: "" });
   const [status, setStatus] = useState("idle"); // idle | sending | sent | error
   const [error, setError] = useState("");
   const [token, setToken] = useState("");
@@ -114,27 +97,20 @@ export default function ContactClient({ initialTopic = "general", initialVertica
 
   if (status === "sent") {
     const isSupportTicket = topic === "support" || topic === "vip_support";
-    const isEnterpriseTicket = topic === "enterprise";
     return (
       <div className="contact-panel contact-panel--done" role="status">
         <span className="contact-eyebrow">
-          {isEnterpriseTicket
-            ? "ENTERPRISE INTAKE // LOGGED FOR ONBOARDING"
-            : isSupportTicket
+          {isSupportTicket
             ? "TICKET RECEIVED // QUEUED FOR ENGINEERING"
             : "MESSAGE RECEIVED"}
         </span>
         <h2 className="contact-done-title">
-          {isEnterpriseTicket
-            ? "Enterprise intake logged."
-            : isSupportTicket
+          {isSupportTicket
             ? "Ticket logged in queue."
             : "We have it."}
         </h2>
         <p className="contact-done-body">
-          {isEnterpriseTicket
-            ? "Your enterprise onboarding inquiry is in our business operations queue. An enterprise specialist will review your portfolio scope and follow up at "
-            : isSupportTicket
+          {isSupportTicket
             ? `Your direct support inquiry has been received and routed to our technical triage queue. ${
                 vipPioneer
                   ? "As an accredited Pioneer Charter holder, your ticket is flagged for priority queue review."
@@ -147,7 +123,7 @@ export default function ContactClient({ initialTopic = "general", initialVertica
           type="button"
           className="contact-secondary"
           onClick={() => {
-            setForm({ name: "", email: "", subject: defaultSubject, message: "" });
+            setForm({ name: "", email: "", subject: "", message: "" });
             setStatus("idle");
           }}
         >
@@ -159,10 +135,28 @@ export default function ContactClient({ initialTopic = "general", initialVertica
 
   const sending = status === "sending";
   const isSupportTopic = topic === "support" || topic === "vip_support";
-  const isEnterpriseTopic = topic === "enterprise";
 
   return (
     <form className="contact-panel" onSubmit={handleSubmit} noValidate>
+      {cameFromEnterprise && (
+        <div className="contact-vip-banner" role="status">
+          <div className="contact-vip-badge">
+            <span className="contact-vip-dot" aria-hidden="true" />
+            ENTERPRISE PREVIEW ONLY
+          </div>
+          <p className="contact-vip-body">
+            Enterprise registration is not open yet. View the interactive workspace walkthrough on the Enterprise preview page, or use this form for a general ScoutIt question.
+          </p>
+          <div className="mt-2">
+            <Link
+              href="/enterprise"
+              className="inline-flex items-center min-h-11 font-mono text-[12px] uppercase tracking-wider text-gold-accent underline underline-offset-4 hover:text-gold-bright focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-bright focus-visible:outline-offset-2"
+            >
+              Open Enterprise preview
+            </Link>
+          </div>
+        </div>
+      )}
       {/* ── Topic / Channel Selector ── */}
       <div className="contact-topics-group">
         <label className="contact-label">Channel / Topic</label>
@@ -271,9 +265,7 @@ export default function ContactClient({ initialTopic = "general", initialVertica
           maxLength={200}
           disabled={sending}
           placeholder={
-            isEnterpriseTopic
-              ? "e.g., Enterprise Intake - 4 F&B sites in BGC & Makati"
-              : isSupportTopic
+            isSupportTopic
               ? "e.g., Cannot publish listing in BGC / Map error"
               : undefined
           }
@@ -282,9 +274,7 @@ export default function ContactClient({ initialTopic = "general", initialVertica
 
       <div className="contact-field">
         <label className="contact-label" htmlFor="contact-message">
-          {isEnterpriseTopic
-            ? "Portfolio scope, vertical & timeline"
-            : isSupportTopic
+          {isSupportTopic
             ? "Problem description & details"
             : "Message"}
         </label>
@@ -298,9 +288,7 @@ export default function ContactClient({ initialTopic = "general", initialVertica
           maxLength={MAX_MESSAGE}
           disabled={sending}
           placeholder={
-            isEnterpriseTopic
-              ? "Share unit/site count, target locations, team seats needed, and onboarding timeline..."
-              : isSupportTopic
+            isSupportTopic
               ? "Describe the issue, steps to reproduce, or space URL..."
               : undefined
           }
@@ -326,8 +314,6 @@ export default function ContactClient({ initialTopic = "general", initialVertica
       <button type="submit" className="contact-submit" disabled={sending || !token}>
         {sending
           ? "Sending…"
-          : isEnterpriseTopic
-          ? "Submit Enterprise Intake"
           : isSupportTopic
           ? "Submit Support Ticket"
           : "Send message"}

@@ -453,7 +453,7 @@ export default function MissionControlMode() {
               ScoutIt <span className="text-gold-accent">Enterprise OS</span>
             </h1>
             <p className="text-text-secondary max-w-2xl text-lg font-light">
-              The ultimate command center for real estate organizations. 10 Core Modules to run your entire portfolio, automate leasing, and gain market intelligence.
+              A unified workspace for real estate organizations to manage portfolios, unit inventory, leasing pipelines, and team workflows across 11 modules.
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 w-full mt-8 text-left">
@@ -477,12 +477,12 @@ export default function MissionControlMode() {
             {/* Controlled-pilot preview: client state may reveal this demo, but
                 it never creates an entitlement, checkout, or subscription. */}
             <div className="pt-10 flex flex-col items-center gap-4">
-              <div className="text-3xl text-white font-display-md">Pilot access</div>
+              <div className="text-3xl text-white font-display-md">Preview access</div>
               <button onClick={() => setIsEnterprise(true)} className="px-10 py-4 bg-gold-accent hover:bg-gold-accent-bright text-black rounded-full font-medium transition shadow-[0_0_20px_rgba(var(--accent-rgb),0.3)] hover:shadow-[0_0_30px_rgba(var(--accent-bright-rgb),0.5)] hover:-translate-y-1">
                 Open the Enterprise preview
               </button>
               <p className="text-xs text-text-secondary font-mono tracking-widest uppercase mt-4">
-                No checkout. No subscription change.
+                Enterprise registration is closed. Preview only, no account or billing change.
               </p>
             </div>
         </div>
@@ -545,8 +545,8 @@ export default function MissionControlMode() {
             <div className="bg-gold-accent/5 border border-gold-accent/20 rounded-lg px-4 py-3 flex items-start gap-3 mb-6 backdrop-blur-md">
               <AlertTriangle className="text-gold-accent shrink-0 mt-0.5" size={16} />
               <div className="text-xs text-text-secondary leading-relaxed">
-                <span className="text-gold-accent font-mono uppercase tracking-widest text-[12px]">Dev preview</span>{" "}
-                <span className="ml-2">Real Enterprise account isolation isn&apos;t built yet. This filters by &quot;properties you own&quot; as a stand-in for a real company scope. Not safe to expose to real users until the RLS security reset happens.</span>
+                <span className="text-gold-accent font-mono uppercase tracking-widest text-[12px]">Preview mode</span>{" "}
+                <span className="ml-2">Enterprise registration is currently closed. This workspace previews your own properties while organization-level isolation and multi-seat permissions are completed before public launch.</span>
               </div>
             </div>
 

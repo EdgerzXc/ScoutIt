@@ -40,11 +40,11 @@ export default async function ContactPage({ searchParams }) {
           </div>
           <header className="contact-header">
             <h1 className="contact-title">
-              {isEnterprise ? "Enterprise" : isSupport ? "Support" : "Contact"}
+              {isEnterprise ? "Enterprise Preview" : isSupport ? "Support" : "Contact"}
             </h1>
             <p className="contact-lede">
               {isEnterprise
-                ? "Tell us about your portfolio, locations, and timeline."
+                ? "Enterprise registration is not open yet. You can explore an interactive preview of the workspace on the Enterprise page, or send a general platform question below."
                 : isSupport
                 ? "Get help with your account, a technical issue, or Pioneer support."
                 : "Send a question to the ScoutIt team."}

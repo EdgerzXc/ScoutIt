@@ -99,6 +99,17 @@ export async function POST(request) {
     );
   }
 
+  if (parsed.data.topic === "enterprise") {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "ENTERPRISE_REGISTRATION_CLOSED",
+        message: "Enterprise registration is not open yet. Visit /enterprise to preview what is inside.",
+      },
+      { status: 403 },
+    );
+  }
+
   const { name, email, subject, message, turnstileToken, topic, priority } = parsed.data;
 
   // Unauthenticated write path. Left open it is a spam cannon aimed at whoever
