@@ -514,14 +514,14 @@ export default function MissionControlMode() {
       {/* Main Content — this area scrolls internally, so it needs its own bottom
           padding on mobile to clear the fixed bottom nav (body padding can't reach
           an inner overflow container). */}
-      <div className="flex-1 min-w-0 px-4 md:px-8 py-6 pb-28 md:pb-6 flex flex-col gap-6 overflow-y-auto">
+      <div className="flex-1 min-w-0 px-4 md:px-8 py-3 md:py-6 pb-28 md:pb-6 flex flex-col gap-5 md:gap-6 overflow-y-auto">
         {/* Mobile tab bar — the sidebar is hidden below md, so phones navigate here */}
         <div className="md:hidden -mx-4 px-4 flex gap-2 overflow-x-auto pb-2 border-b border-white/5 scrollbar-none" style={{ scrollbarWidth: "none" }}>
           {NAV_ITEMS.map(({ id, icon: Icon, label, mobileLabel }) => (
             <button
               key={id}
               onClick={() => setActiveTab(id)}
-              className={`flex items-center gap-1.5 shrink-0 whitespace-nowrap px-3 py-2 rounded-full text-[12px] font-mono uppercase tracking-wider min-h-[40px] transition ${
+              className={`flex items-center gap-1.5 shrink-0 whitespace-nowrap px-3.5 py-2 rounded-full text-[12px] font-mono uppercase tracking-wider min-h-11 transition ${
                 activeTab === id
                   ? "bg-gold-accent/10 text-gold-accent border border-gold-accent/30"
                   : "text-text-secondary border border-white/10 hover:text-white"
@@ -542,11 +542,11 @@ export default function MissionControlMode() {
         )}
         {activeTab === "dashboard" ? (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-200 fill-mode-both">
-            <div className="bg-gold-accent/5 border border-gold-accent/20 rounded-lg px-4 py-3 flex items-start gap-3 mb-6 backdrop-blur-md">
+            <div className="bg-gold-accent/5 border border-gold-accent/20 rounded-lg px-4 py-3 flex items-start gap-3 mb-5 backdrop-blur-md">
               <AlertTriangle className="text-gold-accent shrink-0 mt-0.5" size={16} />
               <div className="text-xs text-text-secondary leading-relaxed">
-                <span className="text-gold-accent font-mono uppercase tracking-widest text-[12px]">Preview mode</span>{" "}
-                <span className="ml-2">Enterprise registration is currently closed. This workspace previews your own properties while organization-level isolation and multi-seat permissions are completed before public launch.</span>
+                <span className="text-gold-accent font-mono uppercase tracking-widest text-[12px]">Preview mode</span>
+                <span className="ml-2">Registration is closed. You are viewing your own properties while organization controls are finalized.</span>
               </div>
             </div>
 
@@ -592,9 +592,28 @@ export default function MissionControlMode() {
                       <span className="text-text-secondary font-mono text-sm uppercase tracking-widest">No assets yet</span>
                     </div>
                   )}
-                  <div className="mt-6 flex items-center gap-4 text-xs text-text-secondary">
-                    <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_color-mix(in_srgb,var(--green)_50%,transparent)]"></span> {kpis.approved} live {kpis.approved === 1 ? "listing" : "listings"}</span>
-                    <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-gold-accent shadow-[0_0_8px_rgba(var(--accent-rgb),0.5)]"></span> {weakListings.length} need{weakListings.length === 1 ? "s" : ""} attention</span>
+                  <div className="mt-6 flex flex-wrap items-center justify-between gap-3 text-xs text-text-secondary">
+                    <div className="flex flex-wrap items-center gap-4">
+                      <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_color-mix(in_srgb,var(--green)_50%,transparent)]"></span> {kpis.approved} live {kpis.approved === 1 ? "listing" : "listings"}</span>
+                      <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-gold-accent shadow-[0_0_8px_rgba(var(--accent-rgb),0.5)]"></span> {weakListings.length} need{weakListings.length === 1 ? "s" : ""} attention</span>
+                    </div>
+                    {weakListings.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("portfolio")}
+                        className="min-h-11 px-3.5 py-2 rounded-lg border border-gold-accent/35 bg-gold-accent/10 hover:bg-gold-accent/20 text-gold-accent font-mono text-[12px] uppercase tracking-wider transition inline-flex items-center"
+                      >
+                        Review {weakListings.length} incomplete →
+                      </button>
+                    ) : scoped.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("portfolio")}
+                        className="min-h-11 px-3.5 py-2 rounded-lg border border-gold-accent/35 bg-gold-accent/10 hover:bg-gold-accent/20 text-gold-accent font-mono text-[12px] uppercase tracking-wider transition inline-flex items-center"
+                      >
+                        Open Portfolio →
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               </GlassPanel>
@@ -664,7 +683,7 @@ export default function MissionControlMode() {
                   <p className="text-text-secondary/60 text-xs leading-relaxed max-w-[180px]">
                     Site visits and client meetings will line up here once your calendar connects.
                   </p>
-                  <Link href="/dashboard/calendar" className="text-gold-accent text-[12px] font-mono uppercase tracking-widest hover:underline mt-1">
+                  <Link href="/dashboard/calendar" className="min-h-11 inline-flex items-center px-2 text-gold-accent text-[12px] font-mono uppercase tracking-widest hover:underline mt-1">
                     Open Calendar →
                   </Link>
                 </div>

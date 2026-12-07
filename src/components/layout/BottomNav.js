@@ -991,7 +991,7 @@ export default function BottomNav() {
               <div>
                 <span className="theme-sheet-title">Workspaces &amp; Roles</span>
                 <span className="block font-mono text-xs uppercase tracking-widest text-text-muted mt-0.5">
-                  Space Intelligence Platform
+                  Switch or add your active view
                 </span>
               </div>
               <button
@@ -1015,7 +1015,7 @@ export default function BottomNav() {
                 </div>
               </div>
               <span className="shrink-0 whitespace-nowrap font-mono text-xs font-bold uppercase tracking-wider text-background bg-gold-accent px-2 py-0.5 rounded shadow-[0_0_8px_rgba(var(--accent-rgb),0.4)]">
-                ACTIVE NOW ●
+                ACTIVE
               </span>
             </div>
 
@@ -1075,11 +1075,11 @@ export default function BottomNav() {
                         </span>
                         {isCurrent ? (
                           <span className="shrink-0 whitespace-nowrap font-mono text-xs font-bold uppercase tracking-wider text-background bg-gold-accent px-2 py-0.5 rounded shadow-[0_0_8px_rgba(var(--accent-rgb),0.4)]">
-                            CURRENT ●
+                            CURRENT
                           </span>
                         ) : (
                           <span className="shrink-0 whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wider text-gold-accent px-2 py-0.5 rounded border border-gold-accent/30 bg-gold-accent/10 hover:bg-gold-accent hover:text-black transition">
-                            SWITCH ↗
+                            OPEN
                           </span>
                         )}
                       </div>
@@ -1165,7 +1165,7 @@ export default function BottomNav() {
                   }
                 }}
               >
-                + Add or Increase Roles in Settings →
+                Manage roles in Settings →
               </Link>
               <div className="px-3 pt-2 pb-0.5">
                 <span className="font-mono text-xs uppercase tracking-wider text-text-muted">Quick Workspace Tools</span>

@@ -182,7 +182,7 @@ export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
                 No deals in this lens filter yet
               </p>
               <p className="text-xs text-text-secondary mt-1 max-w-md mx-auto">
-                Incoming property inquiries (Owner), representation pitches (Broker), creative bookings (Creator), and space inquiries (Seeker) appear here automatically with their role badge.
+                New inquiries, broker pitches, and bookings appear here automatically.
               </p>
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                 <Link
@@ -265,7 +265,7 @@ export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
         <button
           type="button"
           onClick={() => onSelectLens?.("owner")}
-          className="text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
+          className="min-h-[104px] text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Owner Inventory</span>
@@ -283,7 +283,7 @@ export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
         <button
           type="button"
           onClick={() => onSelectLens?.("broker")}
-          className="text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
+          className="min-h-[104px] text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Broker Pipeline</span>
@@ -300,7 +300,7 @@ export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
         <button
           type="button"
           onClick={() => onSelectLens?.("buyer")}
-          className="text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
+          className="min-h-[104px] text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Seeker Board</span>

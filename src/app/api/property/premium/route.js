@@ -3,6 +3,10 @@ import { getCmsBundle } from "@/lib/cmsCache";
 import { resolveServerTier } from "@/lib/serverAuth";
 import { pickPremiumFields } from "@/lib/premiumFields";
 import { sanitizeError } from "@/lib/sanitizeError";
+import { canSee } from "@/lib/entitlements";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { findProperty } from "@/lib/propertyLookup";
+import { validateAndNormalizeFloorplan } from "@/lib/spatial/floorplanSchema";
 
 // ═══════════════════════════════════════════════════════════════
 // PREMIUM PROPERTY FIELDS — the tier gate that actually holds
@@ -58,6 +62,27 @@ export async function GET(request) {
     // locked teaser the page rendered. An error here would just be noise in
     // the console for the majority of visitors.
     const fields = pickPremiumFields(property, tier);
+
+    if (canSee("vault", tier) && supabaseAdmin) {
+      try {
+        const lookupKey = property.canonical_slug || property.slug || slug;
+        const { property: sbProp } = await findProperty(supabaseAdmin, lookupKey, ["id", "details"]);
+        const rawFloorplan = sbProp?.details?.spatial_floorplan_3d;
+        if (rawFloorplan) {
+          const normalized = validateAndNormalizeFloorplan(rawFloorplan, {
+            stylePreset: rawFloorplan.stylePreset || "minimalist_organic",
+            providerId: rawFloorplan.providerId || "gemini_free",
+            modelId: rawFloorplan.modelId || null,
+            sourceFileName: rawFloorplan.sourceFileName || null,
+          });
+          if (normalized.ok) {
+            fields.spatialFloorplan3d = normalized.plan;
+          }
+        }
+      } catch {
+        // Non-blocking: Airtable premium fields still return even if Supabase lookup fails
+      }
+    }
 
     return NextResponse.json(
       { tier, freeMode, fields },

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import { usePremiumFields } from "@/lib/usePremiumFields";
 import { imageMediaUrl, safeFloorPlans, spatialEmbedUrl } from "@/lib/propertyMedia";
 import { isSamplePropertySlug } from "@/lib/sampleInventory";
@@ -8,6 +9,15 @@ import MaterialSwapperToolbar from "@/components/property/MaterialSwapperToolbar
 import SpatialStudioRevisionModal from "@/components/property/SpatialStudioRevisionModal";
 import { DEFAULT_MATERIAL_CONFIG } from "@/lib/spatialStudio";
 import { ExternalLink, FileText } from "lucide-react";
+
+const Floorplan3DViewer = dynamic(() => import("@/components/property/Floorplan3DViewer"), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[420px] rounded border border-surface-variant bg-surface flex items-center justify-center font-mono text-xs uppercase tracking-wider text-gold-accent">
+      Loading 3D Floor Plan...
+    </div>
+  ),
+});
 import {
   MONETIZATION_PHASES,
   PIONEER_ACCESS_BADGE_TEXT,
@@ -22,6 +32,7 @@ export default function SpatialVaultWidget({
   matterportUrl,
   heatmapUrl,
   floorPlans = [],
+  spatialFloorplan3d = null,
   hasVaultMedia = false,
 }) {
   const { fields, loading } = usePremiumFields(slug);
@@ -51,15 +62,17 @@ export default function SpatialVaultWidget({
   const realFloorPlans = safeFloorPlans(
     fields.floorPlans?.length ? fields.floorPlans : floorPlans,
   );
+  const realFloorplan3d = fields.spatialFloorplan3d || spatialFloorplan3d || null;
   const hasRenderableMedia = Boolean(
-    realLuma || realMatterport || realHeatmap || realFloorPlans.length,
+    realLuma || realMatterport || realHeatmap || realFloorPlans.length || realFloorplan3d,
   );
 
   const mediaCount =
     (realLuma ? 1 : 0) +
     (realMatterport ? 1 : 0) +
     (realHeatmap ? 1 : 0) +
-    (realFloorPlans.length ? 1 : 0);
+    (realFloorPlans.length ? 1 : 0) +
+    (realFloorplan3d ? 1 : 0);
 
   if (loading && slug) {
     return <VaultStatus title="Checking spatial media" detail="Verifying your access and the available captures." />;
@@ -144,7 +157,35 @@ export default function SpatialVaultWidget({
               {isSample ? "Reference Media" : "Floor Plans"} ({realFloorPlans.length})
             </a>
           )}
+          {realFloorplan3d && (
+            <a
+              href="#vault-floorplan-3d"
+              className="px-2.5 py-1 rounded font-mono text-[12px] uppercase tracking-wider bg-surface border border-border text-text-secondary hover:text-gold-accent hover:border-gold-accent transition-colors"
+            >
+              3D Floor Plan
+            </a>
+          )}
         </div>
+      )}
+
+      {realFloorplan3d && (
+        <section id="vault-floorplan-3d" className="vault-item">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="font-label-caps text-[12px] uppercase tracking-widest text-gold-accent">
+              3D Floor Plan Walkthrough
+            </h2>
+            <span className="font-mono text-[12px] uppercase tracking-wider text-text-secondary bg-surface-variant/40 px-2 py-0.5 rounded border border-border">
+              Interactive Three.js
+            </span>
+          </div>
+          <Floorplan3DViewer
+            plan={realFloorplan3d}
+            materialConfig={materialConfig}
+            onMaterialChange={setMaterialConfig}
+            onRequestRevision={() => setRevisionModalOpen(true)}
+            canRequestRevision={true}
+          />
+        </section>
       )}
 
       {realLuma && (

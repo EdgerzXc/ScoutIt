@@ -372,14 +372,14 @@ export default function EnterprisePage() {
             Enterprise Console Preview
           </h1>
           <p className="enterprise-subtitle">
-            Enterprise registration is not open yet. Walk through an interactive sample of the
-            multi-property console below to see what is inside before public onboarding opens.
+            Registration is closed during pilot. Walk through the interactive sample below to see
+            what is inside.
           </p>
 
           <div className="enterprise-status-bar">
             <div className="enterprise-status-text">
               <Lock size={15} className="enterprise-status-icon" aria-hidden="true" />
-              <span>Registration status: Closed during pilot · Interactive sample preview active</span>
+              <span>Pilot preview · Registration closed</span>
             </div>
             <div className="enterprise-hero-actions">
               <button
@@ -405,7 +405,7 @@ export default function EnterprisePage() {
           <div className="enterprise-console-chrome">
             <div className="enterprise-console-title-group">
               <span className="enterprise-mono-label">ScoutIt Enterprise Console</span>
-              <span className="enterprise-console-sub">Interactive preview of what is inside</span>
+              <span className="enterprise-console-sub">Interactive sample preview</span>
             </div>
             <span className="enterprise-sample-tag">Sample preview · Illustrative data</span>
           </div>
@@ -728,8 +728,7 @@ export default function EnterprisePage() {
 
           <div className="enterprise-console-footer">
             <span>
-              Preview only. Registration is closed, and interacting with these controls explores sample
-              data without changing any live account.
+              Preview only. Interacting with sample data does not change any live account.
             </span>
           </div>
         </section>
@@ -739,7 +738,7 @@ export default function EnterprisePage() {
           <div className="enterprise-switcher-header">
             <span className="enterprise-mono-label">Six Supported Verticals</span>
             <span className="enterprise-mono-muted">
-              Select a vertical to inspect dossier specs planned inside Enterprise
+              Choose a business type
             </span>
           </div>
 
@@ -882,7 +881,7 @@ export default function EnterprisePage() {
           min-height: 100dvh;
         }
         .enterprise-main {
-          padding: 96px 24px 80px;
+          padding: 40px 24px 72px;
           max-width: 1120px;
           margin: 0 auto;
         }
@@ -1627,6 +1626,12 @@ export default function EnterprisePage() {
           }
         }
         @media (max-width: 768px) {
+          .enterprise-main {
+            padding: 20px 16px 64px;
+          }
+          .enterprise-hero {
+            margin-bottom: 28px;
+          }
           .enterprise-kpi-row,
           .enterprise-unit-grid,
           .enterprise-team-split,
@@ -1642,9 +1647,6 @@ export default function EnterprisePage() {
           }
         }
         @media (max-width: 480px) {
-          .enterprise-main {
-            padding: 80px 16px 64px;
-          }
           .enterprise-status-bar {
             padding: 14px 16px;
           }

@@ -227,7 +227,7 @@ export default function WorkspaceDeckDrawer({
           {/* Quick Settings Tiles: Command Deck Tools */}
           <div className="flex flex-col gap-1.5">
             <span className="text-[12px] font-mono uppercase tracking-widest text-text-muted px-1">
-              Connected Deal Deck
+              Switch Tool
             </span>
             <WorkspaceCommandBar
               active={active}
@@ -243,7 +243,7 @@ export default function WorkspaceDeckDrawer({
             <div className="flex items-center gap-2 text-text-secondary">
               <span className="w-2 h-2 rounded-full bg-gold-accent shrink-0 animate-pulse" />
               <span>
-                {totalUnread > 0 ? `${totalUnread} Unread Inquiries / Alerts` : "All Systems Nominal · 0 Overdue"}
+                {totalUnread > 0 ? `${totalUnread} Unread Inquiries / Alerts` : "All caught up"}
               </span>
             </div>
           </div>
@@ -262,13 +262,23 @@ export default function WorkspaceDeckDrawer({
         aria-label={isOpen ? "Tuck Command Deck Shade" : "Open Command Deck Shade"}
         className="group relative w-full flex flex-col items-center justify-center py-2 min-h-[44px] bg-surface/90 hover:bg-surface-variant/40 border-y border-surface-variant/30 backdrop-blur-xl transition-all duration-200 select-none active:scale-[0.99] touch-none cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gold-accent"
       >
-        <div className="relative flex flex-col items-center justify-center gap-1">
+        <div className="relative flex flex-col items-center justify-center gap-1.5">
           <div
             className="w-14 h-1.5 rounded-full bg-gold-accent transition-all duration-300 group-hover:w-20 shadow-[0_0_12px_rgba(var(--accent-rgb),0.75)] animate-pulse"
             aria-hidden="true"
           />
           <span className="font-mono text-xs uppercase tracking-widest text-text-muted group-hover:text-gold-accent transition-colors flex items-center gap-1">
-            <span>‹</span> {isOpen ? "Tap or drag up to tuck" : "Click to drag · Connected Deck"} <span>›</span>
+            {isOpen ? (
+              <>
+                <ChevronUp size={13} aria-hidden="true" />
+                <span>Hide Tools</span>
+              </>
+            ) : (
+              <>
+                <ChevronDown size={13} aria-hidden="true" />
+                <span>Workspace Tools</span>
+              </>
+            )}
           </span>
 
           {totalUnread > 0 && !isOpen && (

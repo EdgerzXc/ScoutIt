@@ -618,6 +618,22 @@ export default function OwnerMode() {
 
     return (
       <div className="max-w-[700px] mx-auto py-lg animate-[fadeIn_0.5s_ease]">
+        <SpatialStudioRequestModal
+          isOpen={spatialModalOpen}
+          onClose={() => setSpatialModalOpen(false)}
+          property={spatialTargetProperty || activeListing || myListings[0] || null}
+          listings={myListings}
+          currentTier={getCurrentTier()}
+          currentConnects={connects}
+          onSuccess={(data) => {
+            if (data?.mode === "floorplan") {
+              addToast("3D floor plan saved to your property Vault.", "success");
+              refetchInventory?.();
+            } else {
+              addToast("3D Spatial Twin queued for production (24-48h SLA).", "success");
+            }
+          }}
+        />
         <button onClick={handleBack} className="text-text-secondary hover:text-gold-accent mb-8 font-label-caps uppercase tracking-widest transition">{backLabel}</button>
         <h1 className="font-display-md text-5xl text-gold-accent mb-3 drop-shadow-md">The Spatial Vault</h1>
         <p className="text-text-secondary mb-10 font-working-title text-sm">Give buyers an immersive walk-through with 3D maps, 360° tours, and AR experiences. No site visit wasted.</p>
@@ -672,7 +688,29 @@ export default function OwnerMode() {
         {/* ══ PATH B: Build one for me ══ */}
         {vaultTab === "build" && !vaultBuildOption && (
           <div className="flex flex-col gap-4 animate-[fadeIn_0.3s_ease]">
-            <p className="text-sm text-text-secondary mb-2">How do you want to get the footage?</p>
+            <p className="text-sm text-text-secondary mb-2">Choose how to generate your 3D space:</p>
+
+            {/* Option 0 — Instant 3D from uploaded Floor Plan */}
+            <button
+              type="button"
+              onClick={() => {
+                setSpatialTargetProperty(activeListing || myListings[0] || null);
+                setSpatialModalOpen(true);
+              }}
+              className="bg-gradient-to-br from-surface-alt to-background border border-gold-accent/40 hover:border-gold-accent rounded-xl p-7 cursor-pointer group transition duration-300 hover:shadow-[0_0_20px_rgba(var(--accent-rgb),0.12)] relative overflow-hidden text-left block w-full"
+            >
+              <div className="absolute top-0 left-0 w-1 h-full bg-gold-accent transition" />
+              <div className="flex items-start gap-5">
+                <div className="w-12 h-12 rounded-full bg-gold-accent/15 flex items-center justify-center shrink-0 mt-0.5 text-gold-accent">
+                  <Sparkles size={22} />
+                </div>
+                <div>
+                  <h3 className="font-working-title text-lg text-on-surface group-hover:text-gold-accent transition mb-1">Generate 3D from Floor Plan</h3>
+                  <p className="text-sm text-text-secondary leading-relaxed">Upload your 2D floor plan image or PDF to build an interactive 3D walkthrough in seconds.</p>
+                  <span className="inline-block mt-3 text-[12px] font-label-caps tracking-widest text-gold-accent border border-gold-accent/40 bg-gold-accent/10 px-2.5 py-1 rounded-full">INSTANT AI · PLAN OR 3 CONNECTS</span>
+                </div>
+              </div>
+            </button>
 
             {/* Option 1 — I'll record it myself */}
             <button
@@ -1122,10 +1160,16 @@ export default function OwnerMode() {
         isOpen={spatialModalOpen}
         onClose={() => setSpatialModalOpen(false)}
         property={spatialTargetProperty || activeListing}
+        listings={myListings}
         currentTier={getCurrentTier()}
         currentConnects={connects}
-        onSuccess={() => {
-          addToast("3D Spatial Twin queued for production (24–48h SLA).", "success");
+        onSuccess={(data) => {
+          if (data?.mode === "floorplan") {
+            addToast("3D floor plan saved to your property Vault.", "success");
+            refetchInventory?.();
+          } else {
+            addToast("3D Spatial Twin queued for production (24-48h SLA).", "success");
+          }
         }}
       />
 

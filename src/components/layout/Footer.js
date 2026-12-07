@@ -109,7 +109,7 @@ export default function Footer() {
         <div className="footer-branding">
           <ScoutItWordmark href="/" className="footer-brand" leading={<ScoutItMark />} />
           <p className="footer-tagline">
-            Space intelligence for the Philippines. Clear, structured property briefings, spatial signals, and direct connections across homes, offices, venues, and hospitality spaces.
+            Space intelligence for the Philippines. Clear property briefings, local signals, and direct connections.
           </p>
 
           {/* Quick fast-track navigation for mobile and desktop */}
@@ -527,9 +527,14 @@ export default function Footer() {
             gap: 24px 14px;
           }
 
+          .quick-bar-chip {
+            min-height: 44px;
+            padding: 8px 12px;
+          }
+
           .nav-col a {
-            min-height: 38px;
-            padding: 5px 0;
+            min-height: 44px;
+            padding: 8px 0;
           }
 
           .footer-bottom-container {
@@ -553,9 +558,15 @@ export default function Footer() {
             font-size: 12px;
           }
 
+          .quick-bar-chip {
+            min-height: 44px;
+            padding: 8px 12px;
+          }
+
           .nav-col a {
             font-size: 12px;
-            min-height: 36px;
+            min-height: 44px;
+            padding: 8px 0;
           }
         }
 

@@ -8,7 +8,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Building2, DoorOpen, SlidersHorizontal, X, RotateCcw } from "lucide-react";
+import { Building2, DoorOpen, MapPin, SlidersHorizontal, X, RotateCcw } from "lucide-react";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import ReactionButtons from "@/components/ui/ReactionButtons";
@@ -782,9 +782,9 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
       <Header ambientContext={DIRECTORY_AMBIENT_CONTEXT} />
       <main className="directory-main" id="main-content" tabIndex={-1}>
         <header className="directory-header">
-          <span className="vector-label">Layer 03.1 · Space Directory</span>
-          <h1>The Space Directory</h1>
-          <p className="page-subtitle">Every home, office, and venue on ScoutIt: searchable in one place.</p>
+          <span className="vector-label">Space Directory</span>
+          <h1>Browse Spaces</h1>
+          <p className="page-subtitle">Search Philippine homes, offices, and venues.</p>
 
           {/* Fast Category Filter Rail (A-192) */}
           <nav aria-label="Quick Category Filter" className="category-filter-rail">
@@ -957,27 +957,29 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
               )}
 
               {/* Granularity Switcher: Buildings vs Units (A-154) */}
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px", flexWrap: "wrap", gap: "10px", maxWidth: "100%" }}>
-                <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px", maxWidth: "100%" }}>
+              <div className="granularity-row">
+                <div className="granularity-segmented" role="group" aria-label="Listing view mode">
                   <button
                     type="button"
                     onClick={() => setGranularity("buildings")}
                     className={`granularity-pill ${granularity === "buildings" ? "active" : ""}`}
+                    aria-pressed={granularity === "buildings"}
                   >
-                    <Building2 size={13} />
-                    <span>Buildings & Estates</span>
+                    <Building2 size={14} aria-hidden="true" />
+                    <span>Buildings</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setGranularity("units")}
                     className={`granularity-pill ${granularity === "units" ? "active" : ""}`}
+                    aria-pressed={granularity === "units"}
                   >
-                    <DoorOpen size={13} />
-                    <span>Individual Suites & Stays</span>
+                    <DoorOpen size={14} aria-hidden="true" />
+                    <span>Suites &amp; Stays</span>
                   </button>
                 </div>
-                <span style={{ fontFamily: "var(--font-mono)", fontSize: "12px", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.08em" }}>
-                  {granularity === "buildings" ? `${filteredProperties.length} Properties` : `${flattenedUnits.length} Available Units`}
+                <span className="granularity-count">
+                  {granularity === "buildings" ? `${visibleBuildings.length} spaces` : `${flattenedUnits.length} units`}
                 </span>
               </div>
 
@@ -985,7 +987,7 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                 <input
                   type="text"
                   className="global-search-input"
-                  placeholder="SEARCH DIRECTORY LEDGER BY KEYWORD, CITY, OR DESIGN TAG..."
+                  placeholder="Search city, building, or type..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
@@ -1009,7 +1011,17 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                     onClick={() => setShowMap(!showMap)}
                     className={`directory-radar-btn${showMap ? " is-active" : ""}`}
                   >
-                    {showMap ? "✕ CLOSE RADAR" : "🗺️ PROXIMITY RADAR"}
+                    {showMap ? (
+                      <>
+                        <X size={14} aria-hidden="true" />
+                        <span>Close Map</span>
+                      </>
+                    ) : (
+                      <>
+                        <MapPin size={14} aria-hidden="true" />
+                        <span>Map</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
@@ -1184,7 +1196,7 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                                 <span style={{ fontFamily: "var(--font-mono)", fontSize: "12px", color: "var(--text-muted)" }}>
                                   {p.location}
                                 </span>
-                                <span className="property-action-btn">Inspect Suite →</span>
+                                <span className="property-action-btn">View Suite →</span>
                               </div>
                             </div>
                           </Link>
@@ -1305,7 +1317,7 @@ function PropertyDirectoryContent({ initialProperties = [], initialIntel = [], i
                                 small={true}
                               />
                             </div>
-                            <Link href={`/property/${p.slug}`} aria-label={`Enter Showcase for ${p.title}`} className="property-action-btn" style={{ textDecoration: 'none' }}>Enter Showcase <span aria-hidden="true">→</span></Link>
+                            <Link href={`/property/${p.slug}`} aria-label={`View ${p.title}`} className="property-action-btn" style={{ textDecoration: 'none' }}>View Space <span aria-hidden="true">→</span></Link>
                           </div>
                         </div>
                       </div>

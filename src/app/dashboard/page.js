@@ -65,6 +65,7 @@ import {
   Bell,
   Settings,
   LogOut,
+  ChevronDown,
   ChevronRight,
   Building2,
   ShieldCheck,
@@ -587,11 +588,12 @@ function DashboardInner() {
                   window.dispatchEvent(new CustomEvent("scoutit:open-role-sheet"));
                 }
               }}
-              className="md:hidden min-w-0 inline-flex items-center gap-1.5 min-h-11 px-2.5 py-1 rounded-full bg-surface-alt/80 border border-gold-accent/30 text-gold-accent font-mono text-[12px] uppercase tracking-wider active:scale-95 transition"
+              className="md:hidden min-w-0 inline-flex items-center gap-1.5 min-h-11 px-3 py-1 rounded-full bg-surface-alt/80 border border-gold-accent/30 text-gold-accent font-mono text-[12px] uppercase tracking-wider active:scale-95 transition"
               aria-label={`Active lens: ${mobileLensBadgeLabel}. Tap to switch lens`}
             >
               <span className="w-1.5 h-1.5 rounded-full bg-gold-accent shrink-0" />
               <span className="truncate max-w-[96px]">{mobileLensBadgeLabel}</span>
+              <ChevronDown size={13} className="shrink-0 opacity-80" aria-hidden="true" />
             </button>
             
             {/* Custom Desktop Workspace Switcher (Desktop only — mobile uses bottom bar ROLES tab) */}
@@ -696,7 +698,7 @@ function DashboardInner() {
           {/* Connects Wallet Pill */}
           <div className="relative">
             <button
-              className="flex items-center gap-1.5 text-gold-accent font-label-caps text-[12px] tracking-widest bg-gold-accent/10 hover:bg-gold-accent/20 px-2.5 py-1.5 sm:px-3 rounded-full active:scale-[0.97] transition duration-150 ease-out border border-gold-accent/25"
+              className="min-h-11 flex items-center gap-1.5 text-gold-accent font-label-caps text-[12px] tracking-widest bg-gold-accent/10 hover:bg-gold-accent/20 px-2.5 py-1.5 sm:px-3 rounded-full active:scale-[0.97] transition duration-150 ease-out border border-gold-accent/25"
               title="View your Connects breakdown"
               onClick={() => setShowConnectsBreakdown((v) => !v)}
               aria-label="View Connects Breakdown"
@@ -718,7 +720,7 @@ function DashboardInner() {
           {/* Notifications Bell */}
           <div className="relative" ref={notificationsRef}>
             <button
-              className="relative w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-full hover:bg-surface-variant/40 text-text-secondary hover:text-gold-accent transition-colors"
+              className="relative w-11 h-11 flex items-center justify-center rounded-full hover:bg-surface-variant/40 text-text-secondary hover:text-gold-accent transition-colors"
               onClick={toggleNotifications}
               aria-label="Notifications"
             >
@@ -852,7 +854,7 @@ function DashboardInner() {
           
           {/* Mobile Profile Trigger */}
           <button
-            className="md:hidden w-8 h-8 rounded-full bg-surface-alt border border-gold-accent/30 flex items-center justify-center font-working-title text-xs font-bold text-on-surface hover:border-gold-accent transition shrink-0"
+            className="md:hidden w-11 h-11 rounded-full bg-surface-alt border border-gold-accent/30 flex items-center justify-center font-working-title text-xs font-bold text-on-surface hover:border-gold-accent transition shrink-0"
             onClick={() => setShowMobileProfileMenu(true)}
             title="Open Mobile Menu"
             aria-label="Open menu"
@@ -870,7 +872,7 @@ function DashboardInner() {
 
       {/* Main Content Area (Mode determined) */}
       <DeckPanel leftHref={deckNav.leftHref} rightHref={deckNav.rightHref}>
-      <main className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-4 py-6 md:p-6">
+      <main className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-4 py-3 md:p-6">
         {/* Cross-Workspace Attention Signal: auto-surfaces when actions are waiting (Inbox, CRM tasks, or viewings) */}
         <AttentionRail mockUserId={user.id} hideWhenClear={true} className="mb-5" />
 

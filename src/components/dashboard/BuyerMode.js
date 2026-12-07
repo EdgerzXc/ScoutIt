@@ -546,13 +546,13 @@ export default function BuyerMode() {
       <h1 className="sr-only">Buyer workspace</h1>
 
       {/* Harmonic Workspace Header */}
-      <div className="border-b border-surface-variant pb-6 mb-2">
+      <div className="border-b border-surface-variant pb-5 mb-2">
         <span className="font-label-caps text-xs tracking-widest text-gold-accent uppercase mb-1 block">
-          Command Center
+          Seeker Workspace
         </span>
         <h2 className="font-headline-editorial text-3xl md:text-5xl text-gradient-gold">Explore &amp; Saved Spaces</h2>
         <p className="text-sm text-text-secondary mt-1 max-w-2xl">
-          Curated directory of premium spaces, personal viewing reservations, and geospatial signal dossiers across Metro Manila.
+          Your saved spaces, local signals, and viewings.
         </p>
       </div>
 
@@ -564,8 +564,9 @@ export default function BuyerMode() {
             <input
               type="text"
               ref={searchRef}
-              className="w-full bg-surface/40 backdrop-blur-xl border border-white/[0.04] rounded-full pl-11 pr-4 py-3 text-on-surface focus:outline-none focus:border-gold-accent/50 focus:bg-surface/80 transition-all duration-300 shadow-[inset_0_1px_1px_rgba(var(--text-primary-rgb),0.05)] placeholder:text-text-muted"
-              placeholder="Search locations, asset types, or intel..."
+              className="w-full bg-surface/40 backdrop-blur-xl border border-white/[0.04] rounded-full pr-4 py-3 text-on-surface focus:outline-none focus:border-gold-accent/50 focus:bg-surface/80 transition-all duration-300 shadow-[inset_0_1px_1px_rgba(var(--text-primary-rgb),0.05)] placeholder:text-text-muted"
+              style={{ paddingLeft: "44px" }}
+              placeholder="Search spaces, areas, or signals..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -832,10 +833,10 @@ export default function BuyerMode() {
                   </div>
                   <h3 className="font-headline-editorial text-xl text-on-surface mb-2">The Ledger is Quiet</h3>
                   <p className="text-sm text-text-secondary text-center mb-6 max-w-md">
-                    Nothing matches &quot;{searchQuery}&quot; right now. Broaden your search parameters or explore the full ledger to see what&apos;s active in the market.
+                    No spaces match your search right now. Clear filters or browse all spaces.
                   </p>
-                  <Link href="/property" className="font-label-caps tracking-widest uppercase text-[12px] text-gold-accent border border-gold-accent/30 bg-gold-accent/10 px-6 py-3 rounded hover:bg-gold-accent/20 transition">
-                    Explore Full Ledger ({listings.length} active spaces)
+                  <Link href="/property" className="min-h-11 inline-flex items-center font-label-caps tracking-widest uppercase text-[12px] text-gold-accent border border-gold-accent/30 bg-gold-accent/10 px-6 py-3 rounded hover:bg-gold-accent/20 transition">
+                    Browse All Spaces ({listings.length})
                   </Link>
                 </div>
               ) : (
@@ -845,7 +846,7 @@ export default function BuyerMode() {
                       <Search strokeWidth={1.5} size="1.5em" />
                     </div>
                     <div className="text-center">
-                      <span className="font-working-title text-sm block mb-1">View Full Ledger</span>
+                      <span className="font-working-title text-sm block mb-1">Browse All Spaces</span>
                       <span className="text-xs text-text-secondary">{listings.length} active spaces</span>
                     </div>
                   </Link>

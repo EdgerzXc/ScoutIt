@@ -265,12 +265,38 @@
 }
 
 /* Granularity Switcher & Unit Tray (A-154) */
+.granularity-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.granularity-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.granularity-count {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
 .granularity-pill {
   font-family: var(--font-mono);
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  padding: 6px 14px;
+  min-height: 44px;
+  padding: 8px 14px;
   border-radius: var(--radius-sm, 3px);
   border: 1px solid var(--border-solid);
   background: var(--surface);
@@ -279,6 +305,7 @@
   transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   white-space: nowrap;
 }
@@ -521,8 +548,12 @@
   background: var(--surface2, #0d0d0d);
   color: var(--accent);
   border: 1px solid var(--accent);
-  padding: 0 24px;
+  padding: 0 20px;
   min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   flex-shrink: 0;
   max-width: 100%;
   white-space: nowrap;
@@ -1305,21 +1336,46 @@
     display: none;
   }
 
-  .category-dropdown-wrapper {
-    display: block;
-  }
-
   .directory-main {
-    padding: 24px 16px;
+    padding: 14px 14px calc(108px + env(safe-area-inset-bottom));
   }
 
   .directory-header {
-    margin-bottom: 24px;
-    padding-bottom: 16px;
+    margin-bottom: 14px;
+    padding-bottom: 12px;
   }
 
   .directory-header h1 {
     font-size: 28px;
+  }
+
+  .category-dropdown-wrapper {
+    display: block;
+    margin: 12px auto 0;
+    max-width: 100%;
+  }
+
+  .granularity-row {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .granularity-segmented {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .granularity-pill {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
+  }
+
+  .search-wrapper {
+    gap: 8px;
+    margin-bottom: 12px;
   }
 
   .global-search-input {
@@ -1416,11 +1472,26 @@
     flex: 1 1 50%;
     min-width: 0;
     padding: 0 8px;
+    gap: 6px;
     font-size: 12px;
     letter-spacing: 0.04em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .unit-tray-chip {
+    min-height: 44px;
+    padding: 8px 12px;
+    touch-action: manipulation;
+  }
+
+  .compare-toggle-btn {
+    min-height: 44px;
+    padding: 8px 12px;
+    display: inline-flex;
+    align-items: center;
+    touch-action: manipulation;
   }
 
   .property-action-btn {

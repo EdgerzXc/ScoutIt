@@ -16,6 +16,17 @@ export default function ProfileButton({ floating = false }) {
   useEffect(() => {
     let mounted = true;
 
+    try {
+      const cachedRaw = typeof window !== "undefined" ? localStorage.getItem("scoutit_user") : null;
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw);
+        const cachedName = parsed?.name || parsed?.display_name || parsed?.email;
+        if (parsed && cachedName && mounted) {
+          setUser({ id: parsed.id || null, name: cachedName });
+        }
+      }
+    } catch {}
+
     async function loadUser() {
       try {
         const { getSession } = await import("@/lib/authClient");
@@ -137,7 +148,7 @@ export default function ProfileButton({ floating = false }) {
           transform: scale(0.94);
         }
 
-        .profile-btn {
+        .profile-action-group :global(.profile-btn) {
           width: 44px;
           height: 44px;
           border-radius: 50%;
@@ -152,7 +163,7 @@ export default function ProfileButton({ floating = false }) {
           transition: color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease, opacity 0.25s ease, filter 0.25s ease;
         }
 
-        .profile-btn :global(svg) {
+        .profile-action-group :global(.profile-btn svg) {
           width: 17px;
           height: 17px;
           stroke: var(--accent);
@@ -165,41 +176,42 @@ export default function ProfileButton({ floating = false }) {
           color: var(--accent);
         }
 
-        .profile-btn.signed-in {
+        .profile-action-group :global(.profile-btn.signed-in) {
           background: var(--accent-dim);
         }
 
-        .profile-btn:hover {
+        .profile-action-group :global(.profile-btn:hover) {
           border-color: var(--accent-bright);
           background: rgba(var(--accent-rgb), 0.16);
           box-shadow: var(--shadow-glow-soft);
           transform: translateY(-1px);
         }
 
-        .profile-btn:hover :global(svg) {
+        .profile-action-group :global(.profile-btn:hover svg) {
           stroke: var(--accent-bright);
         }
 
-        .profile-btn:hover .profile-initial {
+        .profile-action-group :global(.profile-btn:hover .profile-initial) {
           color: var(--accent-bright);
         }
 
-        .profile-btn:focus-visible {
+        .profile-action-group :global(.profile-btn:focus-visible) {
           outline: 1.5px solid var(--accent-bright);
           outline-offset: 2px;
         }
 
         @media (max-width: 640px) {
-          .profile-btn {
-            width: 38px;
-            height: 38px;
-          }
-          .profile-btn.floating {
+          .profile-action-group.floating {
             top: 14px;
             right: 14px;
+            gap: 8px;
+          }
+          .profile-action-group :global(.profile-btn) {
+            width: 44px;
+            height: 44px;
           }
           .profile-initial {
-            font-size: 15px;
+            font-size: 16px;
           }
         }
       `}</style>

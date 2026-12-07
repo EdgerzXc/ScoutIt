@@ -454,9 +454,6 @@ export default function HomeClient() {
             {flashId > 0 && <span key={`flash-${flashId}`} className="title-impact" />}
           </ScoutItWordmark>
 
-          {/* Discipline badge */}
-          <div className="title-badge">SPACE INTELLIGENCE TECHNOLOGY</div>
-
           {/* Divider */}
           <div className="title-divider"></div>
 
@@ -465,16 +462,14 @@ export default function HomeClient() {
             Space intelligence technology and spatial commerce for the Philippines. Architectural briefings, source-labeled facts, and named records.
           </p>
 
-
-          {/* Taglines */}
+          {/* Tagline */}
           <p className="title-tagline-1">Get lost in spaces that inspire you.</p>
-          <div className="title-tagline-2">SPATIAL COMMERCE &middot; PHILIPPINE PROPERTY</div>
 
           {/* Primary action path — gives first-time visitors clear cascading doors in */}
           <div className="hero-cta-row">
             <Link href="/property" className="hero-cta-primary">Browse Spaces</Link>
             <Link href="/showcase" className="hero-cta-secondary">Orbit Showcase</Link>
-            <Link href="/layer/orbit" className="hero-cta-secondary">6-Layer Descent</Link>
+            <Link href="/layer/orbit" className="hero-cta-secondary">Explore by Layer</Link>
           </div>
 
           {/* Pre-launch founding-cohort capture */}
@@ -498,65 +493,86 @@ export default function HomeClient() {
       {/* =========================================
           LAUNCHPAD (ELEVATOR MENU)
           ========================================= */}
-      <section data-scoutit-guide="scoutit-home-launchpad" className="relative w-full max-w-6xl mx-auto px-6 py-24 z-20 flex flex-col items-center" style={{ backgroundColor: 'transparent', contentVisibility: 'auto', containIntrinsicSize: 'auto 900px' }}>
-        <div className="flex justify-center mb-6" style={{ fontSize: "32px", letterSpacing: "0.12em", color: "var(--accent)" }} aria-hidden="true">
+      <section data-scoutit-guide="scoutit-home-launchpad" className="relative w-full max-w-6xl mx-auto px-4 py-12 md:px-6 md:py-20 z-20 flex flex-col items-center" style={{ backgroundColor: 'transparent', contentVisibility: 'auto', containIntrinsicSize: 'auto 900px' }}>
+        <div className="flex justify-center mb-4" style={{ fontSize: "32px", letterSpacing: "0.12em", color: "var(--accent)" }} aria-hidden="true">
           <ScoutItWordmark leading={<ScoutItMark />} />
         </div>
 
         {/* Immediate Category Fast-Track & Direct Jump Action Sheet */}
         <MobileCategoryQuickAccess />
 
-        <h2 className="font-mono text-sm tracking-[0.12em] uppercase text-gold-accent mb-6 text-center opacity-80" style={{ textShadow: '0 0 10px rgba(var(--accent-rgb), 0.3)' }}>
-          Browse Space Catalog
+        <h2 className="font-mono text-sm tracking-[0.12em] uppercase text-gold-accent mb-2 text-center opacity-80" style={{ textShadow: '0 0 10px rgba(var(--accent-rgb), 0.3)' }}>
+          Explore ScoutIt
         </h2>
+        <p className="text-sm text-text-secondary text-center mb-6 max-w-md">
+          Start with a space type or pick a layer below.
+        </p>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 w-full">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6 w-full">
           {/* Card 01: Orbit */}
-          <Link href="/layer/orbit" className="text-left group relative bg-surface/80 backdrop-blur-md border border-border rounded-xl p-8 overflow-hidden hover:border-gold-accent/50 transition-all duration-500 hover:-translate-y-1 block">
+          <Link href="/layer/orbit" className="text-left group relative bg-surface/80 backdrop-blur-md border border-border rounded-xl p-5 md:p-7 overflow-hidden hover:border-gold-accent/50 transition-all duration-500 hover:-translate-y-1 block">
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(var(--accent-rgb),0.1),transparent_50%)] opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-            <div className="font-mono text-[12px] text-gold-accent tracking-widest mb-4">LAYER 01 // ORBIT</div>
-            <h3 className="font-display text-2xl text-on-surface mb-2">Orbit: Featured Showcase</h3>
-            <p className="text-sm text-text-secondary">Featured spaces organized by category and active interest.</p>
+            <div className="flex items-center justify-between gap-2 font-mono text-[12px] text-gold-accent tracking-widest mb-3">
+              <span>LAYER 01 · ORBIT</span>
+              <span aria-hidden="true" className="transition-transform group-hover:translate-x-1">→</span>
+            </div>
+            <h3 className="font-display text-xl md:text-2xl text-on-surface mb-1.5">Featured Spaces</h3>
+            <p className="text-sm text-text-secondary">Curated highlights by space type.</p>
           </Link>
 
           {/* Card 02: Stratosphere */}
-          <Link href="/layer/stratosphere" className="text-left group relative bg-surface/80 backdrop-blur-md border border-border rounded-xl p-8 overflow-hidden hover:border-gold-accent/50 transition-all duration-500 hover:-translate-y-1 block">
+          <Link href="/layer/stratosphere" className="text-left group relative bg-surface/80 backdrop-blur-md border border-border rounded-xl p-5 md:p-7 overflow-hidden hover:border-gold-accent/50 transition-all duration-500 hover:-translate-y-1 block">
             <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(var(--accent-rgb),0.1),transparent_50%)] opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-            <div className="font-mono text-[12px] text-gold-accent tracking-widest mb-4">LAYER 02 // STRATOSPHERE</div>
-            <h3 className="font-display text-2xl text-on-surface mb-2">Stratosphere: Market Intel</h3>
-            <p className="text-sm text-text-secondary">Neighborhood briefings, district context, and local signals.</p>
+            <div className="flex items-center justify-between gap-2 font-mono text-[12px] text-gold-accent tracking-widest mb-3">
+              <span>LAYER 02 · STRATOSPHERE</span>
+              <span aria-hidden="true" className="transition-transform group-hover:translate-x-1">→</span>
+            </div>
+            <h3 className="font-display text-xl md:text-2xl text-on-surface mb-1.5">Market Signals</h3>
+            <p className="text-sm text-text-secondary">District briefs and local updates.</p>
           </Link>
 
           {/* Card 03: Metropolis */}
-          <Link href="/layer/metropolis" className="text-left group relative bg-surface/80 backdrop-blur-md border border-border rounded-xl p-8 overflow-hidden hover:border-gold-accent/50 transition-all duration-500 hover:-translate-y-1 lg:col-span-1 block">
+          <Link href="/layer/metropolis" className="text-left group relative bg-surface/80 backdrop-blur-md border border-border rounded-xl p-5 md:p-7 overflow-hidden hover:border-gold-accent/50 transition-all duration-500 hover:-translate-y-1 lg:col-span-1 block">
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom,rgba(var(--accent-rgb),0.15),transparent_50%)] opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-            <div className="font-mono text-[12px] text-gold-accent tracking-widest mb-4">LAYER 03 // METROPOLIS</div>
-            <h3 className="font-display text-2xl text-on-surface mb-2">Metropolis: Directory</h3>
-            <p className="text-sm text-text-secondary">Search commercial, residential, and event spaces across the Philippines.</p>
+            <div className="flex items-center justify-between gap-2 font-mono text-[12px] text-gold-accent tracking-widest mb-3">
+              <span>LAYER 03 · METROPOLIS</span>
+              <span aria-hidden="true" className="transition-transform group-hover:translate-x-1">→</span>
+            </div>
+            <h3 className="font-display text-xl md:text-2xl text-on-surface mb-1.5">Space Directory</h3>
+            <p className="text-sm text-text-secondary">Search homes, offices, and venues.</p>
           </Link>
 
           {/* Card 04: The Crust */}
-          <Link href="/layer/crust" className="text-left group relative bg-surface/80 backdrop-blur-md border border-border rounded-xl p-8 overflow-hidden hover:border-gold-accent/50 transition-all duration-500 hover:-translate-y-1 block">
+          <Link href="/layer/crust" className="text-left group relative bg-surface/80 backdrop-blur-md border border-border rounded-xl p-5 md:p-7 overflow-hidden hover:border-gold-accent/50 transition-all duration-500 hover:-translate-y-1 block">
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(var(--accent-rgb),0.05),transparent_70%)] opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-            <div className="font-mono text-[12px] text-gold-accent tracking-widest mb-4">LAYER 04 // THE CRUST</div>
-            <h3 className="font-display text-2xl text-on-surface mb-2">The Crust: Professional Roster</h3>
-            <p className="text-sm text-text-secondary">Licensed brokers, spatial photographers, site researchers, and event planners.</p>
+            <div className="flex items-center justify-between gap-2 font-mono text-[12px] text-gold-accent tracking-widest mb-3">
+              <span>LAYER 04 · THE CRUST</span>
+              <span aria-hidden="true" className="transition-transform group-hover:translate-x-1">→</span>
+            </div>
+            <h3 className="font-display text-xl md:text-2xl text-on-surface mb-1.5">Trusted Pros</h3>
+            <p className="text-sm text-text-secondary">Licensed brokers, photographers, and planners.</p>
           </Link>
 
           {/* Card 05: The Mantle */}
-          <Link href="/layer/mantle" className="text-left group relative bg-surface/80 backdrop-blur-md border border-border rounded-xl p-8 overflow-hidden hover:border-gold-accent/50 transition-all duration-500 hover:-translate-y-1 block">
+          <Link href="/layer/mantle" className="text-left group relative bg-surface/80 backdrop-blur-md border border-border rounded-xl p-5 md:p-7 overflow-hidden hover:border-gold-accent/50 transition-all duration-500 hover:-translate-y-1 block">
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(var(--accent-rgb),0.12),transparent_60%)] opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-            <div className="font-mono text-[12px] text-gold-accent tracking-widest mb-4">LAYER 05 // THE MANTLE</div>
-            <h3 className="font-display text-2xl text-on-surface mb-2">The Mantle: Platform Truth</h3>
-            <p className="text-sm text-text-secondary">Data philosophy and verification standards.</p>
+            <div className="flex items-center justify-between gap-2 font-mono text-[12px] text-gold-accent tracking-widest mb-3">
+              <span>LAYER 05 · THE MANTLE</span>
+              <span aria-hidden="true" className="transition-transform group-hover:translate-x-1">→</span>
+            </div>
+            <h3 className="font-display text-xl md:text-2xl text-on-surface mb-1.5">How We Verify</h3>
+            <p className="text-sm text-text-secondary">Sources, standards, and disclosures.</p>
           </Link>
 
           {/* Card 06: The Core */}
-          <Link href="/layer/core" className="text-left group relative bg-surface/80 backdrop-blur-md border border-border rounded-xl p-8 overflow-hidden hover:border-gold-accent/50 transition-all duration-500 hover:-translate-y-1 block">
+          <Link href="/layer/core" className="text-left group relative bg-surface/80 backdrop-blur-md border border-border rounded-xl p-5 md:p-7 overflow-hidden hover:border-gold-accent/50 transition-all duration-500 hover:-translate-y-1 block">
             <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(var(--accent-rgb),0.1),transparent_50%)] opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-            <div className="font-mono text-[12px] text-gold-accent tracking-widest mb-4">LAYER 06 // THE CORE</div>
-            <h3 className="font-display text-2xl text-on-surface mb-2">The Core: Private Command</h3>
-            <p className="text-sm text-text-secondary">Your personal board, saved comparisons, property portfolio, and deal inbox.</p>
+            <div className="flex items-center justify-between gap-2 font-mono text-[12px] text-gold-accent tracking-widest mb-3">
+              <span>LAYER 06 · THE CORE</span>
+              <span aria-hidden="true" className="transition-transform group-hover:translate-x-1">→</span>
+            </div>
+            <h3 className="font-display text-xl md:text-2xl text-on-surface mb-1.5">Your Workspace</h3>
+            <p className="text-sm text-text-secondary">Saved board, listings, and deal inbox.</p>
           </Link>
         </div>
       </section>
