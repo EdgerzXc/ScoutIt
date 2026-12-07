@@ -20,6 +20,7 @@ import { canSee, getCurrentTier } from '../../lib/entitlements';
 import { supabase } from '../../lib/supabaseClient';
 import DealTimeline from './crm/DealTimeline';
 import { computeListingStrength } from '../../lib/listingStrength';
+import { groupOwnerListingsByLocation, buildOwnerListingSignals } from '../../lib/ownerPortfolioSignals';
 
 import OwnerListingCard from './cards/OwnerListingCard';
 import FAQPreflightPanel from './FAQPreflightPanel';
@@ -118,6 +119,7 @@ export default function OwnerMode() {
   // DashboardContext's `listings` isn't refetched after an archive call, so
   const [justArchivedIds, setJustArchivedIds] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [portfolioFilter, setPortfolioFilter] = useState("all"); // "all" | "messages" | "updates" | "live" | "off_market"
   const toggleSelected = (id) => {
     setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   };
@@ -129,6 +131,16 @@ export default function OwnerMode() {
     () => listings.filter(l => currentUser && l.ownerId === currentUser.id && l.pipelineStatus !== 'archived' && !justArchivedIds.includes(l.id)),
     [listings, currentUser, justArchivedIds]
   );
+  const listingSignalsById = useMemo(() => {
+    const map = new Map();
+    for (const listing of myListings) {
+      const listPitches = pitches.filter(
+        (p) => p.isCurrentUserOwner && p.listingId === listing.id
+      );
+      map.set(listing.id, buildOwnerListingSignals(listing, listPitches));
+    }
+    return map;
+  }, [myListings, pitches]);
   const hasListing = myListings.length > 0;
 
   // Private notes on an incoming pitch/deal -- same deals.private_notes
@@ -979,23 +991,64 @@ export default function OwnerMode() {
 
   // --- VIEW: LAYER 1 - ACTIVE PROPERTY FILES (PORTFOLIO VIEW) ---
   const q = searchQuery ? searchQuery.toLowerCase() : "";
-  const filteredListings = q
-    ? myListings.filter(l => 
-        l.title?.toLowerCase().includes(q) || 
-        l.location?.toLowerCase().includes(q)
-      )
-    : myListings;
+  const portfolioCounts = {
+    all: myListings.length,
+    messages: 0,
+    updates: 0,
+    live: 0,
+    off_market: 0,
+  };
+  for (const listing of myListings) {
+    const sig = listingSignalsById.get(listing.id);
+    if (!sig) continue;
+    if (sig.hasMessages) portfolioCounts.messages += 1;
+    if (sig.needsUpdate || sig.needsVerify) portfolioCounts.updates += 1;
+    if (sig.isLive) portfolioCounts.live += 1;
+    if (sig.isOffMarket) portfolioCounts.off_market += 1;
+  }
 
-  const groupedListings = filteredListings.reduce((acc, listing) => {
-    const loc = listing.location || 'Unspecified Location';
-    if (!acc[loc]) acc[loc] = [];
-    acc[loc].push(listing);
-    return acc;
-  }, {});
+  const filteredListings = myListings.filter((l) => {
+    if (q && !(l.title?.toLowerCase().includes(q) || l.location?.toLowerCase().includes(q))) {
+      return false;
+    }
+    if (portfolioFilter === "all") return true;
+    const sig = listingSignalsById.get(l.id);
+    if (!sig) return false;
+    if (portfolioFilter === "messages") return sig.hasMessages;
+    if (portfolioFilter === "updates") return sig.needsUpdate || sig.needsVerify;
+    if (portfolioFilter === "live") return sig.isLive;
+    if (portfolioFilter === "off_market") return sig.isOffMarket;
+    return true;
+  });
+
+  const groupedLocations = groupOwnerListingsByLocation(filteredListings);
+  const filterOptions = [
+    { id: "all", label: "All", count: portfolioCounts.all, tooltip: "Show every active property" },
+    { id: "messages", label: "Messages", count: portfolioCounts.messages, tooltip: "Properties with pending inquiries or pitches" },
+    { id: "updates", label: "Needs Update", count: portfolioCounts.updates, tooltip: "Properties under 70% completeness or due for verification" },
+    { id: "live", label: "Live", count: portfolioCounts.live, tooltip: "Published on the live public directory" },
+    { id: "off_market", label: "Off-Market", count: portfolioCounts.off_market, tooltip: "Stored privately in your off-market cloud" },
+  ];
 
   if (!viewingDossierId && myListings.length > 1) {
     return (
       <div className="max-w-[1200px] mx-auto py-lg animate-slide-up-fade">
+        <SpatialStudioRequestModal
+          isOpen={spatialModalOpen}
+          onClose={() => setSpatialModalOpen(false)}
+          property={spatialTargetProperty || activeListing || myListings[0] || null}
+          listings={myListings}
+          currentTier={getCurrentTier()}
+          currentConnects={connects}
+          onSuccess={(data) => {
+            if (data?.mode === "floorplan") {
+              addToast("3D floor plan saved to your property Vault.", "success");
+              refetchInventory?.();
+            } else {
+              addToast("3D Spatial Twin queued for production (24-48h SLA).", "success");
+            }
+          }}
+        />
         <div className="flex flex-col md:flex-row md:justify-between md:items-end mb-8 border-b border-surface-variant pb-6 gap-4">
           <div>
             <span className="font-label-caps text-xs tracking-widest text-gold-accent uppercase mb-1 block">Command Center</span>
@@ -1080,44 +1133,82 @@ export default function OwnerMode() {
           currentUser={currentUser}
         />
 
-        <div className="mb-6 pr-16 md:pr-0">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 mb-6 pr-14 md:pr-0">
           <input
             type="text"
-            placeholder="Filter list by title or location..."
-            className="w-full md:w-96 bg-surface border border-surface-variant rounded px-4 py-3 text-base md:text-sm text-on-surface focus:outline-none focus:border-gold-accent transition"
+            placeholder="Search properties..."
+            className="w-full lg:w-80 bg-surface border border-surface-variant rounded px-4 py-2.5 min-h-11 text-base md:text-sm text-on-surface focus:outline-none focus:border-gold-accent transition"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
+          <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide pb-0.5">
+            {filterOptions.map((opt) => {
+              const active = portfolioFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPortfolioFilter(opt.id)}
+                  title={opt.tooltip}
+                  aria-pressed={active}
+                  className={`min-h-11 px-3.5 rounded-full font-mono text-[12px] uppercase tracking-wider whitespace-nowrap shrink-0 border transition ${
+                    active
+                      ? "bg-gold-accent text-background border-gold-accent font-bold"
+                      : "bg-surface-alt/60 text-text-secondary border-surface-variant hover:border-gold-accent/40 hover:text-on-surface"
+                  }`}
+                >
+                  {opt.label} ({opt.count})
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {filteredListings.length === 0 ? (
-          <div className="text-text-secondary py-8 text-center bg-surface-alt border border-surface-variant rounded-lg">
-            No properties match your search.
+          <div className="text-text-secondary py-8 px-4 text-center bg-surface-alt border border-surface-variant rounded-lg flex flex-col items-center gap-3">
+            <p className="text-sm">No properties match this view.</p>
+            {(searchQuery || portfolioFilter !== "all") && (
+              <button
+                type="button"
+                onClick={() => { setSearchQuery(""); setPortfolioFilter("all"); }}
+                className="min-h-11 px-4 rounded border border-gold-accent/40 text-gold-accent hover:bg-gold-accent hover:text-background font-mono text-xs uppercase tracking-wider transition"
+              >
+                Show All
+              </button>
+            )}
           </div>
         ) : (
-          <div className="flex flex-col gap-12 pb-4">
-            {Object.keys(groupedListings).sort().map(location => (
-              <div key={location}>
-                <h2 className="font-label-caps text-xs tracking-widest text-text-secondary uppercase mb-4 border-b border-surface-variant pb-2">{location}</h2>
-                <div 
-                  className="flex overflow-x-auto snap-x md:grid md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6 -mx-4 px-4 md:mx-0 md:px-0 scrollbar-hide"
-                  style={{ WebkitOverflowScrolling: "touch" }}
-                >
-                  {groupedListings[location].map((listing, index) => {
-                    const listPitches = pitches.filter(p => p.isCurrentUserOwner && p.listingId === listing.id);
-                    const pendingPitches = listPitches.filter(p => p.status === 'pending');
+          <div className="flex flex-col gap-10 pb-4">
+            {groupedLocations.map((group) => (
+              <div key={group.key}>
+                <div className="flex items-center justify-between mb-3 border-b border-surface-variant pb-2">
+                  <h2 className="font-label-caps text-xs tracking-widest text-text-secondary uppercase">{group.label}</h2>
+                  <span className="font-mono text-[12px] text-text-muted uppercase tracking-wider">{group.items.length}</span>
+                </div>
+                <div className="flex flex-col gap-3">
+                  {group.items.map((listing, index) => {
+                    const signals = listingSignalsById.get(listing.id) || buildOwnerListingSignals(listing, []);
                     const isSelected = selectedIds.includes(listing.id);
-                    const completeness = computeListingStrength(listing).score;
+                    const completeness = signals.strength?.score ?? computeListingStrength(listing).score;
                     return (
                       <OwnerListingCard 
                         key={listing.id}
                         listing={listing}
-                        pendingPitchesCount={pendingPitches.length}
+                        pendingPitchesCount={signals.pendingCount}
+                        signals={signals}
                         isSelected={isSelected}
                         completeness={completeness}
                         selectMode={selectMode}
                         toggleSelected={toggleSelected}
                         setViewingDossierId={setViewingDossierId}
+                        onQuickEdit={(id) => {
+                          setViewingDossierId(id);
+                          setShowWizard('edit');
+                        }}
+                        onOpenSpatial={(prop) => {
+                          setSpatialTargetProperty(prop);
+                          setSpatialModalOpen(true);
+                        }}
                         index={index}
                       />
                     );
