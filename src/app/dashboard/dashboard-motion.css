@@ -180,7 +180,7 @@ html.lite-mode .dashboard-lens-motion .card-atmosphere-gold::after {
 }
 
 .dashboard-ambient-rail {
-  width: min(392px, 100%);
+  width: min(460px, 100%);
   min-width: 0;
 }
 

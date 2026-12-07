@@ -144,7 +144,7 @@ export default function AmbientRail({ user, context = null }) {
         .ambient-rail {
           position: relative;
           width: 100%;
-          max-width: 392px;
+          max-width: 460px;
           min-width: 0;
           min-height: 44px;
           padding: 4px 10px 5px;
@@ -203,7 +203,7 @@ export default function AmbientRail({ user, context = null }) {
         .ambient-copy {
           display: inline-flex;
           align-items: center;
-          justify-content: center;
+          justify-content: safe center;
           max-width: 100%;
           overflow: hidden;
           text-overflow: ellipsis;
@@ -223,7 +223,7 @@ export default function AmbientRail({ user, context = null }) {
         .ambient-copy-desktop { display: inline-flex; }
         .ambient-copy-mobile { display: none; }
         .ambient-copy-desktop,
-        .ambient-copy-mobile { align-items: center; justify-content: center; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ambient-copy-mobile { align-items: center; justify-content: safe center; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .ambient-token { display: inline-flex; align-items: center; min-width: 0; white-space: nowrap; flex-shrink: 0; transition: color 160ms ease, text-shadow 160ms ease; }
         .ambient-token + .ambient-token::before {
           content: "\\00B7";

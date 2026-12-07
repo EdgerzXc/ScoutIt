@@ -1010,7 +1010,7 @@ export default function BottomNav() {
                 <div className="min-w-0">
                   <span className="font-mono text-xs uppercase tracking-wider text-text-muted block">Current Workspace</span>
                   <span className="font-working-title text-sm font-bold text-gold-bright truncate block">
-                    {CORE_ROLES.find((r) => isCurrentWorkspace(r))?.label || "Workspace"}
+                    {CORE_ROLES.find((r) => isCurrentWorkspace(r))?.label || (String(currentWorkspaceRole).toLowerCase().trim() === "mc_enterprise" ? "Enterprise Console" : "Workspace")}
                   </span>
                 </div>
               </div>

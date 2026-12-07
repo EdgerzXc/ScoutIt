@@ -585,6 +585,7 @@ export default function PropertyUpdateHub({
               onChange={(e) => setQuery(e.target.value)}
               aria-label="Find a listing or field"
               placeholder='Try "1201 rent 45k" or "parking"'
+              style={{ paddingLeft: "2.75rem", paddingRight: "2.5rem" }}
               className="w-full bg-black/60 border border-white/[0.12] focus:border-gold-accent rounded-xl pl-11 pr-10 py-3.5 text-base md:text-sm text-on-surface placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-gold-accent transition-all min-h-[48px]"
             />
             {query && (

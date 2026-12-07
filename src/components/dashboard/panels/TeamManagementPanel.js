@@ -319,7 +319,7 @@ export default function TeamManagementPanel({ currentUser = null, properties = [
           </div>
 
           {/* Member Details & Tabs (Right Side) */}
-          <div className={`w-full md:w-2/3 flex-col bg-surface/50 border-l border-white/5 ${showMobileDetail ? "flex" : "hidden md:flex"}`}>
+          <div className={`w-full md:w-2/3 min-w-0 overflow-hidden flex-col bg-surface/50 border-l border-white/5 ${showMobileDetail ? "flex" : "hidden md:flex"}`}>
             {activeMember ? (
               <>
                 <div className="p-6 border-b border-white/5 flex flex-col items-center text-center relative">
@@ -368,42 +368,42 @@ export default function TeamManagementPanel({ currentUser = null, properties = [
                 </div>
 
                 {/* Sub-Navigation Tabs */}
-                <div className="flex border-b border-white/5">
+                <div className="flex items-center gap-1 overflow-x-auto scrollbar-hide border-b border-white/5 px-2">
                   <button 
                     type="button"
                     onClick={() => setActiveTab('permissions')}
-                    className={`flex-1 py-3 text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
+                    className={`shrink-0 md:flex-1 px-3 py-3 whitespace-nowrap text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
                       activeTab === 'permissions' ? 'text-gold-accent border-b-2 border-gold-accent' : 'text-white/70 hover:text-white/80 border-b-2 border-transparent'
                     }`}
                   >
-                    <Key size={14} /> Permissions
+                    <Key size={14} className="shrink-0" /> Permissions
                   </button>
                   <button 
                     type="button"
                     onClick={() => setActiveTab('tasks')}
-                    className={`flex-1 py-3 text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
+                    className={`shrink-0 md:flex-1 px-3 py-3 whitespace-nowrap text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
                       activeTab === 'tasks' ? 'text-gold-accent border-b-2 border-gold-accent' : 'text-white/70 hover:text-white/80 border-b-2 border-transparent'
                     }`}
                   >
-                    <CheckSquare size={14} /> Alignment
+                    <CheckSquare size={14} className="shrink-0" /> Alignment
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveTab('activity')}
-                    className={`flex-1 py-3 text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
+                    className={`shrink-0 md:flex-1 px-3 py-3 whitespace-nowrap text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
                       activeTab === 'activity' ? 'text-gold-accent border-b-2 border-gold-accent' : 'text-white/70 hover:text-white/80 border-b-2 border-transparent'
                     }`}
                   >
-                    <Activity size={14} /> Activity Log
+                    <Activity size={14} className="shrink-0" /> Activity Log
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveTab('connections')}
-                    className={`flex-1 py-3 text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
+                    className={`shrink-0 md:flex-1 px-3 py-3 whitespace-nowrap text-[12px] font-medium tracking-wide uppercase transition flex items-center justify-center gap-1.5 ${
                       activeTab === 'connections' ? 'text-gold-accent border-b-2 border-gold-accent' : 'text-white/70 hover:text-white/80 border-b-2 border-transparent'
                     }`}
                   >
-                    <Link2 size={14} /> Connections
+                    <Link2 size={14} className="shrink-0" /> Connections
                   </button>
                 </div>
                 

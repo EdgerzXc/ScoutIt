@@ -103,6 +103,7 @@ const WORKSPACE_ROLE_OPTIONS = [
   { id: "photographer", mode: "provider", providerType: "photographer", label: "Spatial Photographer", desc: "Space photography & QuestIT bounties", icon: Camera },
   { id: "designer", mode: "provider", providerType: "designer", label: "Event & Concept Designer", desc: "Bespoke spatial concepts & staging", icon: Palette },
   { id: "researcher", mode: "provider", providerType: "researcher", label: "Zoning & Land Researcher", desc: "Field verification, due diligence & land audits", icon: FileCheck },
+  { id: "mc_enterprise", mode: "mc_enterprise", label: "Enterprise Console · Preview", desc: "Multi-property executive overview & team ops", icon: Building2 },
 ];
 
 function DashboardInner() {
@@ -550,7 +551,9 @@ function DashboardInner() {
           ? (user?.providerType === "designer" ? "Design" : user?.providerType === "researcher" ? "Research" : "Photo")
           : mode === "operator"
             ? "Operator"
-            : "Seeker";
+            : mode === "mc_enterprise"
+              ? "Enterprise"
+              : "Seeker";
 
   const toggleNotifications = () => {
     setShowNotifications(!showNotifications);
@@ -684,7 +687,7 @@ function DashboardInner() {
           </div>
 
           {/* Forecast & Ambient Conditions in Header */}
-          <div className="hidden lg:flex flex-1 items-center justify-center min-w-0 max-w-xl mx-2">
+          <div className="hidden lg:flex flex-1 items-center justify-center min-w-0 max-w-2xl mx-2">
             <DashboardAmbientStrip user={user} />
           </div>
 

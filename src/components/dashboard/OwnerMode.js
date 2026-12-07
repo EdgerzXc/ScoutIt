@@ -1042,7 +1042,7 @@ export default function OwnerMode() {
           currentUser={currentUser}
         />
 
-        <div className="mb-6">
+        <div className="mb-6 pr-16 md:pr-0">
           <input
             type="text"
             placeholder="Filter list by title or location..."
