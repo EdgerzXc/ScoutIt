@@ -12,8 +12,16 @@ const METRO_MANILA_BBOX = "14.3,120.8,14.8,121.2";
 
 function sanitizeStationName(raw) {
   if (typeof raw !== "string") return "Station";
-  return raw
-    .replace(/<[^>]*>/g, "")
+  let cleaned = raw;
+  for (let i = 0; i < 32; i += 1) {
+    const start = cleaned.indexOf("<");
+    if (start === -1) break;
+    const end = cleaned.indexOf(">", start + 1);
+    cleaned = end === -1
+      ? cleaned.slice(0, start) + cleaned.slice(start + 1)
+      : cleaned.slice(0, start) + cleaned.slice(end + 1);
+  }
+  return cleaned
     .replace(/[^\w\s\-\.\,\(\)\/]/gi, "")
     .trim()
     .slice(0, 100) || "Station";

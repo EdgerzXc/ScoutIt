@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyPropertyMedia,
+  extractPhotoUrls,
   imageMediaUrl,
   safeFloorPlans,
   spatialEmbedUrl,
@@ -51,6 +52,22 @@ describe("property media classification", () => {
       { url: "https://cdn.example.com/file.exe", type: "application/octet-stream", name: "bad" },
     ])).toEqual([
       { url: "https://cdn.example.com/plan.pdf", type: "application/pdf", name: "Level 12" },
+    ]);
+  });
+
+  it("extractPhotoUrls strips vbscript:, mixed-case javascript:, and data: URIs while keeping https and relative paths", () => {
+    expect(
+      extractPhotoUrls([
+        "vbscript:msgbox(1)",
+        "JAVASCRIPT:alert(1)",
+        "data:text/html,<svg>",
+        "//evil.example.com/hijack.png",
+        "https://images.unsplash.com/photo-123?auto=format",
+        "/images/hero.webp",
+      ])
+    ).toEqual([
+      "https://images.unsplash.com/photo-123?auto=format",
+      "/images/hero.webp",
     ]);
   });
 });

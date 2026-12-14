@@ -50,6 +50,18 @@ describe("Assimilate Property · Validation & Sanitization (A-302)", () => {
 
     const huge = "A".repeat(10000);
     expect(sanitizeDescription(huge).length).toBe(MAX_DESCRIPTION_CHARS);
+
+    const bypassPayloads = [
+      "Intro <script>evil()</script > tail",
+      "Intro <scr<script>ipt>evil()</script> tail",
+      "Intro <script>evil()",
+    ];
+    for (const payload of bypassPayloads) {
+      const result = sanitizeDescription(payload);
+      expect(result).not.toContain("<");
+      expect(result).not.toContain(">");
+      expect(result).not.toContain("evil()");
+    }
   });
 
   it("sanitizes details: eliminates prototype pollution (__proto__, constructor) and limits key count", () => {

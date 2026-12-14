@@ -357,3 +357,12 @@ it("builds a 6-vertical CSV template that round-trips cleanly through Papa.parse
   expect(mapped[4].details).toMatchObject({ STR_Nightly_Rate: "12500", STR_Max_Guests: "6" });
   expect(mapped[5].details).toMatchObject({ VEN_Capacity_Seated: "320", VEN_Capacity_Standing: "550" });
 });
+
+it("parses compound price units linearly and rejects adversarial repeated /sqm suffixes without backtracking", async () => {
+  const compound = await submit([{ ...row, price: "₱1,200/sqm/month" }]);
+  expect(compound.status).toBe(200);
+  expect((await compound.json()).inserted[0].price).toBe(1200);
+
+  const adversarial = await submit([{ ...row, price: `1000${"/sqm".repeat(500)}` }]);
+  expect(adversarial.status).toBe(400);
+});

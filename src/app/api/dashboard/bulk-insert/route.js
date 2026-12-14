@@ -8,6 +8,21 @@ import { MAX_PROPERTY_CSV_BYTES, MAX_PROPERTY_CSV_ROWS } from "@/lib/propertyCsv
 
 const MAX_BATCH_SIZE = MAX_PROPERTY_CSV_ROWS;
 const CSV_FORMULA_PREFIX_RE = /^[=+\-@\t\r]+/;
+const PRICE_UNIT_SUFFIXES = new Set([
+  "sqm", "sq.m", "sq m", "sq. m", "mo", "month", "yr", "year", "night", "day", "hr", "hour",
+]);
+
+function stripTrailingPriceUnits(raw) {
+  let text = raw;
+  for (let i = 0; i < 4; i += 1) {
+    const slashIdx = text.lastIndexOf("/");
+    if (slashIdx === -1) break;
+    const tail = text.slice(slashIdx + 1).trim().toLowerCase().replace(/\s+/g, " ");
+    if (!PRICE_UNIT_SUFFIXES.has(tail)) break;
+    text = text.slice(0, slashIdx).trimEnd();
+  }
+  return text;
+}
 
 export function sanitizeCsvFormulaValue(value) {
   return stripAllTags(value).replace(CSV_FORMULA_PREFIX_RE, "").trim();
@@ -39,10 +54,10 @@ const propertySchema = z.object({
       }
       return value;
     }
-    const amount = String(value)
+    const strippedPrefix = String(value)
       .trim()
-      .replace(/^(?:php|₱)\s*/i, "")
-      .replace(/(?:\s*\/\s*(?:sqm|sq\.?\s*m|mo|month|yr|year|night|day|hr|hour))+$/i, "")
+      .replace(/^(?:php|₱)\s*/i, "");
+    const amount = stripTrailingPriceUnits(strippedPrefix)
       .replaceAll(",", "")
       .trim();
     if (!/^\d+(?:\.\d+)?$/.test(amount) || !Number.isFinite(Number(amount))) {

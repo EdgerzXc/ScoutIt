@@ -45,8 +45,14 @@ export default function DesignerHUD({ projects, activeProjectId, setActiveProjec
     if (!url || typeof url !== "string") return "";
     const trimmed = url.trim();
     if (!trimmed) return "";
-    if (/^https?:\/\//i.test(trimmed)) return trimmed;
-    return `https://${trimmed}`;
+    const candidate = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+      return parsed.toString();
+    } catch {
+      return "";
+    }
   };
 
   // Load saved studio preferences from localStorage on mount
@@ -400,17 +406,21 @@ export default function DesignerHUD({ projects, activeProjectId, setActiveProjec
                     <span className="text-lg text-gold-accent font-data-tabular font-bold">◈ {baseRate}</span>
                   </div>
 
-                  {externalLink ? (
-                    <a
-                      href={safePortfolioUrl(externalLink)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gold-accent/15 border border-gold-accent/40 text-gold-accent font-mono text-xs uppercase tracking-wider hover:bg-gold-accent hover:text-black transition"
-                    >
-                      <span>Portfolio</span>
-                      <ExternalLink size={12} />
-                    </a>
-                  ) : null}
+                  {(() => {
+                    const validatedPortfolioUrl = safePortfolioUrl(externalLink);
+                    if (!validatedPortfolioUrl) return null;
+                    return (
+                      <a
+                        href={validatedPortfolioUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gold-accent/15 border border-gold-accent/40 text-gold-accent font-mono text-xs uppercase tracking-wider hover:bg-gold-accent hover:text-black transition"
+                      >
+                        <span>Portfolio</span>
+                        <ExternalLink size={12} />
+                      </a>
+                    );
+                  })()}
                 </div>
               </div>
             </div>

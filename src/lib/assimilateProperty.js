@@ -50,11 +50,31 @@ export function sanitizePrice(price) {
 
 export function sanitizeDescription(desc) {
   if (typeof desc !== "string") return "";
-  const sanitized = desc
-    .replace(/\0/g, "")
-    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
-    .trim();
-  return sanitized.slice(0, MAX_DESCRIPTION_CHARS);
+  let text = desc.replace(/\0/g, "");
+  let previous;
+  do {
+    previous = text;
+    const lower = text.toLowerCase();
+    const openIdx = lower.indexOf("<script");
+    if (openIdx === -1) break;
+    const afterOpen = lower[openIdx + 7];
+    if (afterOpen && !/[\s>/]/.test(afterOpen)) {
+      text = text.slice(0, openIdx) + text.slice(openIdx + 1);
+      continue;
+    }
+    const closeTagIdx = lower.indexOf("</script", openIdx + 7);
+    if (closeTagIdx === -1) {
+      text = text.slice(0, openIdx);
+      break;
+    }
+    const closeEndIdx = text.indexOf(">", closeTagIdx + 8);
+    if (closeEndIdx === -1) {
+      text = text.slice(0, openIdx);
+      break;
+    }
+    text = text.slice(0, openIdx) + text.slice(closeEndIdx + 1);
+  } while (text !== previous);
+  return text.replace(/[<>]/g, "").trim().slice(0, MAX_DESCRIPTION_CHARS);
 }
 
 export function sanitizeDetails(rawDetails) {

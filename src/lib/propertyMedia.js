@@ -118,13 +118,10 @@ export function extractPhotoUrls(value) {
 
     if (!candidate) continue;
 
-    if (candidate.startsWith("javascript:") || candidate.startsWith("data:") || candidate.startsWith("file:")) {
-      continue;
-    }
-
     try {
       if (/^https?:\/\//i.test(candidate)) {
         const parsed = new URL(candidate);
+        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") continue;
         const clean = parsed.toString();
         if (!seen.has(clean)) {
           seen.add(clean);
