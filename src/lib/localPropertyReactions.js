@@ -1,12 +1,13 @@
 export const PROPERTY_REACTIONS_EVENT = "scoutit:property-reactions-changed";
+export const PROPERTY_REACTIONS_KEY = "scoutit_reactions";
 
 export function readLocalPropertyReactions() {
-  const items = JSON.parse(localStorage.getItem("scoutit_reactions") || "[]");
+  const items = JSON.parse(localStorage.getItem(PROPERTY_REACTIONS_KEY) || "[]");
   return Array.isArray(items) ? items : [];
 }
 
 export function writeLocalPropertyReactions(items) {
-  localStorage.setItem("scoutit_reactions", JSON.stringify(items));
+  localStorage.setItem(PROPERTY_REACTIONS_KEY, JSON.stringify(items));
   window.dispatchEvent(new Event(PROPERTY_REACTIONS_EVENT));
 }
 

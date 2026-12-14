@@ -11,7 +11,7 @@
 // field. The private Seeker / Owner panels were removed with it: they repeated
 // the dashboard's numbers and never appear to anyone else.
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import ProfileBaseLayer from "@/components/profile/ProfileBaseLayer";
@@ -39,52 +39,50 @@ export default function OwnProfilePage() {
   const [researcherData, setResearcherData] = useState(null);
   const [photographerProjects, setPhotographerProjects] = useState([]);
 
-  useEffect(() => {
-    const init = async () => {
-      const { data: { user } = {} } = await getUser();
-      if (!user) {
-        router.push("/onboarding");
-        return;
-      }
+  const loadAccountProfile = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    const { data: { user } = {} } = await getUser();
+    if (!user) {
+      router.push("/onboarding");
+      return;
+    }
 
-      const { data: activeProfile, error } = await loadOwnProfile(user.id);
-      if (error || !activeProfile) {
-        setLoadError("We couldn't load your profile. Refresh the page, or try again in a moment.");
-        setLoading(false);
-        return;
-      }
-      setProfile(activeProfile);
-
-      const roles = activeProfile.active_roles || [];
-      const provType = activeProfile.provider_type;
-
-      const [privacyResult, brokerResult, researcherResult, photoProjResult] = await Promise.all([
-        // Tier + role decide only the INITIAL state of the anonymity shield
-        // (§46.8) — Cluster+ seekers and owners start with it on. The tier now
-        // comes from the account, not the browser copy. The toggle itself stays
-        // free for everyone at every tier.
-        loadPrivacySettings(user.id, {
-          tier: activeProfile.subscription_tier,
-          role: roles[0],
-        }),
-        roles.includes("broker") ? loadBrokerProfile(user.id) : Promise.resolve({ data: null }),
-        roles.includes("provider") && provType === "researcher"
-          ? loadResearcherProfile(user.id)
-          : Promise.resolve({ data: null }),
-        roles.includes("provider") && provType === "photographer"
-          ? loadPhotographerProjects(user.id)
-          : Promise.resolve({ data: [] }),
-      ]);
-
-      setPrivacy(privacyResult.data);
-      setBrokerData(brokerResult.data);
-      setResearcherData(researcherResult.data);
-      setPhotographerProjects(photoProjResult.data ?? []);
+    const { data: activeProfile, error } = await loadOwnProfile(user.id);
+    if (error || !activeProfile) {
+      setLoadError("We couldn't load your profile. Refresh the page, or try again in a moment.");
       setLoading(false);
-    };
+      return;
+    }
+    setProfile(activeProfile);
 
-    init();
+    const roles = activeProfile.active_roles || [];
+    const provType = activeProfile.provider_type;
+
+    const [privacyResult, brokerResult, researcherResult, photoProjResult] = await Promise.all([
+      loadPrivacySettings(user.id, {
+        tier: activeProfile.subscription_tier,
+        role: roles[0],
+      }),
+      roles.includes("broker") ? loadBrokerProfile(user.id) : Promise.resolve({ data: null }),
+      roles.includes("provider") && provType === "researcher"
+        ? loadResearcherProfile(user.id)
+        : Promise.resolve({ data: null }),
+      roles.includes("provider") && provType === "photographer"
+        ? loadPhotographerProjects(user.id)
+        : Promise.resolve({ data: [] }),
+    ]);
+
+    setPrivacy(privacyResult.data);
+    setBrokerData(brokerResult.data);
+    setResearcherData(researcherResult.data);
+    setPhotographerProjects(photoProjResult.data ?? []);
+    setLoading(false);
   }, [router]);
+
+  useEffect(() => {
+    loadAccountProfile();
+  }, [loadAccountProfile]);
 
   if (loading) {
     return (
@@ -122,9 +120,21 @@ export default function OwnProfilePage() {
   if (loadError) {
     return (
       <div style={loadingScreen} className="profile-page">
-        <p role="alert" style={{ fontFamily: "var(--font-body)", fontSize: 14, color: "var(--text-secondary)", maxWidth: 420, textAlign: "center", padding: 24 }}>
-          {loadError}
-        </p>
+        <div role="alert" style={{ fontFamily: "var(--font-body)", fontSize: 14, color: "var(--text-secondary)", maxWidth: 420, textAlign: "center", padding: 24, display: "flex", flexDirection: "column", alignItems: "center", gap: 14 }}>
+          <p>{loadError}</p>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "center" }}>
+            <button
+              type="button"
+              onClick={loadAccountProfile}
+              className="min-h-11 px-5 py-2 rounded-full bg-gold-accent text-background font-mono text-xs font-bold uppercase tracking-wider"
+            >
+              Retry
+            </button>
+            <Link href="/dashboard" style={privacyLink}>
+              Back to Dashboard
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }

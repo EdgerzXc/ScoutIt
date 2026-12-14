@@ -15,7 +15,7 @@ import { useOwnerPdfImport } from "@/lib/useOwnerPdfImport";
 import { buildOwnerEditorForm, ownerEditorMediaLink } from "@/lib/ownerEditorDraft";
 import { CATEGORIES, CATEGORY_FIELDS } from "../../lib/propertyEditorSchema";
 import { buildPreviewCat } from "../../lib/propertyEditorSchema";
-import { FileEdit, Eye, Sparkles } from "lucide-react";
+import { FileEdit, Eye, Sparkles, ChevronDown } from "lucide-react";
 import { registerMobileBackAction, triggerMobileBack } from "@/lib/mobileBackStack";
 import { useOwnerEditorViewport, useOwnerEditorPane, fitOwnerEditorPane } from "@/lib/useOwnerEditorViewport";
 import { reverseMapCategoryFields } from "../../lib/propertyFieldMapping";
@@ -210,8 +210,10 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
   };
 
   const handleFileUpload = async (e) => {
-    if (e.target.files && e.target.files.length > 0) {
-      await processPdfFile(e.target.files[0]);
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) {
+      await processPdfFile(file);
     }
   };
 
@@ -308,7 +310,7 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
   
   publicFields.forEach(f => {
     // Check if field has value in details or main form data
-    const val = formData.details[f.key] || formData[f.key];
+    const val = formData.details[f.key] ?? formData[f.key];
     if (val !== undefined && val !== null && String(val).trim() !== "") {
       filledPublicFieldsCount++;
     }
@@ -400,13 +402,13 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
   // Keyboard accessibility: dismiss editor workspace via Escape key
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !isSubmitting && !pdfBusy) {
         onClose?.();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [onClose, isSubmitting, pdfBusy]);
 
   // ── MOBILE HARDWARE / GESTURE BACK BUTTON (UNDO LATEST ACTION) ──
   // 1. On mobile, Back from Preview returns to Edit.
@@ -464,11 +466,9 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
       if (e?.detail?.action === "next") {
         if (step === 1 && Object.values(mustHaves).every(Boolean)) {
           setStep(2);
-        } else if (step === 2) {
-          setStep(3);
         }
       } else if (e?.detail?.action === "save") {
-        if (step === 3 && isPublishable) {
+        if (step === 2 && isPublishable && isVerified) {
           handlePublish();
         } else {
           handleSaveDraft();
@@ -481,10 +481,13 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
       window.removeEventListener("scoutit:set-editor-tab", handleSetTab);
       window.removeEventListener("scoutit:trigger-editor-action", handleEditorAction);
     };
-  }, [step, mustHaves, isPublishable, switchMobileTab, handlePublish, handleSaveDraft]);
+  }, [step, mustHaves, isPublishable, isVerified, switchMobileTab, handlePublish, handleSaveDraft]);
 
   return (
     <div 
+      role="dialog"
+      aria-modal="true"
+      aria-label={isEditing ? "Edit property listing" : "Create property listing"}
       className={`fixed inset-0 z-[1000] bg-background flex flex-col overflow-hidden motion-safe:animate-[fadeIn_0.3s_ease-out] ${isResizing ? 'select-none pointer-events-none' : ''}`}
       style={{...editorViewport, "--left-width": `calc(${leftWidth}% - 4px)` }}
       onDragOver={handleDragOver}
@@ -494,13 +497,6 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      <input 
-        type="file" 
-        className="hidden" 
-        accept="application/pdf" 
-        onChange={handleFileUpload} 
-        aria-label="Upload PDF"
-      />
       {/* Mobile Responsive Mode Toggle (Floating Capsule Pill) */}
       <div className="lg:hidden sticky top-0 z-50 px-4 py-2 bg-surface/95 backdrop-blur-md border-b border-surface-variant flex items-center justify-between gap-3 touch-manipulation">
         <div className="relative flex items-center bg-surface-alt border border-surface-variant rounded-full p-1 flex-1 max-w-xs mx-auto shadow-md">
@@ -574,12 +570,12 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
       )}
 
       {/* Header */}
-      <div className="p-4 border-b border-surface-variant bg-background flex justify-between items-center z-20">
+      <div className="p-4 border-b border-surface-variant bg-background flex flex-wrap justify-between items-center gap-2 z-20">
         <button type="button" className="min-h-11 inline-flex items-center text-text-secondary hover:text-on-surface font-working-title text-sm" onClick={onClose}>
           ← {isEditing ? "Cancel" : "Exit"}
         </button>
         
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-4">
           <input type="file" accept="application/pdf" className="hidden" ref={fileInputRef} onChange={handleFileUpload} />
           <button 
             type="button"
@@ -757,16 +753,19 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
                         {f.label}
                       </label>
                       {f.type === "select" ? (
-                        <select
-                          className="bg-surface-alt border border-surface-variant rounded px-3 py-2.5 text-base md:text-sm text-on-surface focus:outline-none focus:border-gold-accent transition appearance-none"
-                          value={formData.details[f.key] || formData[f.key] || ""}
-                          onChange={(e) => setDetail(f.key, e.target.value)}
-                        >
-                          <option value="" disabled>Select {f.label}</option>
-                          {f.options.map((opt) => (
-                            <option key={opt} value={opt}>{opt}</option>
-                          ))}
-                        </select>
+                        <div className="relative">
+                          <select
+                            className="w-full min-h-11 bg-surface-alt border border-surface-variant rounded px-3 pr-9 py-2.5 text-base md:text-sm text-on-surface focus:outline-none focus:border-gold-accent transition appearance-none"
+                            value={formData.details[f.key] ?? formData[f.key] ?? ""}
+                            onChange={(e) => setDetail(f.key, e.target.value)}
+                          >
+                            <option value="" disabled>Select {f.label}</option>
+                            {f.options.map((opt) => (
+                              <option key={opt} value={opt}>{opt}</option>
+                            ))}
+                          </select>
+                          <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-secondary" />
+                        </div>
                       ) : f.type === "checkbox" ? (
                         <label className="flex items-center gap-3 bg-surface-alt border border-surface-variant rounded px-3 py-2.5 cursor-pointer hover:border-gold-accent transition">
                           <input
@@ -782,7 +781,7 @@ export default function LiveEditorWorkspace({ onPublish, onClose, isEditing, ini
                           className="bg-surface-alt border border-surface-variant rounded px-3 py-2.5 text-base md:text-sm text-on-surface focus:outline-none focus:border-gold-accent transition"
                           type={f.type}
                           placeholder={`Enter ${f.label.toLowerCase()}`}
-                          value={formData.details[f.key] || formData[f.key] || ""}
+                          value={formData.details[f.key] ?? formData[f.key] ?? ""}
                           onChange={(e) => setDetail(f.key, e.target.value)}
                         />
                       )}

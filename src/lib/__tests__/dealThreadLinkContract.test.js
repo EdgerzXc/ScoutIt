@@ -78,14 +78,16 @@ describe("A-111 both ends are wired, not just the helper", () => {
   });
 
   it("the inbox reads the parameter and selects the matching deal", () => {
-    expect(inbox).toContain("readDealIdFromSearch(window.location.search)");
-    expect(inbox).toContain("setSelectedDealId(match.id)");
+    expect(inbox).toContain("readDealIdFromSearch(searchParams.toString())");
+    expect(inbox).toContain("deals.find((deal) => deal.id === requestedId)");
+    expect(inbox).toContain("selectedDeal = match && !isDeleted(match.status) ? match : null");
   });
 
   it("the inbox switches to the tab the deep-linked deal actually lives in", () => {
     // bucketOfDeal answers "closed"; the tab is named "declined". Setting the
     // bucket name directly would select a tab that renders nothing.
-    expect(inbox).toContain("setInboxTab(tabForBucket(bucketOf(match)))");
+    expect(inbox).toContain("selectedTab = selectedDeal && tabForBucket(bucketOf(selectedDeal))");
+    expect(inbox).toContain("if (selectedTab) setInboxTab(selectedTab)");
     expect(inbox).toContain('bucket === "closed" ? "declined"');
   });
 

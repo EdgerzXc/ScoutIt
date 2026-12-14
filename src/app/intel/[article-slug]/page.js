@@ -189,8 +189,8 @@ export default async function IntelArticlePage({ params, searchParams }) {
           </nav>
         ) : null}
         {fromDiscover ? (
-          <nav className="article-layer-return" aria-label="Directory return">
-            <Link href="/property">← Back to Space Directory</Link>
+          <nav className="article-layer-return" aria-label="Discover return">
+            <Link href="/discover">← Back to Discover</Link>
           </nav>
         ) : null}
         {!fromWorkspace && !fromDiscover && !fromProperty ? (
@@ -200,36 +200,35 @@ export default async function IntelArticlePage({ params, searchParams }) {
           </nav>
         ) : null}
         {/* Dynamic Hero Banner */}
-        <section className="article-hero" role="img" aria-label={article.title || "Market briefing cover"} style={{ backgroundImage: `url(${article.image})` }}>
+        <header className="article-hero" style={article.image ? { backgroundImage: `url("${article.image}")` } : undefined}>
           <div className="hero-overlay"></div>
           <div className="hero-content">
             {article.isSample ? <SampleIntelDisclosure /> : null}
             <div className="flex items-center gap-3 mb-3">
               <span className="article-category-tag" style={{ margin: 0 }}>{article.category}</span>
               {article.city ? (
-                <span className="font-mono text-[12px] text-text-secondary border border-surface-variant/80 px-2 py-0.5 rounded-xs uppercase bg-black/40 backdrop-blur-sm">
-                  📍 {article.city}
+                <span className="font-mono text-[12px] text-text-secondary border border-surface-variant/80 px-2 py-0.5 rounded-xs uppercase bg-surface/85 backdrop-blur-sm">
+                  {article.city}
                 </span>
               ) : null}
             </div>
             <h1 className="article-title">{article.title}</h1>
             <span className="article-date-tag">{article.date}</span>
           </div>
-        </section>
+        </header>
 
         {/* Article Body */}
         <section className="article-body-container">
           <div className="article-content-wrapper">
             {formatConfig && (
-              <GlassPanel className="p-3.5 mb-6 border border-gold-accent/25 bg-black/50 backdrop-blur-md rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <GlassPanel className="p-3.5 mb-6 border border-gold-accent/25 bg-surface/90 backdrop-blur-md rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <span className="text-[14px] text-gold-accent">⚡</span>
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono text-[12px] text-gold-accent tracking-[0.14em] uppercase font-semibold">
-                        FORMAT MOVESET: {formatConfig.moveset}
+                        {formatConfig.moveset}
                       </span>
-                      <span className="font-mono text-[12px] text-text-tertiary border border-surface-variant/80 px-1.5 py-0.5 rounded uppercase">
+                      <span className="font-mono text-[12px] text-text-secondary border border-surface-variant/80 px-1.5 py-0.5 rounded uppercase">
                         {formatConfig.id}
                       </span>
                     </div>
@@ -239,7 +238,7 @@ export default async function IntelArticlePage({ params, searchParams }) {
                   </div>
                 </div>
                 {formatConfig.job ? (
-                  <span className="font-mono text-[12px] text-text-tertiary border border-surface-variant/60 px-2 py-1 rounded bg-black/40 shrink-0 self-start sm:self-auto">
+                  <span className="font-mono text-[12px] text-text-secondary border border-surface-variant/60 px-2 py-1 rounded bg-surface-container-low shrink-0 self-start sm:self-auto">
                     {formatConfig.job}
                   </span>
                 ) : null}
@@ -306,7 +305,7 @@ export default async function IntelArticlePage({ params, searchParams }) {
                     <p className="font-sans text-xs text-text-secondary m-0 max-w-md">This opens a broader search. Spaces shown are not automatically linked to this briefing.</p>
                   </div>
                   <Link href={article.city ? `/property?q=${encodeURIComponent(article.city)}` : "/property"}
-                    className="font-mono text-[12px] tracking-wider uppercase font-semibold text-background bg-gold-accent hover:opacity-90 px-5 py-3 rounded text-center shrink-0">
+                    className="inline-flex min-h-11 items-center justify-center font-mono text-[12px] tracking-wider uppercase font-semibold text-background bg-gold-accent hover:opacity-90 px-5 py-3 rounded text-center shrink-0">
                     Browse spaces →
                   </Link>
                 </div>
@@ -333,15 +332,15 @@ export default async function IntelArticlePage({ params, searchParams }) {
 
         {/* Related Briefings Section */}
         <section className="related-section">
-          <h3 className="related-title">Related Briefings</h3>
+          <h2 className="related-title">Related Briefings</h2>
           <div className="related-grid">
             {related.map((rel) => (
               <Link href={`/intel/${rel.slug}`} key={rel.slug} style={{textDecoration: 'none'}}>
                 <HoverCard className="related-card flex flex-col h-full bg-surface-alt border border-surface-variant overflow-hidden">
-                  <div className="related-img-wrap" role="img" aria-label={rel.title || "Related briefing cover"} style={{ backgroundImage: `url(${rel.image})` }}></div>
+                  <div className="related-img-wrap" role="img" aria-label={rel.title || "Related briefing cover"} style={rel.image ? { backgroundImage: `url("${rel.image}")` } : undefined}></div>
                   <div className="related-card-body">
                     <span className="related-cat">{rel.category}</span>
-                    <h4>{rel.title}</h4>
+                    <h3>{rel.title}</h3>
                     <span className="related-link text-gold-accent mt-4 inline-block font-serif">Read Analysis →</span>
                   </div>
                 </HoverCard>

@@ -22,24 +22,21 @@ for (const route of ROUTES) {
           localStorage.setItem("scoutit_display_mode", selectedMode);
         }, mode);
         await page.goto(`/pricing/${route}`, { waitUntil: "load" });
-        const popular = page.getByText("Most Popular").first().locator("..");
-        await expect(popular).toBeVisible();
+        const featured = page.locator('[style*="--pricing-detail-tint"]');
+        await expect(featured).toBeVisible();
         await page.waitForFunction(() => {
           const layout = document.querySelector(".pricing-layout");
           return layout && getComputedStyle(layout).backgroundColor !== "rgba(0, 0, 0, 0)";
         });
 
-        const theme = await page.evaluate(() => {
+        const theme = await featured.evaluate((card) => {
           const sample = document.createElement("span");
           document.body.append(sample);
           const resolve = (property, value) => {
             sample.style[property] = value;
             return getComputedStyle(sample)[property];
           };
-          const popularBadge = [...document.querySelectorAll(".pricing-grid *, .bundles-grid *")]
-            .find((element) => element.textContent.trim() === "Most Popular");
-          const card = popularBadge?.parentElement;
-          const price = card?.querySelector(".font-display-md");
+          const price = card.querySelector(".font-display-md");
           const ambient = document.querySelector(".pricing-detail-ambient");
           const result = {
             ground: getComputedStyle(document.querySelector(".pricing-layout")).backgroundColor,
@@ -47,8 +44,9 @@ for (const route of ROUTES) {
             titleInk: getComputedStyle(document.querySelector(".page-title")).color,
             expectedInk: resolve("color", "var(--text-primary)"),
             priceInk: price && getComputedStyle(price).color,
-            cardFill: card && getComputedStyle(card).backgroundColor,
-            cardImage: card && getComputedStyle(card).backgroundImage,
+            cardFill: getComputedStyle(card).backgroundColor,
+            cardImage: getComputedStyle(card).backgroundImage,
+            overflow: document.documentElement.scrollWidth - window.innerWidth,
             expectedCard: resolve("backgroundColor", "var(--surface)"),
             ambientDisplay: ambient && getComputedStyle(ambient).display,
           };
@@ -56,6 +54,7 @@ for (const route of ROUTES) {
           return result;
         });
         expect(theme.ground).toBe(theme.expectedGround);
+        expect(theme.overflow).toBeLessThanOrEqual(1);
         expect(theme.titleInk).toBe(theme.expectedInk);
         expect(theme.priceInk).toBe(theme.expectedInk);
         if (mode === "light") {

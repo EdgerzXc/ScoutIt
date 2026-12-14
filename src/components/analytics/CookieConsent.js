@@ -22,8 +22,7 @@ export function CookieSettings() {
   const headingId = useId();
   const descriptionId = useId();
   const [choice, setChoice] = useState(COOKIE_CONSENT_DENIED);
-
-  if (!process.env.NEXT_PUBLIC_GA_ID) return null;
+  const hasGa = Boolean(process.env.NEXT_PUBLIC_GA_ID);
 
   function openSettings(event) {
     setChoice(getCookieConsent());
@@ -38,6 +37,10 @@ export function CookieSettings() {
       saveChoice(returnValue);
     }
   }
+
+  const optionalToolsLabel = hasGa
+    ? "Google Analytics, Vercel Speed Insights, and route telemetry"
+    : "Vercel Speed Insights and route telemetry";
 
   return (
     <>
@@ -54,8 +57,9 @@ export function CookieSettings() {
       >
         <h2 id={headingId}>Cookie settings</h2>
         <p id={descriptionId}>
-          Google Analytics is {choice === COOKIE_CONSENT_GRANTED ? "on" : "off"} on this browser.
-          Turning it off stops ScoutIt sending future visits to Google Analytics.
+          Optional analytics ({optionalToolsLabel}) are{" "}
+          {choice === COOKIE_CONSENT_GRANTED ? "on" : "off"} on this browser.
+          Turning them off stops future measurement.
         </p>
         <form method="dialog" className="cookie-settings-actions">
           <button type="submit" value={COOKIE_CONSENT_DENIED}>Turn off Analytics</button>
@@ -68,11 +72,10 @@ export function CookieSettings() {
 }
 
 export default function CookieConsent() {
-  const gaId = process.env.NEXT_PUBLIC_GA_ID;
+  const hasGa = Boolean(process.env.NEXT_PUBLIC_GA_ID);
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    if (!gaId) return;
     // No stored choice yet — but only ask once the key is truly absent, so a
     // stored denial never re-prompts.
     try {
@@ -90,9 +93,13 @@ export default function CookieConsent() {
       window.removeEventListener(CONSENT_CHOSEN_EVENT, hideBanner);
       window.removeEventListener("storage", syncChoice);
     };
-  }, [gaId]);
+  }, []);
 
-  if (!gaId || !visible) return null;
+  if (!visible) return null;
+
+  const optionalToolsLabel = hasGa
+    ? "Google Analytics, Vercel Speed Insights, and coarse route telemetry"
+    : "Vercel Speed Insights and coarse route telemetry";
 
   return (
     <div
@@ -128,8 +135,8 @@ export default function CookieConsent() {
         Cookies
       </p>
       <p style={{ margin: "0 0 12px", fontSize: 13, lineHeight: 1.6, color: "var(--text-secondary)" }}>
-        ScoutIt keeps a device identifier on this browser and, when enabled,
-        measures visits with Google Analytics. Details in our{" "}
+        ScoutIt uses essential browser storage for sign-in and saved spaces.
+        Optional analytics ({optionalToolsLabel}) stay off unless you allow them. Details in our{" "}
         <a
           href="/privacy"
           target="_blank"

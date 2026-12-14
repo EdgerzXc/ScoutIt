@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import useModalDialog from "@/components/ui/useModalDialog";
 import { X, UploadCloud, FileText, CheckCircle2, AlertTriangle, ArrowRight, RefreshCw, Users } from "lucide-react";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import entrance from "@/components/ui/OverlayEntrance.module.css";
 import { detectAndParseLeads } from "@/lib/leadImport";
 
 export default function ImportLeadsModal({
@@ -13,9 +14,6 @@ export default function ImportLeadsModal({
   existingDeals = [],
 }) {
   const dialogRef = useRef(null);
-  useModalDialog(dialogRef, { active: isOpen, onClose });
-
-  const reduceMotion = useReducedMotion();
   const fileInputRef = useRef(null);
 
   const [inputMode, setInputMode] = useState("file"); // "file" | "paste"
@@ -24,13 +22,24 @@ export default function ImportLeadsModal({
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [fileName, setFileName] = useState("");
   const [isDragging, setIsDragging] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState("");
 
-  if (!isOpen) return null;
+  const handleClose = () => {
+    if (importing) return;
+    setImportError("");
+    onClose?.();
+  };
+
+  useModalDialog(dialogRef, { active: isOpen, onClose: handleClose });
+
+  if (!isOpen || typeof document === "undefined") return null;
 
   const handleReset = () => {
     setParseResult(null);
     setPastedText("");
     setFileName("");
+    setImportError("");
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -86,63 +95,66 @@ export default function ImportLeadsModal({
     processText(pastedText, "pasted-content.csv");
   };
 
-  const handleCommit = () => {
-    if (!parseResult || !parseResult.success) return;
+  const handleCommit = async () => {
+    if (!parseResult || !parseResult.success || importing) return;
     const leadsToImport = skipDuplicates
       ? parseResult.rows.filter((r) => !r.isDuplicate)
       : parseResult.rows;
 
-    if (onImport) {
-      onImport(leadsToImport);
+    setImporting(true);
+    setImportError("");
+    try {
+      const result = await onImport?.(leadsToImport);
+      if (result && result.ok === false) {
+        setImportError(result.error || "No leads were saved. Check your connection and try again.");
+        return;
+      }
+      handleReset();
+      onClose?.();
+    } catch (err) {
+      setImportError(err?.message || "No leads were saved. Check your connection and try again.");
+    } finally {
+      setImporting(false);
     }
-    handleReset();
-    onClose();
   };
 
   const validCount = parseResult?.rows?.filter((r) => !r.isDuplicate)?.length || 0;
   const duplicateCount = parseResult?.duplicateCount || 0;
   const commitCount = skipDuplicates ? validCount : (parseResult?.totalCount || 0);
 
-  return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-        {/* Backdrop Scrim */}
-        <motion.div
-          initial={reduceMotion ? false : { opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={reduceMotion ? { opacity: 1 } : { opacity: 0 }}
-          transition={{ duration: reduceMotion ? 0 : 0.2, ease: "easeOut" }}
-          className="absolute inset-0 backdrop-blur-sm"
-          style={{ background: "var(--modal-scrim)" }}
-          onClick={onClose}
-        />
+  return createPortal(
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      {/* Backdrop Scrim */}
+      <div
+        className={`absolute inset-0 backdrop-blur-sm ${entrance.backdrop}`}
+        style={{ background: "var(--modal-scrim)" }}
+        onClick={handleClose}
+      />
 
-        {/* Modal Window */}
-        <motion.div
-          initial={reduceMotion ? false : { opacity: 0, scale: 0.95, y: 20 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={reduceMotion ? { opacity: 1, scale: 1, y: 0 } : { opacity: 0, scale: 0.95, y: 20 }}
-          transition={{ duration: reduceMotion ? 0 : 0.24, ease: "easeOut" }}
-          ref={dialogRef}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="import-leads-modal-title"
-          className="relative w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto bg-surface border border-surface-variant rounded-xl shadow-2xl flex flex-col"
-        >
+      {/* Modal Window */}
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="import-leads-modal-title"
+        className={`relative w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto bg-surface border border-surface-variant rounded-xl shadow-2xl flex flex-col ${entrance.panel}`}
+      >
           {/* Header */}
           <div className="flex justify-between items-center p-6 border-b border-surface-variant bg-surface/50">
             <div>
               <span className="font-label-caps text-xs uppercase text-gold-accent tracking-widest font-mono">
-                Super-User Lead Mobility
+                Lead Import
               </span>
               <h2 id="import-leads-modal-title" className="font-headline-editorial text-2xl text-on-surface flex items-center gap-2 mt-0.5">
                 <Users size={22} className="text-gold-accent" /> Import Pipeline Leads
               </h2>
             </div>
             <button
-              onClick={onClose}
+              type="button"
+              onClick={handleClose}
+              disabled={importing}
               aria-label="Close dialog"
-              className="min-h-11 min-w-11 flex items-center justify-center rounded-full text-text-muted hover:text-on-surface hover:bg-surface-alt transition"
+              className="min-h-11 min-w-11 flex items-center justify-center rounded-full text-text-muted hover:text-on-surface hover:bg-surface-alt transition disabled:opacity-40"
             >
               <X size={20} />
             </button>
@@ -180,11 +192,21 @@ export default function ImportLeadsModal({
 
                 {inputMode === "file" ? (
                   <div
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Choose a CSV or vCard file to upload"
                     onDrop={handleDrop}
                     onDragOver={handleDragOver}
                     onDragLeave={handleDragLeave}
                     onClick={() => fileInputRef.current?.click()}
-                    className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition ${
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent?.isComposing || e.isComposing) return;
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        fileInputRef.current?.click();
+                      }
+                    }}
+                    className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-accent ${
                       isDragging
                         ? "border-gold-accent bg-gold-accent/5"
                         : "border-surface-variant hover:border-gold-accent/40 bg-surface-alt"
@@ -259,14 +281,14 @@ export default function ImportLeadsModal({
                   </button>
                 </div>
 
-                {/* 3-Row Sanity Preview */}
+                {/* 3-Row Preview */}
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-mono uppercase tracking-wider text-text-secondary font-bold">
-                      Sanity Preview (First 3 Rows)
+                      Preview (First 3 Rows)
                     </span>
                     <span className="text-xs font-mono text-text-muted">
-                      RFC 4180 / RFC 6350 Parsed
+                      CSV &amp; vCard ready
                     </span>
                   </div>
 
@@ -278,7 +300,7 @@ export default function ImportLeadsModal({
                             {row.name || "-"}
                           </span>
                           {row.isDuplicate ? (
-                            <span className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-mono uppercase flex items-center gap-1">
+                            <span className="px-2 py-0.5 rounded bg-gold-accent/10 border border-gold-accent/30 text-gold-accent text-xs font-mono uppercase flex items-center gap-1">
                               <AlertTriangle size={12} /> Duplicate
                             </span>
                           ) : (
@@ -302,7 +324,7 @@ export default function ImportLeadsModal({
                           </div>
                         </div>
                         {row.isDuplicate && (
-                          <div className="text-amber-400 text-xs mt-1">
+                          <div className="text-gold-accent text-xs mt-1">
                             {row.duplicateReason}
                           </div>
                         )}
@@ -313,11 +335,11 @@ export default function ImportLeadsModal({
 
                 {/* Deduplication Switch */}
                 {duplicateCount > 0 && (
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-lg bg-amber-500/5 border border-amber-500/20">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-lg bg-gold-accent/5 border border-gold-accent/25">
                     <div className="flex items-center gap-2">
-                      <AlertTriangle size={16} className="text-amber-400 shrink-0" />
+                      <AlertTriangle size={16} className="text-gold-accent shrink-0" />
                       <span className="text-xs font-mono text-on-surface">
-                        Skip {duplicateCount} duplicate records to preserve pipeline hygiene
+                        Skip {duplicateCount} matching contacts already in your pipeline
                       </span>
                     </div>
                     <label className="flex items-center gap-2 cursor-pointer text-xs font-mono text-gold-accent self-end sm:self-auto min-h-11 sm:min-h-0">
@@ -325,10 +347,16 @@ export default function ImportLeadsModal({
                         type="checkbox"
                         checked={skipDuplicates}
                         onChange={(e) => setSkipDuplicates(e.target.checked)}
-                        className="rounded border-surface-variant text-gold-accent focus:ring-0"
+                        className="w-4 h-4 accent-gold-accent rounded border-surface-variant"
                       />
                       Skip duplicates
                     </label>
+                  </div>
+                )}
+
+                {importError && (
+                  <div role="alert" className="p-3 rounded-lg bg-error/10 border border-error/30 text-error text-xs">
+                    {importError}
                   </div>
                 )}
               </div>
@@ -353,8 +381,9 @@ export default function ImportLeadsModal({
           <div className="flex items-center justify-between gap-3 p-4 sm:p-6 border-t border-surface-variant bg-surface/50">
             <button
               type="button"
-              onClick={onClose}
-              className="min-h-11 px-4 py-2 rounded text-xs font-mono uppercase text-text-secondary hover:text-on-surface transition"
+              onClick={handleClose}
+              disabled={importing}
+              className="min-h-11 px-4 py-2 rounded text-xs font-mono uppercase text-text-secondary hover:text-on-surface transition disabled:opacity-40"
             >
               Cancel
             </button>
@@ -362,15 +391,21 @@ export default function ImportLeadsModal({
               <button
                 type="button"
                 onClick={handleCommit}
-                disabled={commitCount === 0}
+                disabled={commitCount === 0 || importing}
                 className="min-h-11 px-6 py-2 rounded bg-gold-accent text-background font-label-caps text-xs font-mono font-bold uppercase tracking-wider hover:bg-gold-bright transition disabled:opacity-50 flex items-center gap-2"
               >
-                Import {commitCount} Leads <ArrowRight size={14} />
+                {importing ? (
+                  "Importing…"
+                ) : (
+                  <>
+                    Import {commitCount} Leads <ArrowRight size={14} />
+                  </>
+                )}
               </button>
             )}
           </div>
-        </motion.div>
-      </div>
-    </AnimatePresence>
+        </div>
+      </div>,
+    document.body,
   );
 }

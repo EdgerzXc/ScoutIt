@@ -1,5 +1,6 @@
 "use client";
 
+import { Eye } from "lucide-react";
 import { formatTime } from "@/lib/calendar/calendarDates";
 
 // Event accent styles. Gold is the house default (design DNA); the others are
@@ -40,7 +41,7 @@ export default function EventChip({ event, onClick, showTime = true }) {
         transition-colors hover:brightness-125 focus:outline-none focus:ring-1 focus:ring-gold-accent
         ${eventStyle(event)} ${cancelled ? "line-through opacity-50" : ""}`}
     >
-      {event.kind === "viewing" && <span className="mr-1">👁</span>}
+      {event.kind === "viewing" && <Eye size={11} className="inline shrink-0 mr-1" aria-hidden="true" />}
       {showTime && !event.allDay && (
         <span className="font-mono tabular-nums opacity-80 mr-1">{formatTime(event.startsAt)}</span>
       )}

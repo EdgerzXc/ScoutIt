@@ -2,27 +2,21 @@
 
 import {
   getMonthGrid,
+  addDays,
+  eventsInRange,
+  formatDayHeading,
   WEEKDAY_LABELS,
   isSameDay,
   isSameMonth,
   isToday,
 } from "@/lib/calendar/calendarDates";
 import EventChip from "./EventChip";
+import useCalendarCells from "./useCalendarCells";
 
 const MAX_CHIPS_PER_DAY = 3;
 
-// Events overlapping a given day (start ≤ end-of-day AND end ≥ start-of-day).
 function eventsOnDay(events, day) {
-  const dayStart = new Date(day);
-  dayStart.setHours(0, 0, 0, 0);
-  const dayEnd = new Date(day);
-  dayEnd.setHours(23, 59, 59, 999);
-  return events
-    .filter((e) => {
-      const s = new Date(e.startsAt).getTime();
-      const en = new Date(e.endsAt || e.startsAt).getTime();
-      return s <= dayEnd.getTime() && en >= dayStart.getTime();
-    })
+  return eventsInRange(events, day, addDays(day, 1))
     .sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt));
 }
 
@@ -36,6 +30,7 @@ function eventsOnDay(events, day) {
  */
 export default function MonthView({ viewDate, events, onSelectEvent, onSelectDay }) {
   const grid = getMonthGrid(viewDate);
+  const { gridRef, cellProps } = useCalendarCells(6, grid.findIndex(day => isSameDay(day, viewDate)));
 
   return (
     <div className="flex flex-col h-full">
@@ -52,8 +47,8 @@ export default function MonthView({ viewDate, events, onSelectEvent, onSelectDay
       </div>
 
       {/* 6-row grid */}
-      <div className="grid grid-cols-7 grid-rows-6 flex-1 min-h-0">
-        {grid.map((day) => {
+      <div ref={gridRef} role="group" aria-label="Calendar days. Use the arrow keys to choose a date." className="grid grid-cols-7 grid-rows-6 flex-1 min-h-0">
+        {grid.map((day, index) => {
           const dayEvents = eventsOnDay(events, day);
           const inMonth = isSameMonth(day, viewDate);
           const today = isToday(day);
@@ -63,19 +58,26 @@ export default function MonthView({ viewDate, events, onSelectEvent, onSelectDay
           return (
             <div
               key={day.toISOString()}
-              onClick={() => onSelectDay(day)}
               className={`relative text-left border-b border-r border-surface-variant/60 p-1 overflow-hidden
                 flex flex-col gap-0.5 min-h-[72px] transition-colors hover:bg-surface-variant/20 cursor-pointer
                 ${inMonth ? "bg-transparent" : "bg-background/40"}`}
             >
-              <span
-                className={`self-end text-xs font-mono w-6 h-6 flex items-center justify-center rounded-full
+              <button
+                {...cellProps(index)}
+                type="button"
+                onClick={() => onSelectDay(day)}
+                aria-label={`New event on ${formatDayHeading(day)}`}
+                aria-current={today ? "date" : undefined}
+                className="absolute inset-0 h-full w-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold-accent"
+              />
+              <span aria-hidden="true"
+                className={`relative pointer-events-none self-end text-xs font-mono w-6 h-6 flex items-center justify-center rounded-full
                   ${today ? "bg-gold-accent text-background font-bold" : inMonth ? "text-text-secondary" : "text-text-muted/50"}`}
               >
                 {day.getDate()}
               </span>
 
-              <div className="flex flex-col gap-0.5 min-h-0">
+              <div className="relative pointer-events-none [&_button]:pointer-events-auto flex flex-col gap-0.5 min-h-0">
                 {shown.map((ev) => (
                   <EventChip key={ev.id} event={ev} onClick={() => onSelectEvent(ev)} />
                 ))}

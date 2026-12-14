@@ -1,8 +1,15 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Calendar, RefreshCw, FolderOpen, Flag } from "lucide-react";
+import { createPortal } from "react-dom";
+import {
+  Ban, Calendar, CalendarPlus, CheckCircle2, CircleAlert, CircleStop, ContactRound, Download,
+  Ellipsis, FileText, Flag, FolderOpen, Headphones, LoaderCircle, Lock, Mic, NotebookText,
+  Paperclip, Plus, RefreshCw, Send, ShieldAlert, Sparkles, Trash2, X,
+} from "lucide-react";
+import ChatActionMenu from "./ChatActionMenu";
 import { ANONYMOUS_CONNECT_LABEL, viewerIsRequestSender } from "@/lib/identityDisclosure";
 import { DELEGATION_ACCEPT_NOTICE } from "@/lib/deals/delegationDisclosure";
-import { motion } from "framer-motion";
+import { bucketOfDeal, isOutgoingBrokerPitch } from "@/lib/deals/dealStatus";
+import { useModalDialog } from "../ui/useModalDialog";
 import BookingModal from "./BookingModal";
 import DealFileSlideOver from "./crm/DealFileSlideOver";
 import ViewingWorkspaceCard from "./ViewingWorkspaceCard";
@@ -24,12 +31,6 @@ import {
 import { lifecycleNotice } from "@/lib/pendingRequestLifecycle";
 import { reportError } from "@/lib/reportError";
 import { crmFetch } from "@/lib/crmClient";
-
-// Statuses where the conversation is over. Kept as one constant because it
-// was previously duplicated across six inline arrays that had already drifted
-// apart -- the composer disabled one set, the header another.
-const CLOSED_STATUSES = ["closed", "declined", "expired", "reported"];
-const isClosed = (status) => CLOSED_STATUSES.includes(status);
 
 // Safe Link Parser to prevent XSS + Rich Interactive Card Renderer
 const renderTextWithLinks = (text) => {
@@ -84,7 +85,7 @@ const renderTextWithLinks = (text) => {
     return (
       <div className="p-3.5 bg-success/10 border border-success/35 rounded-xl space-y-2 my-1">
         <div className="flex items-center gap-2.5">
-          <span className="text-xl">✅</span>
+          <CheckCircle2 size={18} className="text-success shrink-0" aria-hidden="true" />
           <div>
             <h4 className="text-[12px] font-mono uppercase tracking-widest text-success font-bold">
               Viewing Confirmed in ScoutIt
@@ -101,7 +102,7 @@ const renderTextWithLinks = (text) => {
     return (
       <div className="p-3.5 bg-surface border border-surface-variant rounded-xl space-y-2 my-1">
         <div className="flex items-center gap-2.5">
-          <span className="text-xl">🔒</span>
+          <Lock size={18} className="text-text-secondary shrink-0" aria-hidden="true" />
           <div>
             <h4 className="text-[12px] font-mono uppercase tracking-widest text-text-secondary font-bold">
               Deal Room Concluded
@@ -118,7 +119,7 @@ const renderTextWithLinks = (text) => {
     return (
       <div className="p-3.5 bg-surface border border-surface-variant rounded-xl space-y-2 my-1">
         <div className="flex items-center gap-2.5">
-          <span className="text-xl">🛡️</span>
+          <ShieldAlert size={18} className="text-gold-accent shrink-0" aria-hidden="true" />
           <div>
             <h4 className="text-[12px] font-mono uppercase tracking-widest text-gold-accent font-bold">
               Staff Diagnostic Incident Logged
@@ -222,17 +223,13 @@ function selectCurrentViewing(rows, deal) {
     || active[active.length - 1];
 }
 
-const messageVariants = {
-  initial: { opacity: 0, y: 15 },
-  animate: { opacity: 1, y: 0 }
-};
-
-const messageTransition = { duration: 0.3 };
-const loadingLineTransition = { duration: 2, repeat: Infinity, ease: "linear" };
-
 export default function ChatBox({
   deal,
+  backButton,
+  mockUserId = null,
+  onMessagesRead,
   onCloseDeal,
+  onDealUpdate,
   onOfferHandshake,
   onAcceptHandshake,
   onAcceptRequest,
@@ -243,6 +240,9 @@ export default function ChatBox({
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [sendError, setSendError] = useState(null);
+  const [drafting, setDrafting] = useState(false);
   const [myUserId, setMyUserId] = useState(null);
   const [input, setInput] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -311,8 +311,39 @@ export default function ChatBox({
   const recordingTimerRef = useRef(null);
   const mediaStreamRef = useRef(null);
 
-  const messagesEndRef = useRef(null);
+  const transcriptRef = useRef(null);
+  const composerRef = useRef(null);
   const fileInputRef = useRef(null);
+  const overlayDialogRef = useRef(null);
+  const [portalMounted, setPortalMounted] = useState(false);
+
+  useEffect(() => {
+    setPortalMounted(true);
+  }, []);
+
+  const anyChatOverlayOpen =
+    showConfirmHandshake ||
+    showConfirmClose ||
+    showStaffModal ||
+    showConfirmReport ||
+    showConfirmBlock ||
+    showDisputeModal;
+
+  const closeActiveChatOverlay = useCallback(() => {
+    if (handshakeBusy || blockBusy || staffSubmitting || disputeSubmitting) return;
+    setShowConfirmHandshake(false);
+    setShowConfirmClose(false);
+    setShowStaffModal(false);
+    setShowConfirmReport(false);
+    setShowConfirmBlock(false);
+    setShowDisputeModal(false);
+    setDisputeError(null);
+  }, [handshakeBusy, blockBusy, staffSubmitting, disputeSubmitting]);
+
+  useModalDialog(overlayDialogRef, {
+    active: anyChatOverlayOpen,
+    onClose: closeActiveChatOverlay,
+  });
 
   // Contact details stay masked in the transcript until BOTH sides have signed
   // the two-sided handshake (/api/deals/handshake, ACQ-03). `handshakeState`
@@ -320,20 +351,19 @@ export default function ChatBox({
   // optimistically, or the shield would lift on a request that failed.
   const contactRevealed = deal.handshakeState === "linked" || deal.contactRevealed === true || openGateContactRevealed(deal);
 
-  const closed = isClosed(deal.status);
+  const closed = bucketOfDeal(deal) === "closed";
+  const composerDisabled = closed || loading || Boolean(loadError) || drafting;
   const hasOpenViewing = activeViewing && ["pending", "confirmed"].includes(activeViewing.status);
   // A-144 §10.10: pending AND invited are both waiting — neither side types
   // before acceptance. (Invited used to render the full composer while the
   // server now refuses the post, so without this the broker got a composer
   // that always fails.) The invite sender is the owner, not the buyer.
   const isWaiting = deal.status === "pending" || deal.status === "invited";
-  // The buyer is always the party who spent the Connect to open the thread,
-  // so buyer === sender and everyone else === recipient of the request.
-  // One rule, imported rather than restated — the API applies the same one to
-  // decide whether it may send a name at all (see lib/identityDisclosure.js).
+  const sentPitch = isOutgoingBrokerPitch(deal);
+  const sentInvitation = deal.status === "invited" && deal.myRole === "owner";
   const isRequestSender = deal.status === "invited"
-    ? deal.myRole === "owner"
-    : viewerIsRequestSender(deal.myRole);
+    ? sentInvitation
+    : sentPitch || viewerIsRequestSender(deal.myRole);
 
   const mapMessage = useCallback((m, currentUserId) => {
     const attachment = decodeAttachment(m.body);
@@ -346,39 +376,42 @@ export default function ChatBox({
     };
   }, []);
 
-  const loadMessages = useCallback(async () => {
+  const loadMessages = useCallback(async (signal) => {
     setLoading(true);
     setLoadError(null);
     try {
       const { token, mockOwnerId, userId } = await resolveAuth();
+      if (signal.aborted) return;
       if (!userId) {
         setLoadError("Please log in to view this conversation.");
-        setLoading(false);
         return;
       }
       setMyUserId(userId);
       const qs = mockOwnerId ? `?mockOwnerId=${mockOwnerId}` : "";
-      const res = await fetch(`/api/deals/${deal.id}/messages${qs}`, { headers: authHeaders(token) });
+      const res = await fetch(`/api/deals/${deal.id}/messages${qs}`, { headers: authHeaders(token), signal });
       const data = await res.json();
-      if (!res.ok) {
-        setLoadError(data.error || "Couldn't load this conversation.");
-        setLoading(false);
+      if (signal.aborted) return;
+      if (!res.ok || !Array.isArray(data?.messages)) {
+        setLoadError(typeof data?.error === "string" && data.error.trim() ? data.error : "Couldn't load this conversation.");
         return;
       }
-      setMessages((data.messages || []).map((m) => mapMessage(m, userId)));
+      setMessages(data.messages.map((m) => mapMessage(m, userId)));
 
       // Mark incoming messages read now that the conversation is open.
       fetch(`/api/deals/${deal.id}/messages${qs}`, {
         method: "PATCH",
         headers: authHeaders(token),
+      }).then(async (response) => {
+        if (response.ok && (await response.json())?.success === true) onMessagesRead?.(deal.id);
       }).catch(() => {});
     } catch (err) {
+      if (signal.aborted) return;
       console.error("Failed to load messages", err);
-      setLoadError("Couldn't load this conversation: check your connection.");
+      setLoadError("Couldn't load this conversation. Check your connection.");
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }, [deal.id, mapMessage]);
+  }, [deal.id, mapMessage, onMessagesRead]);
 
   const loadActiveViewing = useCallback(async () => {
     const generation = ++viewingLoadGeneration.current;
@@ -403,16 +436,18 @@ export default function ChatBox({
   }, [deal.id, deal.property_title]);
 
   useEffect(() => {
-    loadMessages();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deal.id]);
+    const controller = new AbortController();
+    loadMessages(controller.signal);
+    return () => controller.abort();
+  }, [loadMessages, loadAttempt]);
 
   useEffect(() => {
     loadActiveViewing();
   }, [loadActiveViewing]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const transcript = transcriptRef.current;
+    if (transcript) transcript.scrollTop = transcript.scrollHeight;
   }, [messages, isUploading]);
 
   const sendMessageBody = useCallback(async (body) => {
@@ -432,23 +467,23 @@ export default function ChatBox({
     if (e) e.preventDefault();
     // Checked every closed status, not just 'closed' -- a declined or expired
     // thread let the message through to the API and got a 4xx back.
-    if (!input.trim() || isClosed(deal.status)) return;
+    if (!input.trim() || composerDisabled || isSubmitting) return;
 
     setIsSubmitting(true);
-    setUploadError(null);
+    setSendError(null);
     try {
       await sendMessageBody(input.trim());
       setInput("");
     } catch (err) {
-      setUploadError(sanitizeError(err, "Upload failed. Please try again."));
-      setTimeout(() => setUploadError(null), 5000);
+      setSendError(sanitizeError(err, "Couldn't confirm your message. Check the conversation before retrying."));
     } finally {
       setIsSubmitting(false);
+      composerRef.current?.focus({ preventScroll: true });
     }
   };
 
   const handleFileUpload = async (file) => {
-    if (!file) return;
+    if (!file || composerDisabled) return;
     setUploadError(null);
     setIsUploading(true);
 
@@ -473,7 +508,7 @@ export default function ChatBox({
 
   const onDragOver = (e) => {
     e.preventDefault();
-    if (!isClosed(deal.status)) setIsDragging(true);
+    if (!composerDisabled) setIsDragging(true);
   };
 
   const onDragLeave = (e) => {
@@ -484,7 +519,7 @@ export default function ChatBox({
   const onDrop = (e) => {
     e.preventDefault();
     setIsDragging(false);
-    if (!isClosed(deal.status) && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+    if (!composerDisabled && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       handleFileUpload(e.dataTransfer.files[0]);
     }
   };
@@ -594,7 +629,7 @@ export default function ChatBox({
   }, [stopVoiceRecording]);
 
   const startVoiceRecording = async () => {
-    if (closed || isSubmitting || isUploading || isRecording) return;
+    if (composerDisabled || isSubmitting || isUploading || isRecording) return;
     setUploadError(null);
 
     if (typeof window === "undefined" || !navigator?.mediaDevices?.getUserMedia) {
@@ -896,7 +931,7 @@ export default function ChatBox({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Couldn't complete the handshake.");
-      if (data.status === "accepted" || data.status === "complete") {
+      if (data.status === "accepted" || data.status === "complete" || data.status === "completed") {
         onAcceptHandshake?.(deal.id, data);
       } else {
         onOfferHandshake?.(deal.id, data);
@@ -1109,8 +1144,12 @@ export default function ChatBox({
           <img
             src={resolvedUrl}
             alt={att.name || "Chat image attachment"}
+            width={200}
+            height={200}
+            loading="lazy"
+            decoding="async"
             onError={() => refreshAttachmentUrl(att)}
-            className="max-w-[200px] max-h-[200px] rounded object-cover border border-white/10 hover:opacity-90 transition-opacity"
+            className="max-w-[200px] max-h-[200px] rounded object-cover border border-surface-variant hover:opacity-90 transition-opacity"
           />
         </a>
       );
@@ -1127,8 +1166,8 @@ export default function ChatBox({
     }
     if (att.type === 'application/pdf') {
       return (
-        <a href={resolvedUrl} onClick={(e) => handleOpenAttachment(e, att)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 mt-2 p-2 bg-black/20 rounded border border-white/10 hover:bg-black/40 transition">
-          <span className="text-error text-xl">📄</span>
+        <a href={resolvedUrl} onClick={(e) => handleOpenAttachment(e, att)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 mt-2 p-2 bg-surface-alt/60 rounded border border-surface-variant hover:bg-surface-alt transition">
+          <FileText size={18} className="text-error shrink-0" aria-hidden="true" />
           <div className="flex flex-col overflow-hidden">
             <span className="text-xs truncate font-working-title">{att.name}</span>
             <span className="text-[12px] text-text-muted">{(att.size / 1024 / 1024).toFixed(1)} MB</span>
@@ -1176,6 +1215,7 @@ export default function ChatBox({
 
     return (
       <div className="flex flex-col h-full overflow-y-auto bg-gradient-to-b from-background to-surface p-4 sm:p-6">
+        {backButton}
         <div className="w-full max-w-md mx-auto my-auto bg-surface border border-gold-accent/30 rounded-xl p-5 sm:p-6">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="inline-block text-[12px] font-mono uppercase tracking-widest text-gold-bright bg-gold-accent/15 border border-gold-accent/40 px-2 py-1 rounded">
@@ -1183,7 +1223,7 @@ export default function ChatBox({
             </span>
             {recipientLensBadge && (
               <span className="inline-block text-[12px] font-mono uppercase tracking-wider text-gold-accent bg-surface-alt border border-gold-accent/35 px-2 py-1 rounded">
-                {recipientLensBadge}
+                {sentPitch ? "Your broker pitch" : sentInvitation ? "Your invitation" : recipientLensBadge}
               </span>
             )}
             {deal.open_gate_inbound && (
@@ -1344,7 +1384,11 @@ export default function ChatBox({
 
           <div className="h-px bg-surface-variant my-5" />
 
-          {isRequestSender ? (
+          {sentInvitation ? (
+            <p className="text-sm text-text-secondary">
+              You invited this broker to represent your property. Chat opens if they accept.
+            </p>
+          ) : isRequestSender ? (
             <>
               <p className="mb-3 text-sm text-text-secondary">
                 Withdrawing closes the request for both of you.
@@ -1359,7 +1403,7 @@ export default function ChatBox({
                 disabled={pendingBusy || !onWithdrawRequest}
                 className="w-full py-3 rounded-lg border border-white/15 text-text-secondary font-mono text-xs uppercase tracking-widest hover:text-on-surface hover:border-white/30 transition disabled:opacity-50"
               >
-                {pendingBusy ? "Working…" : "Withdraw request"}
+                {pendingBusy ? "Working…" : sentPitch ? "Withdraw pitch" : "Withdraw request"}
               </button>
             </>
           ) : (
@@ -1410,9 +1454,62 @@ export default function ChatBox({
     );
   }
 
+  const threadDetails = [
+    recipientLensBadge,
+    deal.open_gate_inbound && "Open Gate · Free inbound",
+    Number.isFinite(deal.connects_spent) && `${deal.connects_spent} ${deal.connects_spent === 1 ? "Connect" : "Connects"} spent`,
+  ].filter(Boolean).join(" · ");
+  const conversationActions = [
+    !closed && {
+      label: contactRevealed ? "Contacts exchanged" : deal.handshakeState === "offered" ? "Accept contact reveal" : "Exchange contacts",
+      icon: ContactRound,
+      disabled: handshakeBusy || contactRevealed,
+      onSelect: deal.handshakeState === "offered" ? signHandshake : () => setShowConfirmHandshake(true),
+    },
+    !closed && { label: "Lead file", icon: NotebookText, onSelect: () => setShowDealFile(true) },
+    {
+      label: downloadState === "working" ? "Preparing copy…" : "Download copy",
+      icon: Download, onSelect: handleDownloadCopy, disabled: downloadState === "working",
+    },
+    deal.status === "accepted" && { label: "Vault availability", icon: FolderOpen, onSelect: () => setVaultNotice(true) },
+    !closed && { label: "Staff support", icon: Headphones, divider: true, onSelect: () => setShowStaffModal(true) },
+    !dispute && { label: "Report a problem", icon: CircleAlert, onSelect: () => setShowDisputeModal(true) },
+    !closed && { label: "End conversation", icon: CircleStop, danger: true, divider: true, onSelect: () => setShowConfirmClose(true) },
+    !closed && { label: "Block account", icon: Ban, danger: true, onSelect: () => setShowConfirmBlock(true) },
+    !closed && { label: "Report and unmatch", icon: Flag, danger: true, onSelect: () => setShowConfirmReport(true) },
+  ];
+
+  const draftCounterOffer = async () => {
+    setDrafting(true);
+    setSendError(null);
+    try {
+      const { token, mockOwnerId } = await resolveAuth();
+      const res = await fetch("/api/ai/counter-offer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders(token) },
+        body: JSON.stringify({
+          propertyTitle: deal.property_title || "Property",
+          askingPrice: deal.propertyPrice ? `₱ ${deal.propertyPrice.toLocaleString()}` : "asking price",
+          offerType: "lease",
+          mockOwnerId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || typeof data?.suggestion !== "string" || !data.suggestion.trim()) {
+        throw new Error("No suggestion");
+      }
+      setInput((draft) => draft.trim() ? `${draft.trimEnd()} ${data.suggestion}` : data.suggestion);
+    } catch {
+      setSendError("Couldn’t draft a counter-offer. Try again or write your message.");
+    } finally {
+      setDrafting(false);
+      requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }));
+    }
+  };
+
   return (
     <div
-      className="flex flex-col h-full relative"
+      className="flex flex-col flex-1 min-h-0 relative overflow-y-auto"
       data-scoutit-guide="deal-room-negotiation-panel"
       onDragOver={onDragOver}
       onDragEnter={onDragOver}
@@ -1446,11 +1543,20 @@ export default function ChatBox({
       )}
 
       {/* Handshake Confirmation Modal */}
-      {showConfirmHandshake && (
-        <div className="absolute inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-surface-alt border border-gold-accent/50 p-6 rounded-lg max-w-sm w-full text-center shadow-[0_0_30px_rgba(var(--accent-rgb),0.15)]">
-            <div className="text-4xl mb-4">⚠️</div>
-            <h3 className="text-xl font-headline-editorial text-gold-accent mb-2">Exchange Contact Info?</h3>
+      {showConfirmHandshake && portalMounted && createPortal(
+        <div
+          className="fixed inset-0 z-[1100] backdrop-blur-sm flex overflow-y-auto justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+          style={{ backgroundColor: "var(--modal-scrim)" }}
+          onClick={(e) => { if (e.target === e.currentTarget && !handshakeBusy) setShowConfirmHandshake(false); }}
+        >
+          <div
+            ref={overlayDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="chat-handshake-title"
+            className="my-auto bg-surface-alt border border-gold-accent/50 p-6 rounded-lg max-w-sm w-full text-center shadow-[0_0_30px_rgba(var(--accent-rgb),0.15)]"
+          >
+            <h3 id="chat-handshake-title" className="text-xl font-headline-editorial text-gold-accent mb-2">Exchange Contact Info?</h3>
             <p className="text-sm text-text-secondary mb-6">
               This reveals your phone number and email to {deal.other_party}, and theirs to you.
               It takes both sides: nothing is revealed until they agree too. The conversation
@@ -1458,186 +1564,75 @@ export default function ChatBox({
             </p>
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
               <button
+                type="button"
+                disabled={handshakeBusy}
                 onClick={() => setShowConfirmHandshake(false)}
-                className="min-h-11 px-4 py-2.5 border border-surface-variant text-text-secondary rounded hover:text-white"
+                className="min-h-11 px-4 py-2.5 border border-surface-variant text-text-secondary rounded hover:text-on-surface"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={signHandshake}
                 disabled={handshakeBusy}
                 data-scoutit-guide="deal-handshake-two-sided-signature"
-                className="min-h-11 px-4 py-2.5 bg-gold-accent text-black font-bold rounded hover:bg-gold-bright disabled:opacity-50"
+                className="min-h-11 px-4 py-2.5 bg-gold-accent text-background font-bold rounded hover:bg-gold-bright disabled:opacity-50"
               >
                 {handshakeBusy ? "Sending…" : "Offer Handshake"}
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {/* Secure Connection SVG Line */}
-      <div className="w-full h-1 overflow-hidden relative bg-black">
-        <motion.div 
-          className="absolute inset-0 bg-gradient-to-r from-transparent via-gold-accent to-transparent opacity-50"
-          animate={{ x: ["-100%", "100%"] }}
-          transition={loadingLineTransition}
-        />
-        <svg className="absolute inset-0 w-full h-full" preserveAspectRatio="none">
-          <line x1="0" y1="2" x2="100%" y2="2" stroke="var(--accent)" opacity="0.2" strokeWidth="1" strokeDasharray="4 4" />
-        </svg>
-      </div>
-
-      {/* Chat Header */}
-      <div className="p-3 sm:p-4 border-b border-surface-variant flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 bg-surface/80 backdrop-blur-md sticky top-0 z-10">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h3 className="font-headline-editorial text-xl text-on-surface truncate">
-              {deal.other_party}
-            </h3>
-            {recipientLensBadge && (
-              <span className="px-2 py-0.5 rounded bg-surface-alt text-gold-accent border border-gold-accent/35 text-[12px] font-mono uppercase tracking-wider whitespace-nowrap">
-                {recipientLensBadge}
-              </span>
-            )}
-            {deal.open_gate_inbound && (
-              <span className="px-2 py-0.5 rounded bg-gold-accent/15 text-gold-bright border border-gold-accent/40 text-[12px] font-mono uppercase tracking-wider whitespace-nowrap">
-                Open Gate · Free Inbound
-              </span>
-            )}
-            {/* Was hardcoded "3 Connects Spent" on every deal. The ledger
-                spends 1 (see /api/deals/initiate), and 'deals' carries no
-                per-deal Connects column at all -- so the only honest options
-                were the server's number or nothing. Nothing, until the column
-                exists. Inventing a currency figure is the worst outcome. */}
-            {Number.isFinite(deal.connects_spent) && (
-              <span className="px-2 py-0.5 rounded bg-gold-accent/15 text-gold-accent border border-gold-accent/30 text-[12px] font-mono uppercase tracking-widest whitespace-nowrap">
-                {deal.connects_spent} {deal.connects_spent === 1 ? "Connect" : "Connects"} spent
-              </span>
-            )}
+      <div className="flex shrink-0 items-center border-b border-surface-variant bg-surface/90 px-1 py-2 backdrop-blur-xl md:flex-col md:items-stretch md:gap-3 md:p-4">
+        {backButton}
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <span aria-hidden="true" className="hidden size-10 shrink-0 items-center justify-center rounded-full border border-gold-accent/25 bg-gold-accent/10 font-mono text-sm uppercase tracking-wider text-gold-accent min-[360px]:flex md:hidden">
+            {deal.other_party.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("")}
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="min-w-0 truncate text-base font-semibold text-on-surface md:font-headline-editorial md:text-xl" title={deal.other_party}>
+                {deal.other_party}
+              </h2>
+              {threadDetails && (
+                <span className="hidden max-w-full rounded border border-gold-accent/30 bg-gold-accent/5 px-2 py-1 font-mono text-xs uppercase tracking-wider text-gold-accent md:inline">
+                  {threadDetails}
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 truncate text-xs text-text-secondary" title={deal.intentSummary || deal.property_title}>
+              {deal.intentSummary || deal.property_title}
+            </p>
           </div>
-          <p className="text-xs text-text-secondary mt-0.5 truncate">
-            {deal.intentSummary ? (
-              <span className="text-gold-accent font-medium">{deal.intentSummary}</span>
-            ) : (
-              <>Inquiry for <strong>{deal.property_title}</strong></>
-            )}
-          </p>
         </div>
-        {/* A-043. Downloading your own copy is deliberately OUTSIDE the
-            !closed block. The export is least useful exactly when it is
-            needed most: after the conversation ends, while the seven-day
-            window is running down. A control that disappeared at close would
-            be missing during the only period that matters. */}
-        <div className="flex gap-2 items-center flex-wrap sm:flex-nowrap overflow-x-auto -mx-1 px-1 pb-1 sm:pb-0">
-          <button
-            onClick={handleDownloadCopy}
-            disabled={downloadState === "working"}
-            className="bg-white/5 text-on-surface border border-white/10 px-3 py-2 rounded text-xs font-mono uppercase tracking-widest hover:bg-white/10 active:bg-white/15 transition-colors duration-150 ease-out flex items-center gap-1.5 whitespace-nowrap min-h-[44px] disabled:opacity-50"
-            title={`Save your own copy of this conversation. ScoutIt keeps messages for ${CHAT_RETENTION_DAYS} days after a conversation closes.`}
-          >
-            <span aria-hidden="true">⤓</span>
-            <span>
-              {downloadState === "working"
-                ? "Preparing…"
-                : downloadState === "done"
-                  ? "Saved"
-                  : "Download copy"}
-            </span>
-          </button>
-
-          {/* A-045. Also outside the !closed block, and for the same reason as
-              the download: a dispute is filed AGAINST a conversation that has
-              already ended, so a control that vanished at close would be
-              missing at exactly the moment it is needed. Distinct from the 🚩
-              Report & Unmatch control below, which closes the thread AND now
-              files a hold too (A-103) — this one preserves without closing. */}
-          {!dispute && (
+        <div className="flex shrink-0 items-center md:gap-2">
+          {!closed && !hasOpenViewing && (
             <button
-              onClick={() => setShowDisputeModal(true)}
-              className="bg-white/5 text-on-surface border border-white/10 px-3 py-2 rounded text-xs font-mono uppercase tracking-widest hover:bg-white/10 active:bg-white/15 transition-colors duration-150 ease-out flex items-center gap-1.5 whitespace-nowrap min-h-[44px]"
-              title="Ask ScoutIt to review this conversation and keep the record while we do"
+              type="button"
+              onClick={() => openViewingPicker("create")}
+              aria-label="Request live viewing"
+              title="Request live viewing"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-gold-accent transition hover:bg-gold-accent/10 md:rounded-md md:bg-gold-accent md:px-4 md:font-mono md:text-xs md:font-bold md:uppercase md:tracking-wider md:text-background md:hover:bg-gold-bright"
             >
-              <span aria-hidden="true">⚠</span>
-              <span>Report a problem</span>
+              <CalendarPlus className="md:hidden" size={21} aria-hidden="true" />
+              <span className="hidden md:inline">Request live viewing</span>
             </button>
           )}
-
-          {!closed && (
-          <>
-            <button
-              onClick={() => setShowDealFile(true)}
-              className="bg-white/5 text-on-surface border border-white/10 px-3 py-2 rounded text-xs font-mono uppercase tracking-widest hover:bg-white/10 transition flex items-center gap-1.5 whitespace-nowrap min-h-[44px]"
-              title="Open Private Notes & CRM Timeline"
-            >
-              <span>📁 Lead File</span>
-            </button>
-
-            {contactRevealed ? (
-              <span className="px-3 py-2 rounded text-xs font-mono uppercase tracking-widest bg-success/15 text-success border border-success/30 whitespace-nowrap min-h-[44px] inline-flex items-center">
-                ✓ Contacts exchanged
-              </span>
-            ) : deal.handshakeState === 'offered' ? (
-              <button
-                onClick={signHandshake}
-                disabled={handshakeBusy}
-                className="bg-success text-white px-3.5 py-2 rounded text-xs font-mono uppercase tracking-widest hover:bg-success/80 transition flex items-center gap-1 disabled:opacity-50 whitespace-nowrap min-h-[44px]"
-                title="Accept Handshake & Reveal Direct Phone / Email"
-              >
-                <span>{handshakeBusy ? "…" : "✓ Accept Contact Reveal"}</span>
-              </button>
-            ) : (
-              <button
-                onClick={() => setShowConfirmHandshake(true)}
-                disabled={handshakeBusy}
-                className="border border-gold-accent text-gold-accent px-3 py-2 rounded text-xs font-mono uppercase tracking-widest hover:bg-gold-accent/15 transition flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap min-h-[44px]"
-                title="Mutually reveal phone number & email with this party"
-              >
-                <span>📇 Exchange Contacts 🤝</span>
-              </button>
-            )}
-
-            {!hasOpenViewing && (
-              <button
-                onClick={() => openViewingPicker("create")}
-                className="min-h-11 whitespace-nowrap rounded bg-gold-accent px-3 py-2 font-mono text-[12px] font-bold uppercase tracking-widest text-background shadow-[0_0_14px_rgba(var(--accent-rgb),0.18)] transition-all duration-300 ease-out hover:bg-gold-bright"
-              >
-                Request live viewing
-              </button>
-            )}
-            <button
-              onClick={() => setShowConfirmClose(true)}
-              className="border border-error/50 text-error px-3 py-2 rounded text-xs font-mono uppercase tracking-widest hover:bg-error/10 transition whitespace-nowrap min-h-[44px]"
-            >
-              End Conversation
-            </button>
-            <button
-              onClick={() => setShowStaffModal(true)}
-              className="border border-gold-accent/30 text-gold-accent px-3 py-2 rounded text-xs font-mono uppercase tracking-widest hover:bg-gold-accent/10 transition-all duration-300 ease-out whitespace-nowrap flex items-center gap-1 min-h-[44px]"
-              title="Report Glitch or Request Staff Review"
-            >
-              <span>🛡️ Staff Support</span>
-            </button>
-            <button
-              onClick={() => setShowConfirmBlock(true)}
-              className="text-error/70 hover:text-error px-2 py-2 rounded text-xs transition min-h-[44px]"
-              title="Block Counterparty"
-              aria-label="Block Counterparty"
-            >
-              🚫
-            </button>
-            <button
-              onClick={() => setShowConfirmReport(true)}
-              className="text-error/70 hover:text-error px-2 py-2 rounded text-xs transition min-h-[44px]"
-              title="Report / Unmatch"
-              aria-label="Report / Unmatch"
-            >
-              🚩
-            </button>
-          </>
-          )}
+          <ChatActionMenu label="More actions" icon={Ellipsis} subtitle={threadDetails} actions={conversationActions} />
         </div>
       </div>
+      <div className="max-h-[36%] overflow-y-auto custom-scrollbar">
+        {vaultNotice && (
+          <div role="status" className="flex items-center justify-between gap-3 bg-surface px-4 text-sm text-text-secondary">
+            Spatial Vault is unavailable in this conversation.
+            <button type="button" className="grid size-11 shrink-0 place-items-center" aria-label="Dismiss vault notice" onClick={() => setVaultNotice(false)}>
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+        )}
 
       <ViewingWorkspaceCard
         appointment={activeViewing}
@@ -1733,83 +1728,42 @@ export default function ChatBox({
       {/* Pitch Drawer */}
       {deal.pitch_message && (
         <div className="bg-surface-alt border-b border-surface-variant flex flex-col z-0">
-          <button 
-            className="w-full flex justify-between items-center px-4 py-2 text-xs font-mono tracking-widest uppercase text-text-secondary hover:text-on-surface hover:bg-white/5 transition"
+          <button
+            type="button"
+            aria-expanded={isPitchExpanded}
+            className="w-full min-h-11 flex justify-between items-center px-4 py-2 text-xs font-mono tracking-widest uppercase text-text-secondary hover:text-on-surface hover:bg-white/5 transition"
             onClick={() => setIsPitchExpanded(!isPitchExpanded)}
           >
             <span className="flex items-center gap-2">
-              <span className="text-gold-accent">📄</span> Original Pitch Terms
+              <NotebookText size={14} className="text-gold-accent shrink-0" aria-hidden="true" /> Original Pitch Terms
             </span>
-            <span>{isPitchExpanded ? '▲' : '▼'}</span>
+            <span aria-hidden="true">{isPitchExpanded ? '▲' : '▼'}</span>
           </button>
           {isPitchExpanded && (
             <div className="px-6 py-4 border-t border-white/5 text-sm text-text-muted bg-surface animate-[fadeIn_0.2s_ease]">
-              <p className="whitespace-pre-wrap font-serif italic border-l-2 border-gold-accent/30 pl-4">{deal.pitch_message}</p>
+              <p className="whitespace-pre-wrap font-serif italic border-l-2 border-gold-accent/30 pl-4">
+                {maskContactDetails(deal.pitch_message, contactRevealed)}
+              </p>
             </div>
           )}
         </div>
       )}
 
-      {/* Required Legal Disclaimer.
-          One retention claim, not four. This screen previously said the chat
-          was (a) deleted when closed, (b) archived 7 days, (c) auto-closing in
-          14 days, and (d) deleted forever on handshake -- simultaneously.
-          Retention now lives in exactly one place: the banner below. */}
-      <div className="bg-surface-variant/30 border-b border-surface-variant p-3 text-center">
-        <p className="text-xs text-text-muted font-mono">
-          <span className="text-gold-accent mr-2">⚠️</span>
-          ScoutIt is not a party to any agreement made here.
-        </p>
-      </div>
-
+      <p className="hidden border-b border-surface-variant bg-surface-variant/30 px-4 py-2 text-center text-xs text-text-secondary md:block">
+        ScoutIt is not a party to any agreement made here.
+      </p>
       {/* Warnings & Banners */}
       {deal.status === 'accepted' ? (
-        <div className="bg-surface border-b border-surface-variant p-6 flex flex-col items-center">
-          <div className="card-atmosphere-gold max-w-md w-full rounded-xl p-6 flex flex-col items-center animate-[fadeIn_0.5s_ease]">
-            <span className="text-3xl mb-3">🛡️</span>
-            <span className="font-label-caps text-[12px] tracking-widest uppercase text-success bg-success/10 px-2 py-1 rounded mb-4">Verified Advisor Active</span>
-            
-            <h3 className="text-2xl font-headline-editorial text-on-surface mb-1">{deal.other_party}</h3>
-            {/* deal.other_party_contact has never existed on any deals row or
-                API response — the fallback text used to be a fake email/phone
-                a user could plausibly try to dial. Honest blank instead: real
-                contact details aren't collected yet, so point back at chat. */}
-            {deal.other_party_contact?.email || deal.other_party_contact?.phone ? (
-              <>
-                <p className="text-sm text-text-secondary font-mono mb-4">{deal.other_party_contact?.email}</p>
-                {deal.other_party_contact?.phone && (
-                  <p className="text-sm text-gold-accent font-data-tabular">{deal.other_party_contact.phone}</p>
-                )}
-              </>
-            ) : (
-              <p className="text-sm text-text-secondary">Contact details aren&apos;t shared automatically; coordinate below in chat.</p>
-            )}
-
-            <div className="w-full h-px bg-surface-variant my-5"></div>
-
-            <div className="flex flex-wrap gap-2 justify-center w-full">
-              {deal.other_party_contact?.phone && (
-                <a href={`https://wa.me/${deal.other_party_contact.phone.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" className="flex-1 min-w-[120px] bg-success/10 text-success border border-success/30 px-3 py-2 rounded text-center font-mono text-[12px] uppercase tracking-wider hover:bg-success/15 transition-all duration-300 ease-out">
-                  WhatsApp
-                </a>
-              )}
-              <button onClick={() => hasOpenViewing ? rescheduleViewing() : openViewingPicker("create")} className="flex-1 min-w-[120px] bg-gold-accent/20 text-gold-accent border border-gold-accent/30 px-3 py-2 rounded font-mono text-[12px] uppercase tracking-wider hover:bg-gold-accent/30 transition-all duration-300 ease-out">
-                {hasOpenViewing ? "Move viewing" : "Request live viewing"}
-              </button>
-              <button
-                type="button"
-                className="flex-1 min-w-[120px] min-h-11 inline-flex items-center justify-center gap-1.5 bg-surface-variant text-text-secondary border border-white/10 px-3 py-2 rounded text-xs font-working-title hover:text-white transition"
-                onClick={() => setVaultNotice((prev) => !prev)}
-              >
-                <FolderOpen size={14} /> Open Vault
-              </button>
-            </div>
-            {vaultNotice && (
-              <p role="status" className="mt-3 text-xs text-text-secondary text-center font-mono">
-                Spatial Vault access is opening soon for active deal rooms.
-              </p>
-            )}
-          </div>
+        <div className={`border-b border-surface-variant bg-surface px-4 py-2 text-sm text-text-secondary break-words ${!deal.other_party_contact?.phone && !deal.other_party_contact?.email ? (contactRevealed ? "hidden" : "hidden md:block") : ""}`}>
+          {deal.other_party_contact?.email && <p>{deal.other_party_contact.email}</p>}
+          {deal.other_party_contact?.phone && (
+            <a href={`https://wa.me/${deal.other_party_contact.phone.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-gold-accent hover:text-gold-bright">
+              WhatsApp · {deal.other_party_contact.phone}
+            </a>
+          )}
+          {!contactRevealed && !deal.other_party_contact?.email && !deal.other_party_contact?.phone && (
+            <p>Contact details stay private until you both agree to share them.</p>
+          )}
         </div>
       ) : deal.status === 'reported' ? (
         <div className="bg-error/20 text-error p-4 text-center text-sm font-working-title border-b border-error/30">
@@ -1843,6 +1797,8 @@ export default function ChatBox({
         </div>
       ) : null}
 
+      </div>
+
       {/* Upload/Send Error Banner */}
       {uploadError && (
         <div className="bg-error/20 border-l-4 border-error p-3 text-xs text-error animate-[fadeIn_0.3s_ease]">
@@ -1851,23 +1807,37 @@ export default function ChatBox({
       )}
 
       {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 custom-scrollbar bg-gradient-to-b from-background to-surface">
+      <div ref={transcriptRef} role="region" aria-label="Messages" tabIndex={0} className="flex-1 min-h-24 overflow-y-auto p-3 sm:p-5 space-y-4 custom-scrollbar bg-gradient-to-b from-background to-surface">
+        <p className="mx-auto max-w-xs text-center text-xs leading-relaxed text-text-muted md:hidden">
+          ScoutIt is not a party to any agreement made here.
+        </p>
         {loading && (
-          <p className="text-center text-xs text-text-secondary font-mono uppercase tracking-widest">Loading conversation…</p>
+          <p role="status" className="text-center text-xs text-text-secondary font-mono uppercase tracking-widest">Loading conversation…</p>
         )}
         {loadError && (
-          <p className="text-center text-xs text-error font-mono">{loadError}</p>
+          <div className="text-center">
+            <p role="alert" className="text-sm text-on-surface">{loadError}</p>
+            <button
+              type="button"
+              className="min-h-11 px-3 text-xs font-mono uppercase tracking-wider text-gold-accent hover:text-gold-bright"
+              onClick={() => {
+                transcriptRef.current?.focus();
+                setLoadAttempt((attempt) => attempt + 1);
+              }}
+            >
+              Retry conversation
+            </button>
+          </div>
+        )}
+        {!loading && !loadError && !messages.length && (
+          <p role="status" className="text-center text-sm text-text-secondary">No messages to display.</p>
         )}
         {!loading && !loadError && messages.map((msg) => {
           const isMe = msg.sender === 'me';
           return (
-            <motion.div 
+            <div 
               key={msg.id} 
               className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}
-              initial="initial"
-              animate="animate"
-              variants={messageVariants}
-              transition={messageTransition}
             >
               <div
                 className={`max-w-[85%] min-w-0 break-words [overflow-wrap:anywhere] p-3.5 rounded-xl text-sm shadow-sm ${
@@ -1892,7 +1862,7 @@ export default function ChatBox({
               <span className="text-[12px] text-text-muted mt-1 px-1 font-mono uppercase">
                 {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
-            </motion.div>
+            </div>
           );
         })}
 
@@ -1904,154 +1874,89 @@ export default function ChatBox({
           </div>
         )}
 
-        <div ref={messagesEndRef} />
       </div>
 
-      {/* Composer Area */}
-      <div className="p-3 sm:p-4 border-t border-surface-variant bg-surface/90 backdrop-blur-md relative pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <form onSubmit={handleSend} className="flex flex-wrap gap-2 items-center">
-
+      <div className="shrink-0 border-t border-surface-variant bg-surface/90 px-2 py-3 backdrop-blur-md sm:p-4">
+        {sendError && <p role="alert" className="mb-2 px-2 text-sm text-on-surface">{sendError}</p>}
+        {drafting && <p role="status" className="mb-2 px-2 text-sm text-text-secondary">Drafting counter-offer…</p>}
+        <form onSubmit={handleSend} className="flex min-w-0 items-center gap-1 sm:gap-2">
           <input
             type="file"
             ref={fileInputRef}
             onChange={onFileChange}
-            className="hidden"
+            hidden
             accept="image/jpeg,image/png,image/webp,application/pdf,video/mp4,audio/*"
           />
-
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                const { token, mockOwnerId } = await resolveAuth();
-                const res = await fetch("/api/ai/counter-offer", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json", ...authHeaders(token) },
-                  body: JSON.stringify({
-                    propertyTitle: deal.property_title || "Property",
-                    askingPrice: deal.propertyPrice ? `₱ ${deal.propertyPrice.toLocaleString()}` : "asking price",
-                    offerType: "lease",
-                    mockOwnerId,
-                  }),
-                });
-                const data = await res.json();
-                if (data.suggestion) {
-                  setInput(data.suggestion);
-                }
-              } catch (err) {
-                console.error("Counter offer generation failed", err);
-              }
-            }}
-            disabled={closed || isSubmitting || isRecording}
-            className="px-3 py-1.5 rounded-full bg-gold-accent/10 border border-gold-accent/40 text-gold-accent hover:bg-gold-accent/20 text-xs font-mono transition disabled:opacity-50 flex items-center gap-1 shrink-0"
-            title="Draft RESA-compliant structured counter-offer"
-          >
-            <span>🪄 Counter-Offer Draft</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={closed || isUploading || isRecording}
-            className="min-h-11 min-w-11 p-3 rounded-full text-text-secondary hover:text-gold-accent hover:bg-gold-accent/10 transition disabled:opacity-50 flex items-center justify-center"
-            title="Attach file (Max 10MB Doc/Img/Audio, 50MB Video)"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
-          </button>
-
-          <button
-            type="button"
-            onClick={isRecording ? () => stopVoiceRecording(true) : startVoiceRecording}
-            disabled={closed || isUploading || isSubmitting}
-            className={`min-h-11 min-w-11 p-3 rounded-full transition disabled:opacity-50 flex items-center justify-center ${
-              isRecording
-                ? "text-error bg-error/15 border border-error/40 animate-pulse"
-                : "text-text-secondary hover:text-gold-accent hover:bg-gold-accent/10"
-            }`}
-            title={isRecording ? "Stop & send voice memo (Max 60s)" : "Record Voice Memo (Max 60s)"}
-            aria-label={isRecording ? "Stop voice recording" : "Record voice memo"}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill={isRecording ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2">
-              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
-              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-              <line x1="12" y1="19" x2="12" y2="23"/>
-              <line x1="8" y1="23" x2="16" y2="23"/>
-            </svg>
-          </button>
-
           {isRecording ? (
-            <div className="order-first w-full sm:order-none sm:w-auto flex-1 min-w-0 flex items-center justify-between gap-2 sm:gap-3 bg-surface border border-gold-accent/40 rounded-full px-4 py-2 shadow-[0_0_15px_rgba(var(--accent-rgb),0.12)]">
-              {/* Left: Pulsing Red Recording Indicator + Time Elapsed */}
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="relative flex h-2.5 w-2.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-error"></span>
-                </span>
-                <span className="text-[12px] font-mono uppercase tracking-wider text-error font-bold">
-                  REC
-                </span>
-                <span className="text-[12px] font-mono text-on-surface">
-                  {Math.floor(recordingDuration / 60).toString().padStart(2, "0")}:
-                  {(recordingDuration % 60).toString().padStart(2, "0")} / 01:00
-                </span>
-              </div>
-
-              {/* Center: Live Sound Waves */}
-              <div className="hidden sm:flex items-center gap-1 h-3.5">
-                {[35, 70, 95, 55, 85, 45, 80, 50, 65].map((h, i) => (
-                  <span
-                    key={i}
-                    className="w-0.5 bg-gold-accent rounded-full animate-pulse"
-                    style={{
-                      height: `${h}%`,
-                      animationDelay: `${i * 0.08}s`,
-                      animationDuration: "0.7s",
-                    }}
-                  />
-                ))}
-              </div>
-
-              {/* Right: Discard / Send Buttons */}
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={cancelVoiceRecording}
-                  className="px-2.5 py-1 text-[12px] font-mono uppercase tracking-wider text-text-muted hover:text-error transition-colors"
-                  title="Discard recording"
-                >
-                  Discard
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stopVoiceRecording(true)}
-                  className="flex items-center gap-1 bg-gold-accent text-background px-3.5 py-1 rounded-full font-mono text-[12px] font-bold uppercase tracking-wider hover:bg-gold-bright transition shadow-[0_2px_8px_rgba(var(--accent-rgb),0.2)]"
-                  title="Finish and send voice memo"
-                >
-                  <span>Send</span>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                    <line x1="22" y1="2" x2="11" y2="13" />
-                    <polygon points="22 2 15 22 11 13 2 9 22 2" />
-                  </svg>
-                </button>
-              </div>
+            <div className="flex w-full items-center gap-2 rounded-full border border-gold-accent/40 bg-background px-1 py-1">
+              <button
+                type="button"
+                aria-label="Discard recording"
+                onClick={cancelVoiceRecording}
+                className="grid size-11 place-items-center rounded-full text-error hover:bg-error/10"
+              >
+                <Trash2 size={18} aria-hidden="true" />
+              </button>
+              <span className="size-2 rounded-full bg-error motion-safe:animate-pulse" />
+              <span className="flex-1 font-mono text-xs text-on-surface">
+                {Math.floor(recordingDuration / 60).toString().padStart(2, "0")}:
+                {(recordingDuration % 60).toString().padStart(2, "0")} / 01:00
+              </span>
+              <button
+                type="button"
+                aria-label="Send voice memo"
+                onClick={() => stopVoiceRecording(true)}
+                className="grid size-11 place-items-center rounded-full bg-gold-accent text-background hover:bg-gold-bright"
+              >
+                <Send size={18} aria-hidden="true" />
+              </button>
             </div>
           ) : (
             <>
-              <input
-                type="text"
-                className="order-first w-full sm:order-none sm:w-auto flex-1 min-w-0 bg-surface border border-surface-variant rounded-full px-5 py-2.5 text-base sm:text-sm text-on-surface focus:outline-none focus:border-gold-accent/50 disabled:opacity-50 transition"
-                placeholder={closed ? "This chat is closed." : "Type your message or drag a file here..."}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                disabled={closed || isSubmitting}
+              <ChatActionMenu
+                label="Add to message"
+                icon={Plus}
+                above
+                disabled={composerDisabled || isUploading || isSubmitting}
+                actions={[
+                  { label: "Attach file", icon: Paperclip, onSelect: () => fileInputRef.current?.click() },
+                  { label: "Draft counter-offer", icon: Sparkles, onSelect: draftCounterOffer },
+                ]}
               />
-
+              <div className="flex min-w-0 flex-1 items-center rounded-full border border-surface-variant bg-background pl-4 focus-within:border-gold-accent focus-within:ring-1 focus-within:ring-gold-accent/30">
+                <input
+                  type="text"
+                  ref={composerRef}
+                  aria-label="Message"
+                  className="min-h-11 min-w-0 flex-1 !border-0 !bg-transparent !px-0 !py-1 text-base text-on-surface !shadow-none focus:!ring-0 focus:!outline-none disabled:opacity-60 md:text-sm"
+                  placeholder={closed ? "Chat closed" : "Message"}
+                  value={input}
+                  onChange={(e) => {
+                    setInput(e.target.value);
+                    setSendError(null);
+                  }}
+                  readOnly={isSubmitting}
+                  disabled={composerDisabled}
+                />
+                <button
+                  type="button"
+                  onClick={startVoiceRecording}
+                  disabled={composerDisabled || isUploading || isSubmitting}
+                  className="grid size-11 shrink-0 place-items-center rounded-full text-text-secondary hover:text-gold-accent disabled:opacity-50"
+                  title="Record voice memo (60 seconds max)"
+                  aria-label="Record voice memo"
+                >
+                  <Mic size={19} aria-hidden="true" />
+                </button>
+              </div>
               <button
                 type="submit"
-                disabled={closed || isSubmitting || !input.trim()}
-                className="ml-auto bg-gold-accent text-background px-6 py-2.5 rounded-full font-mono text-[12px] uppercase tracking-wider disabled:opacity-50 hover:bg-gold-bright transition-all duration-300 ease-out shadow-[0_4px_10px_rgba(var(--accent-rgb),0.1)]"
+                aria-label="Send"
+                aria-busy={isSubmitting}
+                disabled={composerDisabled || isSubmitting || !input.trim()}
+                className="grid size-11 shrink-0 place-items-center rounded-full bg-gold-accent text-background transition-colors enabled:hover:bg-gold-bright disabled:bg-surface-variant disabled:text-text-muted"
               >
-                {isSubmitting ? "..." : "Send"}
+                {isSubmitting ? <LoaderCircle size={19} className="motion-safe:animate-spin" aria-hidden="true" /> : <Send size={19} aria-hidden="true" />}
               </button>
             </>
           )}
@@ -2059,13 +1964,22 @@ export default function ChatBox({
       </div>
 
       {/* ── Structured Conclude / Cancel Deal Room Modal ── */}
-      {showConfirmClose && (
-        <div className="absolute inset-0 bg-background/85 backdrop-blur-md z-[100] flex items-center justify-center p-4 sm:p-6 animate-[fadeIn_0.2s_ease]">
-          <div className="bg-surface border border-gold-accent/30 rounded-xl p-5 sm:p-6 max-w-md w-full shadow-2xl space-y-4">
+      {showConfirmClose && portalMounted && createPortal(
+        <div
+          className="fixed inset-0 backdrop-blur-md z-[1100] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6 animate-[fadeIn_0.2s_ease]"
+          style={{ backgroundColor: "var(--modal-scrim)" }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowConfirmClose(false); }}
+        >
+          <div
+            ref={overlayDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="chat-close-deal-title"
+            className="bg-surface border border-gold-accent/30 rounded-xl p-5 sm:p-6 max-w-md w-full max-h-[90dvh] overflow-y-auto shadow-2xl space-y-4"
+          >
             <div className="flex items-center gap-3">
-              <span className="text-2xl">🔒</span>
               <div>
-                <h3 className="font-working-title text-lg text-on-surface">Conclude &amp; Close Deal Room</h3>
+                <h3 id="chat-close-deal-title" className="font-working-title text-lg text-on-surface">Conclude &amp; Close Deal Room</h3>
                 <p className="text-xs text-text-secondary">Gracefully close this active transaction channel.</p>
               </div>
             </div>
@@ -2149,25 +2063,37 @@ export default function ChatBox({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ── In-Chat Staff Support & Glitch Incident Modal ── */}
-      {showStaffModal && (
-        <div className="absolute inset-0 bg-background/85 backdrop-blur-md z-[100] flex items-center justify-center p-4 sm:p-6 animate-[fadeIn_0.2s_ease]">
-          <div className="bg-surface border border-gold-accent/25 rounded-xl p-5 sm:p-6 max-w-md w-full shadow-2xl space-y-4">
+      {showStaffModal && portalMounted && createPortal(
+        <div
+          className="fixed inset-0 backdrop-blur-md z-[1100] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6 animate-[fadeIn_0.2s_ease]"
+          style={{ backgroundColor: "var(--modal-scrim)" }}
+          onClick={(e) => { if (e.target === e.currentTarget && !staffSubmitting) setShowStaffModal(false); }}
+        >
+          <div
+            ref={overlayDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="chat-staff-modal-title"
+            className="bg-surface border border-gold-accent/25 rounded-xl p-5 sm:p-6 max-w-md w-full max-h-[90dvh] overflow-y-auto shadow-2xl space-y-4"
+          >
             <div className="flex items-center gap-3">
-              <span className="text-2xl">🛡️</span>
               <div>
-                <h3 className="font-working-title text-lg text-on-surface">Staff Support &amp; Incident Dispatch</h3>
+                <h3 id="chat-staff-modal-title" className="font-working-title text-lg text-on-surface">Staff Support &amp; Incident Dispatch</h3>
                 <p className="text-xs text-text-secondary">Request assistance from ScoutIt Mission Control operators.</p>
               </div>
             </div>
 
             {staffSuccess ? (
               <div className="text-center py-6 space-y-2">
-                <div className="text-3xl">✅</div>
-                <h4 className="font-semibold text-white">Incident Dispatched to Staff</h4>
+                <div className="flex justify-center">
+                  <CheckCircle2 size={28} className="text-success" aria-hidden="true" />
+                </div>
+                <h4 className="font-semibold text-on-surface">Incident Dispatched to Staff</h4>
                 <p className="text-xs text-text-secondary">
                   A Mission Control operator has received your telemetry and will inspect this deal room.
                 </p>
@@ -2223,15 +2149,26 @@ export default function ChatBox({
               </form>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Report Modal */}
-      {showConfirmReport && (
-        <div className="absolute inset-0 bg-background/80 backdrop-blur-sm z-[100] flex items-center justify-center p-6 animate-[fadeIn_0.2s_ease]">
-          <div className="bg-surface border border-error/50 rounded-lg p-6 max-w-sm w-full shadow-2xl">
-            <h3 className="font-working-title text-lg text-error mb-2 flex items-center gap-2">
-              <span>🚩</span> Report &amp; Unmatch
+      {showConfirmReport && portalMounted && createPortal(
+        <div
+          className="fixed inset-0 backdrop-blur-sm z-[1100] flex items-center justify-center p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] animate-[fadeIn_0.2s_ease]"
+          style={{ backgroundColor: "var(--modal-scrim)" }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowConfirmReport(false); }}
+        >
+          <div
+            ref={overlayDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="chat-report-modal-title"
+            className="bg-surface border border-error/50 rounded-lg p-6 max-w-sm w-full max-h-[90dvh] overflow-y-auto shadow-2xl"
+          >
+            <h3 id="chat-report-modal-title" className="font-working-title text-lg text-error mb-2 flex items-center gap-2">
+              <Flag size={18} aria-hidden="true" /> Report &amp; Unmatch
             </h3>
             <p className="text-sm text-text-secondary mb-3">
               This will permanently close the chat and flag the user. Connects will be reviewed by our Trust &amp; Safety team. Are you sure?
@@ -2280,15 +2217,26 @@ export default function ChatBox({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Block Modal */}
-      {showConfirmBlock && (
-        <div className="absolute inset-0 bg-background/80 backdrop-blur-sm z-[100] flex items-center justify-center p-6 animate-[fadeIn_0.2s_ease]">
-          <div className="bg-surface border border-error/50 rounded-lg p-6 max-w-sm w-full shadow-2xl">
-            <h3 className="font-working-title text-lg text-error mb-2 flex items-center gap-2">
-              <span>🚫</span> Block Account
+      {showConfirmBlock && portalMounted && createPortal(
+        <div
+          className="fixed inset-0 backdrop-blur-sm z-[1100] flex items-center justify-center p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] animate-[fadeIn_0.2s_ease]"
+          style={{ backgroundColor: "var(--modal-scrim)" }}
+          onClick={(e) => { if (e.target === e.currentTarget && !blockBusy) setShowConfirmBlock(false); }}
+        >
+          <div
+            ref={overlayDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="chat-block-modal-title"
+            className="bg-surface border border-error/50 rounded-lg p-6 max-w-sm w-full max-h-[90dvh] overflow-y-auto shadow-2xl"
+          >
+            <h3 id="chat-block-modal-title" className="font-working-title text-lg text-error mb-2 flex items-center gap-2">
+              <Ban size={18} aria-hidden="true" /> Block Account
             </h3>
             <p className="text-sm text-text-secondary mb-4 leading-relaxed">
               Blocking this account prevents them from sending future Connect requests, inquiries, or pitches to you. Your listings and profile will be hidden from them.
@@ -2312,18 +2260,29 @@ export default function ChatBox({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ── A-045 · Report a problem ──
           The one screen that calls A-041's filing route. Mobile-first: the
           panel scrolls inside itself rather than pushing the actions off a
           390px viewport, and every control clears 44px. */}
-      {showDisputeModal && (
-        <div className="absolute inset-0 bg-background/85 backdrop-blur-md z-[100] flex items-end sm:items-center justify-center p-3 sm:p-6 motion-safe:animate-[fadeIn_0.2s_ease]">
-          <div className="bg-surface border border-surface-variant rounded-xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl">
+      {showDisputeModal && portalMounted && createPortal(
+        <div
+          className="fixed inset-0 backdrop-blur-md z-[1100] flex items-end sm:items-center justify-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6 motion-safe:animate-[fadeIn_0.2s_ease]"
+          style={{ backgroundColor: "var(--modal-scrim)" }}
+          onClick={(e) => { if (e.target === e.currentTarget && !disputeSubmitting) { setShowDisputeModal(false); setDisputeError(null); } }}
+        >
+          <div
+            ref={overlayDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="chat-dispute-modal-title"
+            className="bg-surface border border-surface-variant rounded-xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl"
+          >
             <div>
-              <h3 className="font-working-title text-lg text-on-surface">
+              <h3 id="chat-dispute-modal-title" className="font-working-title text-lg text-on-surface">
                 Report a problem with this conversation
               </h3>
               <p className="mt-1 text-xs text-text-secondary leading-relaxed">
@@ -2424,7 +2383,8 @@ export default function ChatBox({
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Booking Modal */}
@@ -2446,10 +2406,10 @@ export default function ChatBox({
         isOpen={showDealFile}
         onClose={() => setShowDealFile(false)}
         deal={deal}
+        viewingAs={deal.myRole || "owner"}
+        mockUserId={mockUserId || myUserId || undefined}
         onDealUpdate={(dealId, updates) => {
-          if (deal && deal.id === dealId) {
-            Object.assign(deal, updates);
-          }
+          onDealUpdate?.(dealId, updates);
         }}
       />
 

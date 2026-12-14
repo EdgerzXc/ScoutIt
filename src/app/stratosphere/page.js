@@ -26,6 +26,7 @@ export default async function StratospherePage({ searchParams }) {
         initialStage={sp?.stage}
         initialQuery={sp?.q}
         initialSignal={sp?.signal}
+        initialAction={sp?.action}
       />
       <Footer />
     </div>

@@ -58,7 +58,7 @@ We do not sell, rent, or trade your personal data to third parties for commercia
     title: "Third-party service providers and cross-border data transfers",
     body: `To maintain edge infrastructure, mapping, database storage, error monitoring, bot protection, and listing document extraction, ScoutIt shares minimal required personal data with trusted third-party service providers:
 
-1. Vercel Inc. · Application Hosting & Edge Routing (United States / Global Edge) · Enterprise DPA, TLS 1.3 Encryption. Serves pages and API routes; runs Speed Insights performance telemetry (cookieless).
+1. Vercel Inc. · Application Hosting & Edge Routing (United States / Global Edge) · Enterprise DPA, TLS 1.3 Encryption. Serves pages and API routes; loads Speed Insights performance telemetry (cookieless) only after you allow optional analytics (see Section 14).
 2. Supabase Inc. · Encrypted Cloud Database Infrastructure (AWS AP-Southeast Singapore) · AES-256 Encryption at Rest, PostgreSQL Row Level Security (RLS). Issues the session tokens described in Section 14.
 3. Mapbox Inc. · Geospatial Mapping & Geocoding APIs (United States / Global) · Anonymized Coordinate Telemetry. Address lookups run through ScoutIt's server proxy so the browser never carries the access token.
 4. Google LLC · Gemini Flash PDF Extraction AI Worker (United States / Global) · Transient API Data Processing Agreement. Also Google Analytics (GA4) measurement, only when enabled and only after cookie consent (see Section 14).
@@ -128,18 +128,21 @@ To exercise any right, contact our Data Protection Officer as provided in Sectio
     body: `What ScoutIt stores in your browser, and why. Nothing here is advertising: ScoutIt serves no ads and sells no data.
 
 ESSENTIAL (the product does not work without these):
-• Supabase session tokens (session cookies): prove you are signed in. They expire with the session; clearing them signs you out.
-• scout_did device identifier (localStorage, mirrored to a cookie): a random device id used to keep anonymous telemetry attributable to a device rather than a person. The cookie mirror carries path=/, a lifetime of one year (max-age=31536000), and SameSite=Lax. No name, email, or account id is stored in it.
+• Supabase session tokens (session cookies when signed in): prove you are signed in. They expire with the session; clearing them signs you out.
+• scoutit_cookie_consent (localStorage): records whether you allowed or declined optional analytics so the banner does not ask repeatedly.
 
 FUNCTIONAL (remembers choices you made):
-• scoutit_display_mode, scoutit_lite_mode, scoutit_simple_mode (localStorage): your appearance, performance, and detail choices. scoutit_presentation_choice_seen_v1 and scoutit_help_seen_v1 remember that you completed or dismissed the first-visit prompts. The optional Interactive homepage simulator is temporary and resets on a new page load.
-• The Ledger (localStorage): your private wishlist and saved spaces, on your device by default per Section 03.
+• scoutit_display_mode, scoutit_lite_mode, scoutit_simple_mode, scoutit_active_workspace_role (localStorage): your appearance, performance, detail, and workspace lens choices. scoutit_presentation_choice_seen_v1 and scoutit_help_seen_v1 remember that you completed or dismissed the first-visit prompts. The optional Interactive homepage simulator is temporary and resets on a new page load.
+• The Ledger (scoutit_reactions in localStorage): your private wishlist and saved spaces, on your device by default per Section 03.
 
 ANALYTICS (only with your consent):
-• Google Analytics (GA4: _ga, _gid and related): measures visits. Loaded only when the site is configured with a measurement id, and storage starts DENIED under Google Consent Mode v2 until you choose Accept in the cookie banner. Declining leaves measurement off; the product works identically either way.
-• Vercel Speed Insights: performance telemetry without cookies.
+• Google Analytics (GA4: _ga, _gid and related): measures visits when configured with a measurement id, with storage starting DENIED under Google Consent Mode v2 until you choose Accept.
+• Vercel Speed Insights: cookieless performance telemetry loaded only after you allow optional analytics, with private workspace paths excluded.
+• First-party route-category telemetry (/api/telemetry/device): sends coarse route categories classified on your device (never raw private slugs or URLs) only after you allow optional analytics, using a server-derived masked identifier with no device cookie.
 
-Managing them: the cookie banner (shown only when Analytics is enabled) records Accept or Decline on this device. Clearing site data removes every entry above and restores the defaults; signing out clears the session tokens.`,
+Legacy scout_did notice: ScoutIt no longer creates or uses the legacy scout_did device identifier or cookie. Any older scout_did entry found in your browser is cleared automatically.
+
+Managing them: the cookie banner and the Cookie settings link in the page footer let you turn optional analytics on or off at any time on any page. Declining or turning them off stops future measurement while the product works identically either way. Clearing site data removes every entry above and restores defaults; signing out clears session tokens.`,
   },
   {
     num: "15",

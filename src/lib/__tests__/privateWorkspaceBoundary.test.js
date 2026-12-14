@@ -31,9 +31,10 @@ describe("private workspace boundary (A-025)", () => {
 
   it("resolves identity before the provider requests private data", () => {
     const context = fs.readFileSync(path.join(ROOT, "src/context/DashboardContext.js"), "utf8");
-    expect(context).toContain("if (!identityResolved) return;");
-    expect(context).toContain("if (!currentUser?.id) {");
-    expect(context).toContain("[identityResolved, currentUser?.id]");
+    const readEffect = context.slice(context.indexOf("// Fetch from Supabase"), context.indexOf("const refetchInventory"));
+    expect(context).toContain("const ownerId = currentUser?.id;");
+    expect(readEffect).toMatch(/if \(!identityResolved\) return;\s*if \(!ownerId\) \{/);
+    expect(readEffect).toContain("[identityResolved, ownerId]");
   });
 
   it("carries the blocked destination into onboarding", () => {

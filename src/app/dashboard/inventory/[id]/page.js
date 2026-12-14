@@ -13,15 +13,8 @@ import { getCurrentTier as getFallbackTier } from "@/lib/entitlements";
 import UnitSaveFeedback from "@/components/dashboard/UnitSaveFeedback";
 
 function InventoryInner({ params }) {
-  const router = useRouter();
   const { id } = use(params);
-  const { listings, getCurrentTier } = useDashboard();
-  
-  useEffect(() => {
-    if (listings.length > 0 && !listings.find(l => String(l.id) === String(id))) {
-      router.push("/dashboard");
-    }
-  }, [listings, id, router]);
+  const { listings, getCurrentTier, isInventoryLoading, inventoryError, refetchInventory } = useDashboard();
 
   const listing = listings.find(l => String(l.id) === String(id));
   const tierGetter = getCurrentTier || getFallbackTier;
@@ -119,9 +112,9 @@ function InventoryInner({ params }) {
     };
   }, []);
 
-  if (!listing || !unitsLoaded || loadedForId !== listing.id) {
+  if (!listing && isInventoryLoading) {
     return (
-      <div className="min-h-screen bg-background pt-24 pb-12 px-6" aria-busy="true" aria-label="Loading inventory">
+      <main className="min-h-screen bg-background pt-24 pb-12 px-6" aria-busy="true" aria-label="Loading inventory">
         <div className="max-w-5xl mx-auto space-y-6 animate-pulse" aria-hidden="true">
           <div className="h-4 w-32 rounded bg-gold-accent/20" />
           <div className="h-9 w-72 rounded bg-surface-variant/60" />
@@ -131,7 +124,70 @@ function InventoryInner({ params }) {
             <div className="h-24 w-full rounded-xl bg-surface-variant/30" />
           </div>
         </div>
-      </div>
+      </main>
+    );
+  }
+
+  if (!listing && inventoryError) {
+    return (
+      <main className="min-h-screen bg-background pt-24 pb-12 px-6">
+        <div className="max-w-xl mx-auto rounded-2xl border border-error/40 bg-surface p-6 space-y-4" role="alert">
+          <h1 className="font-display-md text-2xl text-on-surface">Could not load property inventory</h1>
+          <p className="text-sm text-text-secondary">
+            Check your connection and retry loading this portfolio item.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => refetchInventory?.()}
+              className="min-h-11 px-5 py-2 rounded-full bg-gold-accent text-background font-mono text-xs font-bold uppercase tracking-wider hover:bg-gold-bright transition"
+            >
+              Retry
+            </button>
+            <Link
+              href="/dashboard"
+              className="min-h-11 px-5 py-2 rounded-full border border-surface-variant text-text-secondary hover:text-on-surface inline-flex items-center font-mono text-xs uppercase tracking-wider transition"
+            >
+              Back to Dashboard
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  if (!listing) {
+    return (
+      <main className="min-h-screen bg-background pt-24 pb-12 px-6">
+        <div className="max-w-xl mx-auto rounded-2xl border border-surface-variant bg-surface p-6 space-y-4">
+          <h1 className="font-display-md text-2xl text-on-surface">Property not found</h1>
+          <p className="text-sm text-text-secondary">
+            This property is not part of your current owner portfolio.
+          </p>
+          <Link
+            href="/dashboard"
+            className="min-h-11 px-5 py-2 rounded-full border border-gold-accent/40 text-gold-accent inline-flex items-center font-mono text-xs uppercase tracking-wider hover:bg-gold-accent/10 transition"
+          >
+            Back to Dashboard
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  if (!unitsLoaded || loadedForId !== listing.id) {
+    return (
+      <main className="min-h-screen bg-background pt-24 pb-12 px-6" aria-busy="true" aria-label="Loading inventory">
+        <div className="max-w-5xl mx-auto space-y-6 animate-pulse" aria-hidden="true">
+          <div className="h-4 w-32 rounded bg-gold-accent/20" />
+          <div className="h-9 w-72 rounded bg-surface-variant/60" />
+          <div className="rounded-2xl border border-surface-variant bg-surface/50 p-6 space-y-4">
+            <div className="h-6 w-48 rounded bg-surface-variant/50" />
+            <div className="h-24 w-full rounded-xl bg-surface-variant/30" />
+            <div className="h-24 w-full rounded-xl bg-surface-variant/30" />
+          </div>
+        </div>
+      </main>
     );
   }
 
@@ -218,7 +274,7 @@ function InventoryInner({ params }) {
     if (autoSaveTimeout.current) {
       clearTimeout(autoSaveTimeout.current);
     }
-    autoSaveTimeout.current = setTimeout(() => persist(newUnits), 1000);
+    autoSaveTimeout.current = setTimeout(() => persist(localUnitsRef.current), 1000);
   };
 
   const manualSave = () => {
@@ -226,11 +282,11 @@ function InventoryInner({ params }) {
     if (autoSaveTimeout.current) {
       clearTimeout(autoSaveTimeout.current);
     }
-    persist(localUnits);
+    persist(localUnitsRef.current);
   };
 
   return (
-    <div className="min-h-screen bg-background pt-24 pb-12 px-4 md:px-8">
+    <main className="min-h-screen bg-background pt-24 pb-12 px-4 md:px-8">
       <div className="max-w-[1400px] mx-auto animate-[fadeIn_0.3s_ease]">
         
         {/* Header */}
@@ -309,7 +365,7 @@ function InventoryInner({ params }) {
         </fieldset>
 
       </div>
-    </div>
+    </main>
   );
 }
 

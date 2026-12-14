@@ -316,7 +316,7 @@ export default function SpatialSignalRadar({
     return (
       <div className="ssr-container ssr-fallback" aria-label="Stratosphere Spatial Radar Fallback">
         <div className="ssr-fallback-card">
-          <h4 className="ssr-fallback-title">Map unavailable</h4>
+          <h2 className="ssr-fallback-title">Map unavailable</h2>
           <p className="ssr-fallback-desc">
             Read matching signals in the list.
           </p>
@@ -357,7 +357,7 @@ export default function SpatialSignalRadar({
             <div className="ssr-legend-header">
               <div className="ssr-legend-title-wrap">
                 <span className="ssr-legend-beacon-dot" aria-hidden="true" />
-                <h4 className="ssr-legend-title">COLOR SIGNAL MAP</h4>
+                <h2 className="ssr-legend-title">COLOR SIGNAL MAP</h2>
               </div>
               <div className="ssr-legend-actions">
                 {activeColorKey ? (

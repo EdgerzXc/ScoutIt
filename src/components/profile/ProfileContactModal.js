@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { createPortal } from "react-dom";
 import useModalDialog from "@/components/ui/useModalDialog";
+import entrance from "@/components/ui/OverlayEntrance.module.css";
 import ConnectionPortal from "../connection/ConnectionPortal";
 import ServiceConnectionPortal from "../connection/ServiceConnectionPortal";
 import "./ProfileContactModal.css";
@@ -44,8 +45,13 @@ export default function ProfileContactModal({ isOpen, onClose, profile }) {
     roles.includes("researcher") ||
     Boolean(profile?.provider_type);
 
+  const [mounted, setMounted] = useState(false);
   const [selectedPortal, setSelectedPortal] = useState("provider");
   const [urlContext, setUrlContext] = useState({ from: "", forSlug: "", forTitle: "" });
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (!isOpen || typeof window === "undefined") return;
@@ -70,99 +76,88 @@ export default function ProfileContactModal({ isOpen, onClose, profile }) {
     }
   }, [isOpen, isBroker, isProvider]);
 
-  if (!profile) return null;
+  if (!isOpen || !profile || !mounted) return null;
 
   const resolvedProviderRole = normalizeProviderRole(profile.provider_type, roles, urlContext.from);
   const serviceLabel = formatServiceLabel(resolvedProviderRole);
   const canSwitchPortal = isBroker && isProvider;
   const showProviderPortal = isProvider && (selectedPortal === "provider" || !isBroker);
 
-  return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div 
-          className="contact-overlay backdrop-blur-sm"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2, ease: "easeOut" }}
-          onClick={onClose}
-        >
-          <motion.div 
-            ref={dialogRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Contact ${profile.display_name || "Profile"}`}
-            className="contact-modal"
-            initial={{ y: 30, scale: 0.95, opacity: 0 }}
-            animate={{ y: 0, scale: 1, opacity: 1 }}
-            exit={{ y: 20, scale: 0.95, opacity: 0 }}
-            transition={{ type: "spring", stiffness: 300, damping: 30 }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button className="contact-close" onClick={onClose} aria-label="Close">
-              ✕
-            </button>
+  return createPortal(
+    <div
+      className={`contact-overlay backdrop-blur-sm ${entrance.backdrop}`}
+      onClick={onClose}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Contact ${profile.display_name || "Profile"}`}
+        className={`contact-modal ${entrance.panel}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button type="button" className="contact-close" onClick={onClose} aria-label="Close">
+          ✕
+        </button>
 
-            <div className="contact-modal-body">
-              {canSwitchPortal && (
-                <div
-                  role="group"
-                  aria-label="Choose which role you are contacting"
-                  className="mb-6 flex flex-wrap items-center gap-2 rounded-xl border border-surface-variant bg-surface-alt/70 p-2"
-                >
-                  <span className="px-2 font-mono text-xs uppercase tracking-wider text-text-secondary">
-                    Connecting for:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPortal("provider")}
-                    aria-pressed={showProviderPortal}
-                    className={`min-h-11 rounded-lg px-3.5 py-2 font-mono text-xs uppercase tracking-wider transition ${
-                      showProviderPortal
-                        ? "bg-gold-accent text-background font-bold"
-                        : "border border-surface-variant text-text-secondary hover:text-on-surface"
-                    }`}
-                  >
-                    Needs {serviceLabel}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPortal("broker")}
-                    aria-pressed={!showProviderPortal}
-                    className={`min-h-11 rounded-lg px-3.5 py-2 font-mono text-xs uppercase tracking-wider transition ${
-                      !showProviderPortal
-                        ? "bg-gold-accent text-background font-bold"
-                        : "border border-surface-variant text-text-secondary hover:text-on-surface"
-                    }`}
-                  >
-                    Accredited Broker Mandate
-                  </button>
-                </div>
-              )}
-
-              {showProviderPortal ? (
-                <ServiceConnectionPortal
-                  providerId={profile.id}
-                  providerName={profile.display_name}
-                  serviceType={serviceLabel}
-                  targetRole={resolvedProviderRole}
-                  forSlug={urlContext.forSlug}
-                  forTitle={urlContext.forTitle}
-                  isModal={true}
-                />
-              ) : (
-                <ConnectionPortal
-                  brokerName={profile.display_name}
-                  brokerId={profile.id}
-                  spaces={profile.spaces || []}
-                  isModal={true}
-                />
-              )}
+        <div className="contact-modal-body">
+          {canSwitchPortal && (
+            <div
+              role="group"
+              aria-label="Choose which role you are contacting"
+              className="mb-6 flex flex-wrap items-center gap-2 rounded-xl border border-surface-variant bg-surface-alt/70 p-2"
+            >
+              <span className="px-2 font-mono text-xs uppercase tracking-wider text-text-secondary">
+                Connecting for:
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedPortal("provider")}
+                aria-pressed={showProviderPortal}
+                className={`min-h-11 rounded-lg px-3.5 py-2 font-mono text-xs uppercase tracking-wider transition ${
+                  showProviderPortal
+                    ? "bg-[var(--accent-fill)] text-[var(--on-accent)] font-bold"
+                    : "border border-surface-variant text-text-secondary hover:text-on-surface"
+                }`}
+              >
+                Needs {serviceLabel}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedPortal("broker")}
+                aria-pressed={!showProviderPortal}
+                className={`min-h-11 rounded-lg px-3.5 py-2 font-mono text-xs uppercase tracking-wider transition ${
+                  !showProviderPortal
+                    ? "bg-[var(--accent-fill)] text-[var(--on-accent)] font-bold"
+                    : "border border-surface-variant text-text-secondary hover:text-on-surface"
+                }`}
+              >
+                Accredited Broker Mandate
+              </button>
             </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+          )}
+
+          {showProviderPortal ? (
+            <ServiceConnectionPortal
+              providerId={profile.id}
+              providerName={profile.display_name}
+              serviceType={serviceLabel}
+              targetRole={resolvedProviderRole}
+              forSlug={urlContext.forSlug}
+              forTitle={urlContext.forTitle}
+              isModal={true}
+            />
+          ) : (
+            <ConnectionPortal
+              brokerName={profile.display_name}
+              brokerId={profile.id}
+              spaces={profile.spaces || []}
+              isModal={true}
+            />
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }

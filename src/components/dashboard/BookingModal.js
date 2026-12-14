@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useDashboard } from "../../context/DashboardContext";
 import { crmFetch } from "../../lib/crmClient";
 import { useModalDialog } from "../ui/useModalDialog";
@@ -47,6 +48,9 @@ export default function BookingModal({
   const [selectedDate, setSelectedDate] = useState("");
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState(null);
+  const requestSeqRef = useRef(0);
+  const submitErrorRef = useRef(null);
 
   const viewerTimezone = useMemo(
     () => Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -56,15 +60,24 @@ export default function BookingModal({
 
   const loadSlots = useCallback(async () => {
     if (!dealId) return;
+    const seq = ++requestSeqRef.current;
     setSlots(null);
     setLoadError(null);
     try {
       const from = toDateKey(new Date());
       const to = toDateKey(new Date(Date.now() + RANGE_DAYS * DAY_MS));
       const data = await crmFetch(`/api/deals/${dealId}/slots?from=${from}&to=${to}`);
-      setSlots(data.slots || []);
+      if (seq !== requestSeqRef.current) return;
+      const loaded = data.slots || [];
+      setSlots(loaded);
       setHostTimezone(data.timezone || null);
+      setSelectedDate((prev) => {
+        if (!prev) return prev;
+        const stillHasDay = loaded.some((slot) => toDateKey(new Date(slot.startsAt)) === prev);
+        return stillHasDay ? prev : "";
+      });
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       console.error("Failed to load viewing times", err);
       setSlots([]);
       setLoadError("Couldn't load available times. Please try again.");
@@ -75,6 +88,7 @@ export default function BookingModal({
     if (!isOpen) return;
     setSelectedDate("");
     setSelectedSlot(null);
+    setSubmitError(null);
     loadSlots();
   }, [isOpen, loadSlots]);
 
@@ -99,6 +113,7 @@ export default function BookingModal({
     if (!selectedSlot) return;
 
     setIsSubmitting(true);
+    setSubmitError(null);
     try {
       // The exact instant the server offered — no local re-parsing of a label.
       const data = await crmFetch(
@@ -119,16 +134,16 @@ export default function BookingModal({
         addToast?.("Viewing saved. Google Calendar could not be synced.");
       }
     } catch (err) {
-      console.error(err);
-      addToast?.(
-        err?.message || "Couldn't book that time. It may have just been taken.",
-        "❌",
-      );
+      console.warn("Viewing booking failed:", err?.message || err);
+      const msg = err?.message || "Couldn't book that time. It may have just been taken.";
+      addToast?.(msg);
       if (err.code === "VIEWING_CHANGED") {
         onClose();
         await onViewingChanged?.();
         return;
       }
+      setSubmitError(msg);
+      requestAnimationFrame(() => submitErrorRef.current?.focus());
       loadSlots();
       setSelectedSlot(null);
     } finally {
@@ -139,21 +154,27 @@ export default function BookingModal({
   // A-153 — Tab stays inside the dialog, Escape closes like the ✕ button.
   // Hooks before the early return: isOpen gates the effect, not the call.
   const dialogRef = useRef(null);
-  useModalDialog(dialogRef, { active: isOpen, onClose });
+  const handleClose = useCallback(() => {
+    if (isSubmitting) return;
+    onClose?.();
+  }, [isSubmitting, onClose]);
+  useModalDialog(dialogRef, { active: isOpen, onClose: handleClose });
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === "undefined") return null;
 
-  return (
-    <div className={`${overlayMotion.backdrop} fixed inset-0 z-[120] flex items-end justify-center bg-background/85 p-0 backdrop-blur-md sm:items-center sm:p-6`} onClick={onClose}>
+  const hostLabel = brokerName || "the host";
+
+  return createPortal(
+    <div className={`${overlayMotion.backdrop} fixed inset-0 z-[1100] flex items-end justify-center bg-background/85 p-0 pb-[max(0px,env(safe-area-inset-bottom))] backdrop-blur-md sm:items-center sm:p-6`} onClick={handleClose}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="viewing-picker-title" onClick={(e) => e.stopPropagation()} className={`${overlayMotion.panel} relative w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-t-2xl border border-gold-accent/20 bg-surface/95 p-5 shadow-[0_24px_80px_rgba(var(--bg-rgb),0.58),0_0_42px_rgba(var(--accent-rgb),0.08)] backdrop-blur-xl sm:rounded-xl sm:p-6`}>
-        <button type="button" onClick={onClose} aria-label="Close" className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full border border-transparent font-mono text-text-muted transition-all duration-300 ease-out hover:border-surface-variant hover:bg-surface-variant/50 hover:text-on-surface">
+        <button type="button" onClick={handleClose} disabled={isSubmitting} aria-label="Close" className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full border border-transparent font-mono text-text-muted transition-all duration-300 ease-out hover:border-surface-variant hover:bg-surface-variant/50 hover:text-on-surface disabled:opacity-40">
           ✕
         </button>
 
         <div className="mb-6">
           <span className="rounded border border-gold-accent/25 bg-gold-accent/10 px-2 py-1 font-mono text-[12px] font-bold uppercase tracking-widest text-gold-accent">Live availability</span>
           <h2 id="viewing-picker-title" className="font-headline-editorial text-2xl text-on-surface mt-3">
-            {isReschedule ? "Move the viewing" : `Schedule with ${brokerName}`}
+            {isReschedule ? "Move the viewing" : `Schedule with ${hostLabel}`}
           </h2>
           <p className="text-sm text-text-secondary mt-1">
             Every option below comes from the host&apos;s current ScoutIt availability.
@@ -170,14 +191,23 @@ export default function BookingModal({
           )}
 
           {loadError && (
-            <p className="text-sm text-text-secondary py-4 text-center">{loadError}</p>
+            <div role="alert" className="py-4 text-center space-y-3">
+              <p className="text-sm text-text-secondary">{loadError}</p>
+              <button
+                type="button"
+                onClick={loadSlots}
+                className="min-h-11 px-4 rounded-lg border border-gold-accent/40 text-xs font-mono uppercase tracking-wider text-gold-accent hover:bg-gold-accent/10"
+              >
+                Retry
+              </button>
+            </div>
           )}
 
           {slots !== null && !loadError && availableDays.length === 0 && (
             <div className="py-6 text-center">
               <p className="text-sm text-on-surface font-working-title">No open times right now.</p>
               <p className="text-xs text-text-secondary mt-1">
-                {brokerName} has nothing free in the next {RANGE_DAYS} days. Send a message
+                {hostLabel} has nothing free in the next {RANGE_DAYS} days. Send a message
                 and ask for a time that works.
               </p>
             </div>
@@ -193,7 +223,7 @@ export default function BookingModal({
                 required
                 className="min-h-11 w-full rounded border border-surface-variant bg-background px-4 py-2 text-sm text-on-surface transition-colors duration-300 ease-out focus:border-gold-accent focus:outline-none"
                 value={selectedDate}
-                onChange={(e) => { setSelectedDate(e.target.value); setSelectedSlot(null); }}
+                onChange={(e) => { setSelectedDate(e.target.value); setSelectedSlot(null); setSubmitError(null); }}
               >
                 <option value="">Choose a day…</option>
                 {availableDays.map((day) => (
@@ -219,7 +249,7 @@ export default function BookingModal({
                       key={slot.startsAt}
                       type="button"
                       aria-pressed={isSelected}
-                      onClick={() => setSelectedSlot(slot)}
+                      onClick={() => { setSelectedSlot(slot); setSubmitError(null); }}
                       className={`min-h-11 rounded border py-2 font-data-tabular text-sm transition-all duration-300 ease-out ${
                         isSelected
                           ? "bg-gold-accent text-background border-gold-accent font-medium"
@@ -243,6 +273,12 @@ export default function BookingModal({
             </div>
           )}
 
+          {submitError && (
+            <div ref={submitErrorRef} tabIndex={-1} role="alert" className="rounded-lg border border-error/40 bg-error/10 p-3 text-xs text-error leading-relaxed">
+              {submitError}
+            </div>
+          )}
+
           <div className="pt-4 border-t border-surface-variant">
             <button
               type="submit"
@@ -256,6 +292,7 @@ export default function BookingModal({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

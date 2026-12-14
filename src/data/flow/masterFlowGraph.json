@@ -24620,7 +24620,7 @@
           "path": "src/lib/cronAuth.js",
           "provenance": "CURRENT_WORKTREE",
           "confidence": 1,
-          "contentHash": "82c3831e4fee288ac10be77dab565bb8e86902556df035353b15844927e276f8"
+          "contentHash": "6a42e89d78065febb8c44f679270fc6f5ef7c98063be5ca7a4378c8146db0e02"
         },
         {
           "kind": "TEST",
@@ -24678,7 +24678,7 @@
               "path": "src/lib/cronAuth.js",
               "provenance": "CURRENT_WORKTREE",
               "confidence": 1,
-              "contentHash": "82c3831e4fee288ac10be77dab565bb8e86902556df035353b15844927e276f8"
+              "contentHash": "6a42e89d78065febb8c44f679270fc6f5ef7c98063be5ca7a4378c8146db0e02"
             },
             {
               "kind": "TEST",

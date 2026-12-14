@@ -78,17 +78,24 @@ function definedOnly(obj) {
  * `owner_user_id` is applied by the caller — it is never taken from input.
  */
 export function contactRowFromInput(item = {}, ownerUserId = null) {
+  const req = item.requirements && typeof item.requirements === "object" ? item.requirements : {};
   const email = item.email ? String(item.email).trim().toLowerCase() : null;
   const phone = item.phone ? String(item.phone).trim() : null;
   const rawType = String(item.contactType || item.contact_type || item.role || "prospective_tenant").toLowerCase();
+  const rawBudget = item.budget ?? req.budget;
+  const parsedBudget = rawBudget ? (Number(rawBudget) || null) : null;
+  const explicitStage = item.stage || item.status || req.stage;
   const requirements = definedOnly({
-    budget: item.budget ? Number(item.budget) || null : null,
-    propertyTitle: item.propertyTitle || item.property_title || null,
-    notes: item.notes || item.lastMessage || null,
+    budget: parsedBudget,
+    propertyTitle: item.propertyTitle || item.property_title || req.propertyTitle || req.property_title || null,
+    propertyId: item.propertyId || item.property_id || req.propertyId || req.property_id || null,
+    propertySlug: item.propertySlug || item.property_slug || req.propertySlug || req.property_slug || null,
+    notes: item.notes || item.lastMessage || req.notes || null,
     // The stage the spreadsheet carried. A-234: it used to be dropped on
     // import, which put every lead in New Inquiry regardless of where the
-    // owner's own pipeline had it.
-    stage: normaliseImportStage(item.stage || item.status),
+    // owner's own pipeline had it. Leave undefined when the incoming row omits it
+    // so re-importing contacts never resets an existing lead's stage.
+    stage: explicitStage ? normaliseImportStage(explicitStage) : undefined,
   });
   return {
     owner_user_id: ownerUserId,
@@ -173,10 +180,14 @@ export function contactToPipelineCard(contact = {}, myRole = "owner") {
     contactId: contact.id,
     // The stage the imported record carried, not a guess.
     status: normaliseImportStage(requirements.stage),
-    propertyTitle: requirements.propertyTitle || "Imported lead",
+    propertyTitle: requirements.propertyTitle || (contact.source === "manual_entry" ? "General CRM Lead" : "Imported lead"),
+    propertyId: requirements.propertyId || null,
+    propertySlug: requirements.propertySlug || null,
     otherParty: contact.full_name || "Imported Contact",
     otherPartyEmail: contact.email || "",
     otherPartyPhone: contact.phone || "",
+    companyName: contact.company_name || "",
+    contactType: contact.contact_type || "prospective_tenant",
     // The seeker's budget, never a listing price. `propertyPrice` is what the
     // pipeline-value KPI sums, and an imported budget is not a listed price —
     // putting it there would invent a number.
@@ -185,7 +196,7 @@ export function contactToPipelineCard(contact = {}, myRole = "owner") {
     lastMessage: requirements.notes || "",
     createdAt: contact.created_at || null,
     lastActivityAt: contact.updated_at || contact.created_at || null,
-    private_notes: "",
+    private_notes: requirements.notes || "",
     source: contact.source || IMPORT_SOURCE,
     isImportedContact: true,
   };

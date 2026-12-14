@@ -26,7 +26,7 @@ describe("A-201 Platform Tour & Guidebook 101 Architecture", () => {
   it("ensures PlatformTheaterPlayer renders HUD telemetry and obsidian stage", () => {
     expect(PLAYER_SOURCE).toContain("{activeClip.telemetry}");
     expect(PLAYER_SOURCE).toContain("aspect-video");
-    expect(PLAYER_SOURCE).toContain("border-accent");
+    expect(PLAYER_SOURCE).toContain("border-gold-accent");
     expect(PLAYER_SOURCE).toContain("allowFullScreen");
     expect(PLAYER_SOURCE).toContain("Technical topics");
   });
@@ -61,9 +61,8 @@ describe("A-201 Platform Tour & Guidebook 101 Architecture", () => {
     expect(vanitySource).toContain("@/app/layer/mantle/tour/page");
   });
 
-  it("verifies Global Footer links to Platform Tour & Guide under Company column", () => {
-    expect(FOOTER_SOURCE).toMatch(/href[:=]\s*["']\/platform-tour["']/);
-    expect(FOOTER_SOURCE).toContain("Platform Tour & Guide");
+  it("links How It Works in the global footer to the platform tour", () => {
+    expect(FOOTER_SOURCE).toMatch(/label:\s*["']How It Works["'],\s*href:\s*["']\/platform-tour["']/);
   });
 
   it("verifies Layer 05 MantleArchive links to Chapter 05 Platform Tour", () => {

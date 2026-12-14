@@ -1,38 +1,38 @@
 "use client";
 
 import { useMemo } from "react";
+import { Eye } from "lucide-react";
 import {
   getWeekDays,
+  addDays,
+  eventsInRange,
   WEEKDAY_LABELS,
   isToday,
-  isSameDay,
   formatTime,
+  formatDayHeading,
   fromDateTimeInputs,
   toDateInputValue,
 } from "@/lib/calendar/calendarDates";
 import { eventStyle } from "./EventChip";
+import useCalendarCells from "./useCalendarCells";
 
 const HOUR_HEIGHT = 48; // px per hour
 const DAY_START_HOUR = 6; // scroll the grid to a sensible starting hour
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
+const HOUR_LABELS = HOURS.map(hour => formatTime(new Date(2000, 0, 1, hour)));
 
 // Split a day's events into all-day (multi-day/all-day) vs timed.
 function splitDayEvents(events, day) {
-  const dayStart = new Date(day);
-  dayStart.setHours(0, 0, 0, 0);
-  const dayEnd = new Date(day);
-  dayEnd.setHours(23, 59, 59, 999);
-
-  const overlapping = events.filter((e) => {
-    const s = new Date(e.startsAt).getTime();
-    const en = new Date(e.endsAt || e.startsAt).getTime();
-    return s <= dayEnd.getTime() && en >= dayStart.getTime();
-  });
-
-  const allDay = overlapping.filter(
-    (e) => e.allDay || !isSameDay(e.startsAt, e.endsAt || e.startsAt)
-  );
-  const timed = overlapping.filter((e) => !allDay.includes(e));
+  const tomorrow = addDays(day, 1);
+  const allDay = [];
+  const timed = [];
+  for (const event of eventsInRange(events, day, tomorrow)) {
+    if (event.allDay || Date.parse(event.startsAt) < day.getTime() || Date.parse(event.endsAt) > tomorrow.getTime()) {
+      allDay.push(event);
+    } else {
+      timed.push(event);
+    }
+  }
   return { allDay, timed };
 }
 
@@ -61,6 +61,7 @@ function assignLanes(events) {
  */
 export default function WeekView({ viewDate, events, onSelectEvent, onSelectSlot }) {
   const days = useMemo(() => getWeekDays(viewDate), [viewDate]);
+  const { gridRef, cellProps } = useCalendarCells(24, 9 * 7 + viewDate.getDay());
   const now = new Date();
 
   return (
@@ -102,7 +103,7 @@ export default function WeekView({ viewDate, events, onSelectEvent, onSelectSlot
                   onClick={() => onSelectEvent(ev)}
                   className={`w-full truncate text-left px-1 rounded border text-[12px] ${eventStyle(ev)}`}
                 >
-                  {ev.kind === "viewing" ? "👁 " : ""}
+                  {ev.kind === "viewing" && <Eye size={11} className="inline shrink-0 mr-1" aria-hidden="true" />}
                   {ev.title}
                 </button>
               ))}
@@ -113,7 +114,7 @@ export default function WeekView({ viewDate, events, onSelectEvent, onSelectSlot
 
       {/* Scrollable time grid */}
       <div
-        className="flex-1 min-h-0 overflow-y-auto"
+        className="flex-1 min-h-0 max-h-[70vh] overflow-y-auto"
         ref={(el) => {
           if (el && el.dataset.scrolled !== "1") {
             el.scrollTop = DAY_START_HOUR * HOUR_HEIGHT;
@@ -121,7 +122,7 @@ export default function WeekView({ viewDate, events, onSelectEvent, onSelectSlot
           }
         }}
       >
-        <div className="grid relative" style={{ gridTemplateColumns: "3.5rem repeat(7, 1fr)" }}>
+        <div ref={gridRef} role="group" aria-label="Calendar hours. Use the arrow keys to choose a day and time." className="grid relative" style={{ gridTemplateColumns: "3.5rem repeat(7, 1fr)" }}>
           {/* Hour labels */}
           <div className="relative">
             {HOURS.map((h) => (
@@ -130,13 +131,14 @@ export default function WeekView({ viewDate, events, onSelectEvent, onSelectSlot
                 style={{ height: HOUR_HEIGHT }}
                 className="text-[12px] font-mono text-text-muted text-right pr-1 -translate-y-2"
               >
-                {h === 0 ? "" : formatTime(new Date(2000, 0, 1, h))}
+                {h === 0 ? "" : HOUR_LABELS[h]}
               </div>
             ))}
           </div>
 
           {/* Day columns */}
-          {days.map((day) => {
+          {days.map((day, dayIndex) => {
+            const dayLabel = formatDayHeading(day);
             const { timed } = splitDayEvents(events, day);
             const { placed, laneCount } = assignLanes(timed);
             const showNow = isToday(day);
@@ -152,10 +154,12 @@ export default function WeekView({ viewDate, events, onSelectEvent, onSelectSlot
                 {HOURS.map((h) => (
                   <button
                     key={h}
+                    {...cellProps(h * 7 + dayIndex)}
                     type="button"
+                    aria-label={`New event on ${dayLabel} at ${HOUR_LABELS[h]}`}
                     onClick={() => onSelectSlot(fromDateTimeInputs(toDateInputValue(day), `${String(h).padStart(2, "0")}:00`))}
                     style={{ height: HOUR_HEIGHT }}
-                    className="block w-full border-b border-surface-variant/20 hover:bg-surface-variant/20"
+                    className="block w-full border-b border-surface-variant/20 hover:bg-surface-variant/20 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold-accent"
                   />
                 ))}
 

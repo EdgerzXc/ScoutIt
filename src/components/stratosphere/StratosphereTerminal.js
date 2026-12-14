@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import React, { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore, useId } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, Search, Filter, Layers, ListFilter, Compass, Radio, X, Zap, Building2, ChevronDown, Check } from "lucide-react";
@@ -84,6 +84,7 @@ export default function StratosphereTerminal({
   const isMobile = useSyncExternalStore(subscribeToMobile, getIsMobile, getServerIsMobile);
   const mode = params.get("mode");
   const viewMode = resultsOnly ? "SIGNALS" : mode === "map" ? "SPATIAL" : mode === "list" || isMobile ? "SIGNALS" : initialViewMode;
+  const feedHeadingId = useId();
   const [searchQuery, setSearchQuery] = useState(() => params.get("signalQ") || "");
   const activeDistrict = params.get("place") || null;
   const requestedColor = params.get("color");
@@ -428,8 +429,11 @@ export default function StratosphereTerminal({
         {/* SIGNAL DOSSIER FEED (36% in Split mode, Centered in Feed mode) */}
         <section
           className="st-dossier-pane"
-          aria-label={viewMode === "SPATIAL" ? "Signal Dossiers for active sector" : "All Community Signal Dossiers"}
+          aria-labelledby={feedHeadingId}
         >
+          <h2 id={feedHeadingId} className="sr-only">
+            {viewMode === "SPATIAL" ? "Signal Dossiers for active sector" : "All Community Signal Dossiers"}
+          </h2>
           {/* Telemetry Header & Two-Sided Market Switcher */}
           <div className="st-dossier-header">
             {showCounts && <div className="st-telemetry-row">
@@ -524,13 +528,13 @@ export default function StratosphereTerminal({
               <p className="st-feed-status" role="status">Loading signals…</p>
             ) : feedState === "unavailable" && filteredSignals.length === 0 ? (
               <div className="st-empty-state">
-                <h4 className="st-empty-title">Community posts are unavailable</h4>
+                <h3 className="st-empty-title">Community posts are unavailable</h3>
                 <button type="button" className="st-empty-reset-btn" onClick={onRetryFeed}>Retry</button>
               </div>
             ) : filteredSignals.length === 0 ? (
               <div className="st-empty-state">
                 <Compass size={28} className="st-empty-icon" aria-hidden="true" />
-                <h4 className="st-empty-title">No matching signals</h4>
+                <h3 className="st-empty-title">No matching signals</h3>
                 <p className="st-empty-desc">
                   {marketRole !== "all"
                     ? "Try all signals or another district."

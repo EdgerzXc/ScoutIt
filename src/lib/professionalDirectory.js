@@ -7,8 +7,8 @@ export const PROFESSIONAL_CATEGORIES = Object.freeze({
     key: "broker",
     source: "airtable",
     eyebrow: "Layer 04.1 · Property advisory",
-    title: "Verified Advisors",
-    description: "Advisor profiles with named credentials.",
+    title: "Property Advisors",
+    description: "Credential details appear when available.",
     emptyTitle: "No public advisors yet",
     emptyCopy: "Approved advisor profiles will appear here when their public evidence is ready.",
     actionLabel: "View advisor",
@@ -84,8 +84,9 @@ export function normalizeAirtableBroker(broker) {
   const id = String(broker?.id || "").trim();
   const name = String(broker?.name || "").trim();
   if (!id || !name) return null;
-  const credentials = broker.licenseVerified
-    ? [{ label: "PRC verified", detail: broker.license || "Credential checked by ScoutIt", source: "Airtable · License_Verified" }]
+  const isExample = broker.isExample === true;
+  const credentials = !isExample && broker.licenseVerified === true
+    ? [{ label: "PRC check on file", detail: "See the profile for current status", source: "ScoutIt directory record" }]
     : [];
   return {
     key: `airtable:broker:${id}`,
@@ -104,9 +105,16 @@ export function normalizeAirtableBroker(broker) {
     experience: [],
     availability: null,
     activity: null,
-    isExample: broker.isExample === true,
+    isExample,
     isPilot: false,
   };
+}
+
+export function advisorDirectoryDescription(records) {
+  const examples = records.filter((record) => record.isExample).length;
+  if (examples === 0) return PROFESSIONAL_CATEGORIES.broker.description;
+  if (examples === records.length) return "This directory contains example profiles for testing.";
+  return "Example profiles are labeled. Credential details appear when available.";
 }
 
 export function normalizeSupabaseProfessional(profile, category) {

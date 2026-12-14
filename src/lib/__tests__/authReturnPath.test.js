@@ -7,12 +7,14 @@ describe("private auth return paths", () => {
     expect(normalizePrivateReturnPath("/admin")).toBe("/admin");
   });
 
-  // A-146: settings and wishlist are auth-gated app surfaces too — a deep
-  // link there must survive the login stub, same-origin only, same as above.
-  it("preserves settings and wishlist deep links", () => {
+  it("preserves settings, wishlist, and workspace-adjacent portal deep links", () => {
     expect(normalizePrivateReturnPath("/settings")).toBe("/settings");
     expect(normalizePrivateReturnPath("/wishlist")).toBe("/wishlist");
     expect(normalizePrivateReturnPath("/settings?tab=privacy")).toBe("/settings?tab=privacy");
+    expect(normalizePrivateReturnPath("/brokers/portal")).toBe("/brokers/portal");
+    expect(normalizePrivateReturnPath("/off-market?slug=one-ecom")).toBe("/off-market?slug=one-ecom");
+    expect(normalizePrivateReturnPath("/profile")).toBe("/profile");
+    expect(normalizePrivateReturnPath("/stratosphere?action=post")).toBe("/stratosphere?action=post");
   });
 
   it.each([

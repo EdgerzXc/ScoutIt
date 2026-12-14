@@ -43,6 +43,8 @@
 //     "Verified" nobody had earned.
 // ═══════════════════════════════════════════════════════════════
 
+import { distanceKm } from "./geo";
+
 /** What every surface says when a measurement is missing. A stated absence,
  *  never a number that looks computed. */
 export const COMPLETENESS_UNKNOWN_LABEL = "Not recorded";
@@ -68,6 +70,31 @@ export function ownerTenureLabel(accountAge) {
   return accountAge || COMPLETENESS_UNKNOWN_LABEL;
 }
 
+export function catalogueInRadius(catalogue, { radiusKm, centerLng, centerLat }) {
+  return catalogue.filter(({ coordinates }) => {
+    const point = coordinates?.match(/^POINT\(([^ ]+) ([^)]+)\)$/);
+    return point && distanceKm(centerLat, centerLng, Number(point[2]), Number(point[1])) <= radiusKm;
+  });
+}
+
+export function selectBrokerFeedTargets(listings, brokerPitches, userId) {
+  const excludedSlugs = new Set(brokerPitches.map(({ propertySlug }) => propertySlug).filter(Boolean));
+  const pitchedIds = new Set(brokerPitches.map(({ listingId }) => listingId));
+  for (const listing of listings) {
+    if (listing.ownerId !== userId) continue;
+    const slug = listing.canonicalSlug || listing.slug;
+    if (slug) excludedSlugs.add(slug);
+  }
+
+  return listings.filter((listing) => {
+    if (listing.ownerId !== "scoutit-cms" || !listing.slug || pitchedIds.has(listing.id) || excludedSlugs.has(listing.slug)) {
+      return false;
+    }
+    excludedSlugs.add(listing.slug);
+    return true;
+  });
+}
+
 /** Map one `/api/cms` catalogue property into the dashboard listing shape. */
 export function mapCatalogueListing(p) {
   return {
@@ -89,6 +116,10 @@ export function mapCatalogueListing(p) {
     price: null,
     tenure: p.tenure || null,
     listed_price: p.listed_price || null,
+    floor_sqm: p.floor_sqm ?? null,
+    beds: p.beds ?? null,
+    baths: p.baths ?? null,
+    seating_capacity: p.seating_capacity ?? null,
     workstations: p.workstations || null,
     rooms: p.rooms || null,
     // Read from the record: `fetchProperties` admits only rows where

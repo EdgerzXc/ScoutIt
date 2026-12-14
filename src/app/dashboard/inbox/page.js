@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
-import { motion, useReducedMotion } from "framer-motion";
-import { bucketOfDeal, isDeletedDeal } from "@/lib/deals/dealStatus";
+import { Suspense, useEffect, useState, useCallback, useRef } from "react";
+import { useSearchParams } from "next/navigation";
+import { bucketOfDeal, isDeletedDeal, isOutgoingBrokerPitch } from "@/lib/deals/dealStatus";
 import { loadDeals as fetchSharedDeals } from "@/lib/deals/dealsClient";
-import { readDealIdFromSearch } from "@/lib/deals/dealThreadLink";
+import { DEAL_THREAD_PARAM, readDealIdFromSearch } from "@/lib/deals/dealThreadLink";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import DeckPanel from "@/components/dashboard/DeckPanel";
 import { deckNeighbors, isPipelineRole } from "@/lib/workspaceDeck";
@@ -13,9 +13,10 @@ import WorkspaceCommandBar from "@/components/dashboard/WorkspaceCommandBar";
 import { getSession, getUser } from "@/lib/authClient";
 import { readDevelopmentMockUser } from "@/lib/developmentMock";
 import VerifiedWorkspaceBoundary from "@/components/auth/VerifiedWorkspaceBoundary";
+import { getHeldRoles } from "@/lib/dashboardModes";
 import { DashboardProvider, useDashboard } from "@/context/DashboardContext";
-import { MessageSquareText, ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { MessageSquareText, ArrowLeft, Search, X, ChevronDown } from "lucide-react";
+import styles from "./inbox.module.css";
 
 // Real Supabase session first; an explicit localhost E2E fixture may provide
 // read-only mock identity when the browser suite enables its public test flag.
@@ -37,21 +38,31 @@ async function resolveAuth() {
 // mock shape) expects snake_case -- map here rather than touching ChatBox's
 // internals more than necessary.
 function toChatBoxDeal(d) {
+  const otherParty = d.otherParty || d.other_party || "Verified User";
+  const propertyTitle = d.propertyTitle || d.property_title || "Untitled Property";
   return {
     id: d.id,
-    property_title: d.propertyTitle || d.property_title || "Untitled Property",
+    propertyId: d.propertyId || d.property_id || null,
+    propertyTitle,
+    property_title: propertyTitle,
     propertySlug: d.propertySlug || d.property_slug || null,
     propertyPrice: d.propertyPrice ?? d.property_price ?? null,
     status: d.status,
-    other_party: d.otherParty || d.other_party || "Verified User",
+    otherParty,
+    other_party: otherParty,
     // Role label only -- this is what a recipient sees instead of a name while
     // the request is still pending (§38.3: intent and tier, not identity).
     otherPartyRole: d.otherPartyRole || d.other_party_role || null,
     otherPartyId: d.otherPartyId ?? d.other_party_id ?? null,
     identityRevealed: d.identityRevealed === true,
     otherPartyTrust: d.otherPartyTrust ?? d.other_party_trust ?? null,
+    lastMessage: d.lastMessage || d.last_message || d.pitch_message || "",
     last_message: d.lastMessage || d.last_message || d.pitch_message || "",
     pitch_message: d.pitch_message || d.pitchMessage || "",
+    private_notes: d.private_notes ?? d.privateNotes ?? "",
+    handshakeState: d.handshakeState || d.handshake_state || null,
+    contactRevealed: d.contactRevealed === true,
+    other_party_contact: d.other_party_contact || d.otherPartyContact || null,
     myRole: d.myRole || d.my_role || "buyer",
     targetRole: d.targetRole || d.target_role || null,
     sourceLayer: d.sourceLayer || d.source_layer || null,
@@ -151,6 +162,8 @@ const DEMO_DEALS = [
 
 function formatDealLensLabel(deal) {
   if (!deal) return null;
+  if (isOutgoingBrokerPitch(deal)) return "YOUR BROKER PITCH";
+  if (deal.status === "invited" && deal.myRole === "owner") return "YOUR INVITATION";
   const rawBadge = deal.intentBadge;
   if (rawBadge) {
     if (rawBadge === "FOR OWNER · PROPERTY INQUIRY") return "PROPERTY · REQUIRES OWNER";
@@ -175,17 +188,74 @@ function formatDealLensLabel(deal) {
   return rawRole ? `REQUIRES ${rawRole.toUpperCase()}` : null;
 }
 
+function dealLensKey(deal) {
+  if (!deal) return null;
+  const badge = String(deal.intentBadge || "").toUpperCase();
+  const rawRole = String(deal.myRole || "").trim().toLowerCase();
+  if (rawRole === "owner" || badge.includes("OWNER")) return "owner";
+  if (rawRole === "operator" || badge.includes("OPERATOR")) return "operator";
+  if (rawRole === "broker" || rawRole === "salesperson" || badge.includes("BROKER")) return "broker";
+  if (
+    rawRole === "photographer" ||
+    rawRole === "designer" ||
+    rawRole === "researcher" ||
+    rawRole === "provider" ||
+    badge.includes("LAYER 4") ||
+    badge.includes("PHOTOGRAPHER") ||
+    badge.includes("DESIGNER") ||
+    badge.includes("RESEARCHER") ||
+    badge.includes("CREATOR")
+  ) {
+    return "creator";
+  }
+  if (
+    rawRole === "buyer" ||
+    rawRole === "seeker" ||
+    badge.includes("SEEKER") ||
+    badge.includes("YOUR PROPERTY INQUIRY")
+  ) {
+    return "seeker";
+  }
+  return null;
+}
+
+const LENS_OPTIONS = [
+  { id: "owner", label: "Owner" },
+  { id: "operator", label: "Operator" },
+  { id: "broker", label: "Broker" },
+  { id: "creator", label: "Creator" },
+  { id: "seeker", label: "Seeker" },
+];
+
+function useReducedMotion() {
+  const [reduceMotion, setReduceMotion] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setReduceMotion(mq.matches);
+    const onChange = () => setReduceMotion(mq.matches);
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
+  return reduceMotion;
+}
+
 function InboxInner() {
   const reduceMotion = useReducedMotion();
-  const { currentUser } = useDashboard();
+  const { currentUser, updatePitchStatus } = useDashboard();
   // A-205 Workspace Deck: the Inbox sits right of Workspace for every role;
   // pipeline roles additionally reach Calendar one swipe further left.
-  const deckNav = deckNeighbors("inbox", isPipelineRole(currentUser?.active_roles) ? "owner" : "buyer");
+  const deckMode = isPipelineRole(getHeldRoles(currentUser)) ? "owner" : "buyer";
+  const deckNav = deckNeighbors("inbox", deckMode);
   const [deals, setDeals] = useState([]);
-  const [selectedDealId, setSelectedDealId] = useState(null);
+  const selectedRow = useRef(null);
+  const backToLeads = useRef(null);
   const [inboxTab, setInboxTab] = useState("active");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [lensFilter, setLensFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [actionError, setActionError] = useState(null);
 
   const loadDeals = useCallback(async () => {
     setLoading(true);
@@ -200,8 +270,8 @@ function InboxInner() {
       console.error("Failed to load deals", err);
       // Showing invented leads on a network error told the user their inbox
       // was full when we had no idea what was in it. Say we couldn't load it.
-      setDeals(SHOW_DEMO_DEALS ? DEMO_DEALS : []);
-      if (!SHOW_DEMO_DEALS) setError("Couldn't load your conversations. Check your connection and try again.");
+      setDeals([]);
+      setError("Couldn't load your conversations. Check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -211,52 +281,83 @@ function InboxInner() {
     loadDeals();
   }, [loadDeals]);
 
-  // A-111: honour ?dealId= so a card elsewhere in the product can open its
-  // own thread. Read once, after the deals arrive -- the id has to be matched
-  // against a real deal before it can select anything, and the tab has to
-  // follow the deal's bucket or a waiting request deep-links into a list it is
-  // not in and reads as missing.
-  //
-  // `location.search` rather than useSearchParams: this page is one client
-  // tree with no Suspense boundary of its own, and useSearchParams would opt
-  // the route into a boundary requirement to read a parameter that is only
-  // ever needed after an async fetch has already resolved.
-  const deepLinkApplied = useRef(false);
+  const searchParams = useSearchParams();
+  const requestedId = readDealIdFromSearch(searchParams.toString());
+  const match = deals.find((deal) => deal.id === requestedId);
+  const selectedDeal = match && !isDeleted(match.status) ? match : null;
+  const selectedDealId = selectedDeal?.id;
+  const selectedTab = selectedDeal && tabForBucket(bucketOf(selectedDeal));
+  const unavailable = requestedId && !loading && !error && !selectedDeal;
+
   useEffect(() => {
-    if (deepLinkApplied.current || loading || deals.length === 0) return;
-    const requested = readDealIdFromSearch(window.location.search);
-    if (!requested) {
-      deepLinkApplied.current = true;
-      return;
+    if (selectedTab) setInboxTab(selectedTab);
+  }, [selectedDealId, selectedTab]);
+
+  useEffect(() => {
+    if (selectedDealId) {
+      backToLeads.current?.focus({ preventScroll: true });
+    } else {
+      selectedRow.current?.focus();
+      selectedRow.current = null;
     }
-    const match = deals.find((d) => d.id === requested);
-    if (!match || isDeleted(match.status)) {
-      deepLinkApplied.current = true;
-      return;
-    }
-    deepLinkApplied.current = true;
-    setInboxTab(tabForBucket(bucketOf(match)));
-    setSelectedDealId(match.id);
-    if (match.unreadCount > 0) {
-      setDeals((prev) => prev.map((d) => (d.id === match.id ? { ...d, unreadCount: 0 } : d)));
-    }
-  }, [deals, loading]);
+  }, [selectedDealId]);
+
+  function openConversation(id) {
+    if (id === requestedId) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set(DEAL_THREAD_PARAM, id);
+    window.history.pushState(null, "", url);
+  }
+
+  function returnToList(id) {
+    const url = new URL(window.location.href);
+    if (url.pathname !== "/dashboard/inbox" || readDealIdFromSearch(window.location.search) !== id) return;
+    url.searchParams.delete(DEAL_THREAD_PARAM);
+    window.history.replaceState(null, "", url);
+  }
 
   // Sorting per §38.4 -- Universal Deal Inbox connects to one user account.
   // All conversations flow here with clear internal role tags on each thread.
   const visibleDeals = deals.filter((d) => !isDeleted(d.status));
-  const waitingDeals = visibleDeals.filter((d) => bucketOf(d) === "waiting").sort(byDateDesc("created_at"));
-  const activeDeals = visibleDeals.filter((d) => bucketOf(d) === "active").sort(byDateDesc("last_activity_at"));
-  // Oldest first: the one closest to being deleted needs attention most.
-  const archivedDeals = visibleDeals
-    .filter((d) => bucketOf(d) === "archived")
-    .sort((a, b) => new Date(a.pending_clock_reset_at || 0) - new Date(b.pending_clock_reset_at || 0));
-  const declinedDeals = visibleDeals.filter((d) => bucketOf(d) === "closed").sort(byDateDesc("closed_at"));
-  const showingHistory = inboxTab === "archived" || inboxTab === "declined";
+  const presentLenses = LENS_OPTIONS.filter((opt) =>
+    visibleDeals.some((d) => dealLensKey(d) === opt.id)
+  );
+  const effectiveLens =
+    lensFilter !== "all" && presentLenses.some((l) => l.id === lensFilter) ? lensFilter : "all";
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const hasActiveFilter = Boolean(normalizedQuery) || effectiveLens !== "all";
+  const matchesFilter = (deal) => {
+    if (effectiveLens !== "all" && dealLensKey(deal) !== effectiveLens) return false;
+    if (!normalizedQuery) return true;
+    const lensLabel = formatDealLensLabel(deal) || "";
+    return [
+      deal.property_title,
+      deal.other_party,
+      deal.last_message,
+      deal.intentSummary,
+      lensLabel,
+    ].some((field) => field && String(field).toLowerCase().includes(normalizedQuery));
+  };
 
+  const baseActiveDeals = visibleDeals.filter((d) => bucketOf(d) === "active");
   // §38.4: only ACTIVE conversations count as unread. WAITING and CLOSED are
   // status states, not messages -- a badge on them nags about nothing.
-  const activeUnread = activeDeals.reduce((n, d) => n + (d.unreadCount || 0), 0);
+  const activeUnread = baseActiveDeals.reduce((n, d) => n + (d.unreadCount || 0), 0);
+
+  const waitingDeals = visibleDeals
+    .filter((d) => bucketOf(d) === "waiting" && matchesFilter(d))
+    .sort(byDateDesc("created_at"));
+  const activeDeals = baseActiveDeals
+    .filter(matchesFilter)
+    .sort(byDateDesc("last_activity_at"));
+  // Oldest first: the one closest to being deleted needs attention most.
+  const archivedDeals = visibleDeals
+    .filter((d) => bucketOf(d) === "archived" && matchesFilter(d))
+    .sort((a, b) => new Date(a.pending_clock_reset_at || 0) - new Date(b.pending_clock_reset_at || 0));
+  const declinedDeals = visibleDeals
+    .filter((d) => bucketOf(d) === "closed" && matchesFilter(d))
+    .sort(byDateDesc("closed_at"));
+  const showingHistory = inboxTab === "archived" || inboxTab === "declined";
 
   const currentList =
     inboxTab === "waiting"
@@ -267,14 +368,9 @@ function InboxInner() {
       ? declinedDeals
       : activeDeals;
 
-  const selectedDeal = deals.find((d) => d.id === selectedDealId) || null;
-
-  const handleSelectDeal = (deal) => {
-    setSelectedDealId(deal.id);
-    if (deal.unreadCount > 0) {
-      setDeals((prev) => prev.map((d) => (d.id === deal.id ? { ...d, unreadCount: 0 } : d)));
-    }
-  };
+  const handleMessagesRead = useCallback((dealId) => {
+    setDeals((prev) => prev.map((d) => d.id === dealId && d.unreadCount ? { ...d, unreadCount: 0 } : d));
+  }, []);
 
   const patchDealStatus = async (dealId, status) => {
     if (typeof dealId === "string" && dealId.startsWith("demo-")) {
@@ -298,7 +394,7 @@ function InboxInner() {
 
   const handleCloseDeal = (dealId, status = "closed") => {
     setDeals((prev) => prev.map((d) => (d.id === dealId ? { ...d, status, closed_at: new Date().toISOString() } : d)));
-    setSelectedDealId(null);
+    returnToList(dealId);
   };
 
   // WAITING -> ACTIVE. This is the recipient opening the conversation, and is
@@ -311,8 +407,7 @@ function InboxInner() {
       setDeals((prev) => prev.map((d) => (d.id === dealId ? { ...d, status: "accepted" } : d)));
       setInboxTab("active");
     } catch (err) {
-      setError(err.message);
-      setTimeout(() => setError(null), 5000);
+      setActionError(err.message || "Couldn't accept this request.");
     }
   };
 
@@ -322,10 +417,9 @@ function InboxInner() {
     try {
       await patchDealStatus(dealId, "declined");
       setDeals((prev) => prev.map((d) => (d.id === dealId ? { ...d, status: "declined", closed_at: new Date().toISOString() } : d)));
-      setSelectedDealId(null);
+      returnToList(dealId);
     } catch (err) {
-      setError(err.message);
-      setTimeout(() => setError(null), 5000);
+      setActionError(err.message || "Couldn't decline this request.");
     }
   };
 
@@ -334,13 +428,21 @@ function InboxInner() {
   // person who should be able to end an unanswered request is the person who
   // sent it. The recipient can still take as long as they need.
   const handleWithdrawRequest = async (dealId) => {
+    if (selectedDeal?.id !== dealId || selectedDeal.status !== "pending") return;
+    setActionError(null);
     try {
-      await patchDealStatus(dealId, "withdrawn");
+      if (isOutgoingBrokerPitch(selectedDeal)) {
+        if (!await updatePitchStatus(dealId, "withdrawn")) {
+          setActionError("Couldn't withdraw this pitch. Check its status and try again.");
+          return;
+        }
+      } else {
+        await patchDealStatus(dealId, "withdrawn");
+      }
       setDeals((prev) => prev.map((d) => (d.id === dealId ? { ...d, status: "withdrawn", closed_at: new Date().toISOString() } : d)));
-      setSelectedDealId(null);
+      returnToList(dealId);
     } catch (err) {
-      setError(err.message);
-      setTimeout(() => setError(null), 5000);
+      setActionError(err.message || "Couldn't withdraw this request.");
     }
   };
 
@@ -382,8 +484,7 @@ function InboxInner() {
       );
       setInboxTab("waiting");
     } catch (err) {
-      setError(err.message);
-      setTimeout(() => setError(null), 5000);
+      setActionError(err.message || "Couldn't reopen this request.");
     }
   };
 
@@ -396,16 +497,21 @@ function InboxInner() {
 
   const handleAcceptHandshake = (dealId) => {
     setDeals((prev) => prev.map((d) => (d.id === dealId ? { ...d, handshakeState: 'linked', contactRevealed: true } : d)));
+    loadDeals();
   };
+
+  const handleDealUpdate = useCallback((dealId, updates) => {
+    setDeals((prev) => prev.map((d) => (d.id === dealId ? { ...d, ...updates } : d)));
+  }, []);
   return (
-    <DashboardLayout className="pb-0 md:pb-0">
-      <DeckPanel leftHref={deckNav.leftHref} rightHref={deckNav.rightHref}>
+    <DashboardLayout className={`h-dvh !min-h-0 [&>header]:shrink-0 [&>main]:min-h-0 ${selectedDeal ? "max-md:[&>header]:hidden" : ""}`}>
+      <DeckPanel className={styles.panel} leftHref={deckNav.leftHref} rightHref={deckNav.rightHref}>
       {/* Mobile: single-column master/detail — show the list, then swap to the
           chat when a lead is picked (with a Back button). Side-by-side from md up. */}
       {/* dvh, not vh: on mobile Safari/Chrome, 100vh is the height WITHOUT the
           browser chrome, so the composer sat under the address bar and the
           user had to scroll the page to reach Send. */}
-      <div className="relative flex h-[calc(100dvh-64px)] flex-col overflow-hidden bg-background md:h-[calc(100vh-64px)] md:flex-row">
+      <div className="relative flex h-full flex-col overflow-hidden bg-background md:flex-row">
 
         <div
           aria-hidden="true"
@@ -414,25 +520,53 @@ function InboxInner() {
         />
 
         {/* Left Sidebar - Deal List */}
-        <div className={`relative z-10 w-full min-h-0 border-r border-surface-variant flex-col bg-background/85 backdrop-blur-xl md:w-[38%] xl:w-[34%] ${selectedDeal ? "hidden md:flex" : "flex"}`}>
-          <div className="shrink-0 border-b border-surface-variant p-4 sm:p-5">
-            <div className="flex items-center gap-3.5 mb-2">
-              <Link
-                href="/dashboard"
-                className="min-h-11 min-w-11 inline-flex items-center justify-center p-2 border border-surface-variant rounded-full text-text-secondary hover:text-on-surface hover:border-gold-accent/50 transition shrink-0"
-                title="Back to Workspace"
-                aria-label="Back to Workspace"
-              >
-                <ArrowLeft size={20} />
-              </Link>
-              <div>
+        <div className={`${styles.sidebar} relative z-10 h-full w-full min-h-0 min-w-0 border-r border-surface-variant flex-col bg-background/85 backdrop-blur-xl md:w-[38%] xl:w-[34%] ${selectedDeal ? "hidden md:flex" : "flex"}`}>
+          <div className="shrink-0 border-b border-surface-variant p-3 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-baseline gap-2">
                 <h1 className="font-headline-editorial text-3xl text-on-surface leading-tight">Inbox</h1>
                 {activeUnread > 0 && <p className="text-sm text-gold-accent">{activeUnread} unread</p>}
               </div>
+              {presentLenses.length >= 2 && (
+                <div className="relative">
+                  <select
+                    aria-label="Filter conversations by lens"
+                    value={effectiveLens}
+                    onChange={(event) => setLensFilter(event.target.value)}
+                    className="!min-h-11 !appearance-none !rounded-lg !bg-surface !bg-none !py-2 !pl-3 !pr-8 !font-mono !text-xs uppercase tracking-wider text-on-surface"
+                  >
+                    <option value="all">All roles</option>
+                    {presentLenses.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                  </select>
+                  <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-gold-accent" />
+                </div>
+              )}
             </div>
-            <WorkspaceCommandBar active="inbox" badges={{ inbox: activeUnread }} mode={isPipelineRole(currentUser?.active_roles) ? "owner" : "buyer"} className="mt-4" />
+            <WorkspaceCommandBar active="inbox" badges={{ inbox: activeUnread }} mode={deckMode} className="mt-2" />
 
-            <div role="group" aria-label="Inbox view" className="grid grid-cols-3 gap-1 mt-4 p-1 bg-surface rounded-lg border border-gold-accent/20">
+            <div className="relative mt-3">
+              <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-text-secondary" />
+              <input
+                type="search"
+                aria-label="Search conversations"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search conversations"
+                className="w-full min-h-11 rounded-lg border border-surface-variant bg-surface !pl-10 !pr-11 !py-2 text-base md:text-sm text-on-surface placeholder:text-text-muted focus:border-gold-accent focus:outline-none transition-colors [&::-webkit-search-cancel-button]:appearance-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 inline-flex items-center justify-center rounded-md text-text-secondary hover:text-on-surface transition-colors"
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            <div role="group" aria-label="Inbox view" className="grid grid-cols-3 gap-1 mt-3 p-1 bg-surface rounded-lg border border-gold-accent/20">
               {[
                 { id: "active", label: "ACTIVE", count: activeDeals.length },
                 { id: "waiting", label: "WAITING", count: waitingDeals.length },
@@ -451,7 +585,7 @@ function InboxInner() {
                         : "text-text-secondary hover:text-on-surface hover:bg-surface-variant/50 border border-transparent"
                     }`}
                   >
-                    {tab.label} ({tab.count})
+                    {tab.label}{!loading && !error && ` (${tab.count})`}
                   </button>
                 );
               })}
@@ -469,14 +603,30 @@ function InboxInner() {
                     onClick={() => setInboxTab(id)}
                     className={`min-h-11 rounded-md border px-2 font-mono text-xs uppercase ${inboxTab === id ? "border-gold-accent/50 text-gold-bright" : "border-surface-variant text-text-secondary"}`}
                   >
-                    {label} ({count})
+                    {label}{!loading && !error && ` (${count})`}
                   </button>
                 ))}
               </div>
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto">
+          <div className={`${styles.results} flex-1 overflow-y-auto`}>
+            {actionError && (
+              <div role="alert" className="flex items-center justify-between gap-2 border-b border-error/40 bg-error/10 px-4 py-2 text-xs text-error">
+                <span>{actionError}</span>
+                <button type="button" onClick={() => setActionError(null)} className="min-h-11 shrink-0 font-mono uppercase tracking-wider text-on-surface hover:text-gold-accent">
+                  Dismiss
+                </button>
+              </div>
+            )}
+            {unavailable && (
+              <div role="status" className="border-b border-surface-variant px-4 py-2 text-sm text-text-secondary">
+                This conversation is unavailable.
+                <button type="button" onClick={() => returnToList(requestedId)} className="ml-2 min-h-11 font-mono text-xs uppercase tracking-wider text-gold-accent">
+                  Dismiss
+                </button>
+              </div>
+            )}
             {loading ? (
               <div className="p-4 space-y-3" aria-busy="true" aria-label="Loading conversations">
                 {[1, 2, 3, 4].map((n) => (
@@ -490,45 +640,71 @@ function InboxInner() {
                 ))}
               </div>
             ) : error && currentList.length === 0 ? (
-              <div className="p-6 text-error text-sm">{error}</div>
+              <div className="p-6 text-sm">
+                <p role="alert" className="text-text-primary">{error}</p>
+                <button type="button" onClick={loadDeals} className="min-h-11 font-mono text-xs uppercase tracking-wider text-gold-accent hover:text-gold-bright">
+                  Retry inbox
+                </button>
+              </div>
             ) : currentList.length === 0 ? (
-              <div className="p-6 text-text-secondary text-xs font-mono uppercase tracking-wider">
-                {inboxTab === "waiting"
-                  ? "No pending Connect requests."
-                  : inboxTab === "archived"
-                  ? "Nothing archived. Requests move here after 7 days unanswered; they stay acceptable."
-                  : inboxTab === "declined"
-                  ? "Nothing closed yet."
-                  : "No active conversations."}
+              <div className="p-6 text-text-secondary text-xs font-mono uppercase tracking-wider space-y-3">
+                {hasActiveFilter ? (
+                  <>
+                    <p>No conversations match your current filter.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery("");
+                        setLensFilter("all");
+                      }}
+                      className="min-h-11 rounded-md border border-gold-accent/40 bg-gold-accent/10 px-4 py-2 font-mono text-xs uppercase tracking-wider text-gold-accent hover:bg-gold-accent/20 transition-colors"
+                    >
+                      Clear filters
+                    </button>
+                  </>
+                ) : inboxTab === "waiting" ? (
+                  "No pending Connect requests."
+                ) : inboxTab === "archived" ? (
+                  "Nothing archived. Requests move here after 7 days unanswered; they stay acceptable."
+                ) : inboxTab === "declined" ? (
+                  "Nothing closed yet."
+                ) : (
+                  "No active conversations."
+                )}
               </div>
             ) : (
-              currentList.map((deal, index) => (
-                <motion.div
+              currentList.map((deal) => (
+                <div
                   key={deal.id}
-                  initial={reduceMotion ? false : { opacity: 0, x: -10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: reduceMotion ? 0 : 0.3, delay: reduceMotion ? 0 : index * 0.05 }}
-                  onClick={() => handleSelectDeal(deal)}
-                  className={`min-h-20 cursor-pointer border-b border-surface-variant p-4 transition-all duration-300 ease-out ${selectedDealId === deal.id ? 'border-l-2 border-l-gold-accent bg-surface-variant/80' : 'border-l-2 border-l-transparent hover:bg-surface-variant/40 active:bg-surface-variant/60'}`}
+                  className={`relative min-h-20 cursor-pointer border-b border-surface-variant p-4 focus-within:ring-1 focus-within:ring-inset focus-within:ring-gold-accent ${reduceMotion ? "" : "transition-all duration-300 ease-out"} ${selectedDealId === deal.id ? 'border-l-2 border-l-gold-accent bg-surface-variant/80' : 'border-l-2 border-l-transparent hover:bg-surface-variant/40 active:bg-surface-variant/60'}`}
                 >
                   <div className="flex justify-between items-start mb-1 gap-2">
                     {/* A-096: h2, not h3 — the page outline is H1 Inbox, and
                         the empty-state heading is already h2. Level only;
                         styling untouched. */}
                     <h2 className="font-working-title text-sm text-on-surface truncate pr-2">
-                      {deal.property_title}
+                      <button
+                        type="button"
+                        aria-current={selectedDealId === deal.id ? "true" : undefined}
+                        aria-label={`${deal.property_title}, ${deal.other_party}${deal.unreadCount && bucketOf(deal) === "active" ? `, ${deal.unreadCount} unread` : ""}`}
+                        className="block max-w-full truncate text-left after:absolute after:inset-0 focus:outline-none"
+                        onClick={(event) => {
+                          selectedRow.current = event.currentTarget;
+                          openConversation(deal.id);
+                        }}
+                      >
+                        {deal.property_title}
+                      </button>
                     </h2>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {/* Unread pips only in ACTIVE (§38.4). A pulsing badge on
                           a declined thread is a notification for nothing. */}
                       {deal.unreadCount > 0 && bucketOf(deal) === "active" && (
-                        <motion.span 
-                          className="min-w-[18px] h-[18px] px-1 rounded-full bg-gold-accent text-background text-[12px] font-bold font-mono flex items-center justify-center"
-                          animate={reduceMotion ? undefined : { opacity: [0.75, 1, 0.75], scale: [1, 1.06, 1] }}
-                          transition={reduceMotion ? undefined : { repeat: Infinity, duration: 2.4, ease: "easeInOut" }}
+                        <span
+                          className="min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)] text-[12px] font-bold font-mono flex items-center justify-center"
                         >
                           {deal.unreadCount}
-                        </motion.span>
+                        </span>
                       )}
                       {bucketOf(deal) === "archived" ? (
                         <span className="px-2 py-0.5 rounded bg-surface-variant/60 text-text-secondary border border-surface-variant text-[12px] font-mono uppercase tracking-wider whitespace-nowrap">
@@ -580,37 +756,33 @@ function InboxInner() {
                     </p>
                   )}
                   <p className="text-xs text-text-secondary truncate">{deal.last_message}</p>
-                </motion.div>
+                </div>
               ))
             )}
           </div>
         </div>
 
         {/* Right Content - ChatBox */}
-        <div className={`relative z-10 w-full min-h-0 flex-col bg-background/70 md:w-[62%] xl:w-[66%] ${selectedDeal ? "flex" : "hidden md:flex"}`}>
-          {selectedDeal && (
-            <div className="md:hidden flex items-center justify-between border-b border-surface-variant px-4 py-1 bg-surface/40 shrink-0">
-              <button
-                onClick={() => setSelectedDealId(null)}
-                className="flex items-center gap-2 text-sm font-working-title text-gold-accent min-h-11 py-2 text-left"
-              >
-                ← Back to leads
-              </button>
-              <Link
-                href="/dashboard"
-                className="flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-wider text-text-secondary hover:text-gold-accent min-h-11 py-2 px-2"
-                title="Back to Workspace"
-              >
-                <ArrowLeft size={14} className="text-gold-accent" />
-                <span>Workspace</span>
-              </Link>
-            </div>
-          )}
+        <div className={`relative z-10 h-full w-full min-h-0 flex-col bg-background/70 md:w-[62%] xl:w-[66%] ${selectedDeal ? "flex" : "hidden md:flex"}`}>
+          {selectedDeal && <h1 className="sr-only md:hidden">Inbox</h1>}
           {selectedDeal ? (
             <ChatBox
               key={selectedDeal.id}
               deal={selectedDeal}
+              backButton={
+                <button
+                  ref={backToLeads}
+                  type="button"
+                  aria-label="Back to leads"
+                  onClick={() => returnToList(selectedDeal.id)}
+                  className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-gold-accent hover:bg-surface-variant md:hidden"
+                >
+                  <ArrowLeft size={21} aria-hidden="true" />
+                </button>
+              }
+              onMessagesRead={handleMessagesRead}
               onCloseDeal={handleCloseDeal}
+              onDealUpdate={handleDealUpdate}
               onOfferHandshake={() => handleOfferHandshake(selectedDeal.id)}
               onAcceptHandshake={() => handleAcceptHandshake(selectedDeal.id)}
               onAcceptRequest={handleAcceptRequest}
@@ -642,7 +814,9 @@ export default function InboxPage() {
   return (
     <DashboardProvider>
       <VerifiedWorkspaceBoundary>
-        <InboxInner />
+        <Suspense fallback={<p role="status">Loading inbox…</p>}>
+          <InboxInner />
+        </Suspense>
       </VerifiedWorkspaceBoundary>
     </DashboardProvider>
   );

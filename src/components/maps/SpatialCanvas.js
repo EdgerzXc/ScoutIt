@@ -14,6 +14,7 @@ import { transitLens } from "@/components/maps/lenses/transit";
 import { isWebglSupported } from "@/lib/webglCheck";
 import MapFallback2D from "@/components/ui/MapFallback2D";
 import { resolveVectorBasemap } from "@/components/maps/basemapVector";
+import { useModalDialog } from "@/components/ui/useModalDialog";
 
 // Registry of available lenses
 const LENS_LABELS = {
@@ -131,6 +132,12 @@ export default function SpatialCanvas({
   const [hudExpanded, setHudExpanded] = useState(true);
   const [dossierData, setDossierData] = useState(null);
   const [showDossierModal, setShowDossierModal] = useState(false);
+  const dossierDialogRef = useRef(null);
+  const closeDossierModal = useCallback(() => setShowDossierModal(false), []);
+  useModalDialog(dossierDialogRef, {
+    active: Boolean(showDossierModal && dossierData),
+    onClose: closeDossierModal,
+  });
   const [showEntityGraph, setShowEntityGraph] = useState(false);
   const [aiQuery, setAiQuery] = useState("");
   const [aiFilterStatus, setAiFilterStatus] = useState("");
@@ -1308,6 +1315,7 @@ export default function SpatialCanvas({
       {/* Spatial Location Dossier Modal (Button or Right-Click Context Menu) */}
       {showDossierModal && dossierData && (
         <div
+          ref={dossierDialogRef}
           className="scc-panel"
           role="dialog"
           aria-modal="false"
@@ -1336,7 +1344,7 @@ export default function SpatialCanvas({
             }}
           >
             <div>
-              <div className="scc-panel__title">📍 SPATIAL LOCATION DOSSIER</div>
+              <div className="scc-panel__title">SPATIAL LOCATION DOSSIER</div>
               <div style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "2px" }}>
                 Coordinate Telemetry & Environmental Analysis
               </div>
@@ -1344,8 +1352,9 @@ export default function SpatialCanvas({
             <button
               type="button"
               className="scc-chip"
-              onClick={() => setShowDossierModal(false)}
+              onClick={closeDossierModal}
               aria-label="Close dossier"
+              style={{ minWidth: "44px", minHeight: "44px", justifyContent: "center" }}
             >
               ✕
             </button>
@@ -1385,7 +1394,7 @@ export default function SpatialCanvas({
             <div style={{ display: "flex", justifyContent: "space-between", background: "var(--surface, #161616)", padding: "6px 8px", borderRadius: "4px" }}>
               <span style={{ color: "var(--text-secondary)" }}>PEZA Ecozone Status:</span>
               <span style={{ color: dossierData.intel?.peza?.is_accredited ? "var(--green, #4caf7d)" : "var(--text-secondary)", fontWeight: 700 }}>
-                {dossierData.intel?.peza?.is_accredited ? `✅ Accredited (${dossierData.intel.peza.zone_name})` : "Standard Commercial"}
+                {dossierData.intel?.peza?.is_accredited ? `Accredited (${dossierData.intel.peza.zone_name})` : "Standard Commercial"}
               </span>
             </div>
 
@@ -1410,15 +1419,15 @@ export default function SpatialCanvas({
               target="_blank"
               rel="noopener noreferrer"
               className="scc-chip is-active"
-              style={{ width: "100%", justifyContent: "center", textDecoration: "none", whiteSpace: "normal", textAlign: "center" }}
+              style={{ width: "100%", justifyContent: "center", textDecoration: "none", whiteSpace: "normal", textAlign: "center", minHeight: "44px" }}
             >
-              🛰️ OPEN SENTINEL-2 OPTICAL SATELLITE PHOTO (10m)
+              OPEN SENTINEL-2 OPTICAL SATELLITE PHOTO (10m)
             </a>
             <button
               type="button"
-              onClick={() => setShowDossierModal(false)}
+              onClick={closeDossierModal}
               className="scc-chip"
-              style={{ width: "100%", justifyContent: "center" }}
+              style={{ width: "100%", justifyContent: "center", minHeight: "44px" }}
             >
               CLOSE DOSSIER
             </button>

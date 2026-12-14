@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Kanban, MessageSquare, Unlock, ArrowRight, ShieldCheck } from "lucide-react";
+import { Unlock, ArrowRight, ShieldCheck } from "lucide-react";
 import { getSession } from "@/lib/authClient";
+import { readDevelopmentMockUser } from "@/lib/developmentMock";
 import { DashboardProvider, useDashboard } from "@/context/DashboardContext";
 import VerifiedWorkspaceBoundary from "@/components/auth/VerifiedWorkspaceBoundary";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import WorkspaceCommandBar from "@/components/dashboard/WorkspaceCommandBar";
 import { loadDeals } from "@/lib/deals/dealsClient";
+import { isPipelineRole } from "@/lib/workspaceDeck";
 import {
   canAccessDashboardWorkspace,
   getHeldRoles,
@@ -24,74 +26,155 @@ const ROLES = [
 ];
 
 function OpenGateDashboardInner() {
-  const { currentUser } = useDashboard();
+  const { currentUser, authedFetch } = useDashboard();
   const heldRoles = getHeldRoles(currentUser);
+  const lowerHeldRoles = heldRoles.map((r) => String(r || "").trim().toLowerCase());
   const availableRoles = currentUser
     ? ROLES.filter((item) => canAccessDashboardWorkspace(item.id, heldRoles))
     : ROLES;
+  const availableRoleIdsKey = availableRoles.map((r) => r.id).join(",");
+  const hasAvailableRole = availableRoleIdsKey.length > 0;
+
   const [role, setRole] = useState("owner");
-  const [state, setState] = useState({ loading: true, listings: [] });
+  const [state, setState] = useState({ loading: true, listings: [], eligible: false, expiresAt: null });
+  const [loadError, setLoadError] = useState(null);
+  const [toggleError, setToggleError] = useState(null);
   const [deals, setDeals] = useState([]);
+  const [dealsLoading, setDealsLoading] = useState(true);
+  const [dealsError, setDealsError] = useState(false);
   const [busy, setBusy] = useState(null);
+  const fetchVersionRef = useRef(0);
+  const dealsVersionRef = useRef(0);
 
   useEffect(() => {
-    const rolesForUser = currentUser
-      ? ROLES.filter((item) => canAccessDashboardWorkspace(item.id, getHeldRoles(currentUser)))
-      : ROLES;
-    const valid = rolesForUser.map((r) => r.id);
+    const valid = availableRoleIdsKey ? availableRoleIdsKey.split(",") : [];
+    if (valid.length === 0) return;
+
     const persisted = normalizeDashboardMode(getPersistedWorkspaceRole());
     if (persisted && valid.includes(persisted)) {
-      setRole(persisted);
-    } else if (valid.length > 0) {
-      setRole((prev) => {
-        if (valid.includes(prev)) return prev;
-        setPersistedWorkspaceRole(valid[0]);
-        return valid[0];
-      });
+      if (role !== persisted) setRole(persisted);
+      return;
     }
-  }, [currentUser]);
+    if (!valid.includes(role)) {
+      setRole(valid[0]);
+      setPersistedWorkspaceRole(valid[0]);
+    }
+  }, [availableRoleIdsKey, role]);
 
-  async function token() {
+  const resolveAuthContext = useCallback(async () => {
     const {
       data: { session },
     } = await getSession();
-    return session?.access_token || null;
-  }
+    const token = session?.access_token || null;
+    const mockUser =
+      !token && typeof window !== "undefined"
+        ? readDevelopmentMockUser(localStorage, {
+            nodeEnv: process.env.NODE_ENV,
+            hostname: window.location.hostname,
+          })
+        : null;
+    return { token, mockUserId: mockUser?.id || currentUser?.id || null };
+  }, [currentUser?.id]);
 
-  useEffect(() => {
-    let live = true;
-    (async () => {
-      const auth = await token();
-      if (!auth) {
-        if (live) setState({ error: "Sign in to manage Open Gate.", listings: [] });
+  const fetchOpenGateState = useCallback(async () => {
+    if (currentUser && !hasAvailableRole) {
+      setState({ loading: false, listings: [], eligible: false, expiresAt: null });
+      setLoadError(null);
+      return;
+    }
+
+    const version = ++fetchVersionRef.current;
+    setState((prev) => ({ ...prev, loading: true }));
+    setLoadError(null);
+    setToggleError(null);
+
+    try {
+      const { token, mockUserId } = await resolveAuthContext();
+      if (version !== fetchVersionRef.current) return;
+      if (!token && !mockUserId) {
+        setState({ loading: false, listings: [], eligible: false, expiresAt: null });
+        setLoadError("Sign in to manage Open Gate.");
         return;
       }
-      const [response, dealsResult] = await Promise.all([
-        fetch(`/api/dashboard/open-gate?role=${role}`, {
-          headers: { Authorization: `Bearer ${auth}` },
-          cache: "no-store",
-        }),
-        loadDeals({ mockUserId: currentUser?.id || null }).catch(() => []),
-      ]);
-      const data = await response.json();
-      if (live) {
-        setState(response.ok ? data : { error: data.error || "Open Gate unavailable", listings: [] });
-        setDeals(Array.isArray(dealsResult) ? dealsResult : []);
+
+      const response = await authedFetch(`/api/dashboard/open-gate?role=${encodeURIComponent(role)}`, {
+        cache: "no-store",
+      });
+      const data = await response.json().catch(() => ({}));
+      if (version !== fetchVersionRef.current) return;
+
+      if (!response.ok) {
+        setState({ loading: false, listings: [], eligible: false, expiresAt: null });
+        setLoadError(data.error || "Open Gate is unavailable right now.");
+        return;
       }
-    })();
+
+      setState({
+        loading: false,
+        eligible: Boolean(data.eligible),
+        expiresAt: data.expiresAt || null,
+        listings: Array.isArray(data.listings) ? data.listings : [],
+      });
+    } catch {
+      if (version !== fetchVersionRef.current) return;
+      setState({ loading: false, listings: [], eligible: false, expiresAt: null });
+      setLoadError("Could not reach Open Gate. Check your connection and retry.");
+    }
+  }, [authedFetch, currentUser, hasAvailableRole, resolveAuthContext, role]);
+
+  const fetchOpenGateDeals = useCallback(async () => {
+    const version = ++dealsVersionRef.current;
+    setDealsLoading(true);
+    setDealsError(false);
+
+    try {
+      const { token, mockUserId } = await resolveAuthContext();
+      if (version !== dealsVersionRef.current) return;
+      if (!token && !mockUserId) {
+        setDeals([]);
+        setDealsLoading(false);
+        return;
+      }
+      const dealsResult = await loadDeals({ mockUserId: token ? null : mockUserId });
+      if (version !== dealsVersionRef.current) return;
+      setDeals(Array.isArray(dealsResult) ? dealsResult : []);
+    } catch {
+      if (version !== dealsVersionRef.current) return;
+      setDeals([]);
+      setDealsError(true);
+    } finally {
+      if (version === dealsVersionRef.current) {
+        setDealsLoading(false);
+      }
+    }
+  }, [resolveAuthContext]);
+
+  useEffect(() => {
+    fetchOpenGateState();
     return () => {
-      live = false;
+      fetchVersionRef.current += 1;
     };
-  }, [role, currentUser?.id]);
+  }, [fetchOpenGateState]);
+
+  useEffect(() => {
+    fetchOpenGateDeals();
+    return () => {
+      dealsVersionRef.current += 1;
+    };
+  }, [fetchOpenGateDeals]);
 
   async function toggle(listing) {
     const key = `${listing.id}:${listing.unitId || ""}`;
     setBusy(key);
+    setToggleError(null);
     try {
-      const auth = await token();
-      const response = await fetch("/api/dashboard/open-gate", {
+      const { token, mockUserId } = await resolveAuthContext();
+      if (!token && !mockUserId) {
+        throw new Error("Sign in to update Open Gate.");
+      }
+      const response = await authedFetch("/api/dashboard/open-gate", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth}` },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           propertyId: listing.id,
           unitId: listing.unitId,
@@ -99,8 +182,8 @@ function OpenGateDashboardInner() {
           enabled: !listing.enabled,
         }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not update listing");
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Could not update listing gate.");
       setState((previous) => ({
         ...previous,
         listings: previous.listings.map((item) =>
@@ -110,7 +193,7 @@ function OpenGateDashboardInner() {
         ),
       }));
     } catch (error) {
-      setState((previous) => ({ ...previous, error: error.message }));
+      setToggleError(error?.message || "Could not update listing gate.");
     } finally {
       setBusy(null);
     }
@@ -118,6 +201,9 @@ function OpenGateDashboardInner() {
 
   const openGateDeals = deals.filter((d) => Boolean(d?.open_gate_inbound));
   const enabledCount = (state.listings || []).filter((l) => l.enabled).length;
+  const commandBarMode = isPipelineRole(heldRoles)
+    ? (lowerHeldRoles.includes("owner") ? "owner" : "broker")
+    : "buyer";
 
   return (
     <DashboardLayout>
@@ -127,7 +213,7 @@ function OpenGateDashboardInner() {
             <div className="mb-2">
               <Link
                 href="/settings#open-gate"
-                className="inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider text-text-secondary hover:text-gold-accent transition"
+                className="min-h-11 inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider text-text-secondary hover:text-gold-accent transition"
               >
                 <span>← Back to Settings</span>
               </Link>
@@ -139,35 +225,23 @@ function OpenGateDashboardInner() {
               Open Gate lets verified buyers contact you for 0 Connects.
             </p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full md:w-auto shrink-0">
-            <Link
-              href="/dashboard/crm"
-              className="min-h-11 px-4 py-2.5 rounded-xl bg-gold-accent text-background font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 hover:opacity-95 transition"
-            >
-              <Kanban size={14} aria-hidden="true" />
-              <span>CRM ({deals.length})</span>
-            </Link>
-            <Link
-              href="/dashboard/inbox"
-              className="min-h-11 px-4 py-2.5 rounded-xl border border-surface-variant bg-surface-alt hover:border-gold-accent/40 text-on-surface font-mono text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition"
-            >
-              <MessageSquare size={14} aria-hidden="true" />
-              <span>Deal Inbox</span>
-            </Link>
-          </div>
         </div>
 
         <div className="w-full md:max-w-xl">
-          <WorkspaceCommandBar active="workspace" mode={role} />
+          <WorkspaceCommandBar active={null} mode={commandBarMode} />
         </div>
 
         <section aria-label="Open Gate eligibility" className="rounded-xl border border-surface-variant bg-surface/90 p-4">
           <h2 className="font-mono text-xs uppercase tracking-wider text-text-secondary">Eligibility</h2>
           <p className="mt-1 inline-flex items-center gap-2 text-sm font-semibold text-gold-accent">
             <ShieldCheck size={16} className="shrink-0" aria-hidden="true" />
-            {state.loading ? "Checking eligibility…" : state.error ? "Eligibility unavailable" : state.eligible
-              ? (state.expiresAt ? `Active until ${new Date(state.expiresAt).toLocaleDateString()}` : "Active")
-              : "Enterprise required to open a gate"}
+            {state.loading
+              ? "Checking eligibility..."
+              : loadError
+                ? "Eligibility unavailable"
+                : state.eligible
+                  ? (state.expiresAt ? `Active until ${new Date(state.expiresAt).toLocaleDateString()}` : "Active")
+                  : "Enterprise required to open a gate"}
           </p>
           <p className="mt-1 text-xs text-text-secondary">Contact details unlock after you accept an inquiry.</p>
         </section>
@@ -184,7 +258,7 @@ function OpenGateDashboardInner() {
                   onClick={() => {
                     setRole(item.id);
                     setPersistedWorkspaceRole(item.id);
-                    setState({ loading: true, listings: [] });
+                    setToggleError(null);
                   }}
                   aria-pressed={active}
                   className={`min-h-11 rounded-xl border px-4 py-2 font-mono text-xs uppercase tracking-wider transition inline-flex items-center justify-center text-center ${
@@ -205,10 +279,36 @@ function OpenGateDashboardInner() {
           )}
         </div>
 
-        {state.error && (
-          <p role="alert" className="rounded-xl border border-error/40 bg-error/10 p-4 text-sm text-error">
-            {state.error}
-          </p>
+        {loadError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-error/40 bg-error/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <p className="text-sm text-error">{loadError}</p>
+            <button
+              type="button"
+              onClick={fetchOpenGateState}
+              className="min-h-11 px-4 py-2 rounded-xl border border-gold-accent/40 bg-gold-accent text-background font-mono text-xs font-bold uppercase tracking-wider hover:opacity-95 transition shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {toggleError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-error/40 bg-error/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <p className="text-sm text-error">{toggleError}</p>
+            <button
+              type="button"
+              onClick={() => setToggleError(null)}
+              className="min-h-11 px-4 py-2 rounded-xl border border-surface-variant bg-surface-alt text-on-surface font-mono text-xs uppercase tracking-wider hover:border-gold-accent/40 transition shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
         )}
 
         {state.loading ? (
@@ -264,7 +364,7 @@ function OpenGateDashboardInner() {
                 </article>
               );
             })}
-            {state.listings.length === 0 && (
+            {!loadError && state.listings.length === 0 && (
               <div className="rounded-xl border border-dashed border-surface-variant bg-surface/50 p-6 text-center">
                 <p className="font-working-title text-base font-semibold text-on-surface">
                   No eligible listings or units for the {role} lens yet
@@ -281,17 +381,35 @@ function OpenGateDashboardInner() {
           <div className="rounded-xl border border-surface-variant bg-surface/90 p-4">
             <p className="font-mono text-xs uppercase text-text-secondary">Open listings</p>
             <p className="mt-1 font-mono text-xl tabular-nums text-gold-bright">
-              {state.loading || state.error ? "—" : `${enabledCount} / ${state.listings.length}`}
+              {state.loading || loadError ? "—" : `${enabledCount} / ${state.listings.length}`}
             </p>
           </div>
           <div className="rounded-xl border border-surface-variant bg-surface/90 p-4">
             <p className="font-mono text-xs uppercase text-text-secondary">Open Gate leads</p>
-            <p className="mt-1 font-mono text-xl tabular-nums text-on-surface">{openGateDeals.length}</p>
+            <p className="mt-1 font-mono text-xl tabular-nums text-on-surface">
+              {dealsLoading || dealsError ? "—" : openGateDeals.length}
+            </p>
           </div>
         </section>
 
+        {dealsError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-error/40 bg-error/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <p className="text-sm text-error">Could not load Open Gate inbound leads.</p>
+            <button
+              type="button"
+              onClick={fetchOpenGateDeals}
+              className="min-h-11 px-4 py-2 rounded-xl border border-gold-accent/40 bg-gold-accent text-background font-mono text-xs font-bold uppercase tracking-wider hover:opacity-95 transition shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {/* Recent Open Gate Leads routed to CRM & Inbox */}
-        {openGateDeals.length > 0 && (
+        {!dealsLoading && !dealsError && openGateDeals.length > 0 && (
           <section className="rounded-2xl border border-surface-variant bg-surface/90 p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>

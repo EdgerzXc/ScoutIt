@@ -1,6 +1,6 @@
 import { getCmsBundle } from "@/lib/cmsCache";
 
-const E2E_PROPERTY_SLUGS = new Set(["lr02-property", "lr02-unrepresented"]);
+const E2E_PROPERTY_SLUGS = new Set(["lr02-property", "lr02-unrepresented", "directory-unit-fixture", "directory-home-fixture"]);
 
 const UNAVAILABLE_SOURCE = /^empty_fallback(?:_|$)/;
 
@@ -33,13 +33,19 @@ export function resolveE2ePublicProperty(idOrSlug, {
   if (e2eFlag !== "1" || publicE2eFlag !== "1" || !E2E_PROPERTY_SLUGS.has(slug)) {
     return null;
   }
+  if (slug === "directory-home-fixture") {
+    return { id: slug, slug, title: "Test Residence", spaceCategory: "Residential", is_sample: true, units_inventory: [] };
+  }
   return {
     id: slug,
     slug,
-    title: "LR-02 Property Route Fixture",
+    title: slug === "directory-unit-fixture" ? "Test Tower" : "LR-02 Property Route Fixture",
     spaceCategory: "Commercial",
     is_sample: true,
-    units_inventory: [],
+    units_inventory: slug === "directory-unit-fixture" ? [
+      { id: "east", name: "East Wing", size: 450 },
+      { id: "west", name: "West Wing", size: 750, details: { differentiator: "Corner windows" } },
+    ] : [],
   };
 }
 

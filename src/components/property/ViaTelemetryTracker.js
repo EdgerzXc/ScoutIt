@@ -27,6 +27,16 @@ export default function ViaTelemetryTracker({ propertySlug, promoterSlug = null 
 
     startTimeRef.current = Date.now();
 
+    // 0. Establish 30-day VIA attribution cookie when visiting with an active promoter slug
+    if (promoterSlug) {
+      try {
+        fetch(
+          `/api/property/${encodeURIComponent(propertySlug)}/via?promoter=${encodeURIComponent(promoterSlug)}`,
+          { credentials: "same-origin", keepalive: true }
+        ).catch(() => {});
+      } catch {}
+    }
+
     // 1. Scroll depth observer
     const handleScroll = () => {
       const scrollHeight = document.documentElement.scrollHeight - window.innerHeight;

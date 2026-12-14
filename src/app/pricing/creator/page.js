@@ -92,7 +92,7 @@ export default function CreatorPricingPage() {
 
         <header className="pricing-header z-10 relative text-center">
           <div className="text-center mb-4 max-w-7xl mx-auto px-4">
-            <Link href="/pricing" className="text-gold-accent font-mono text-xs uppercase tracking-wider hover:text-on-surface transition-colors inline-block">
+            <Link href="/pricing" className="text-gold-accent font-mono text-xs uppercase tracking-wider hover:text-on-surface transition-colors inline-flex min-h-11 items-center">
               ← Back to Personas
             </Link>
           </div>
@@ -112,7 +112,7 @@ export default function CreatorPricingPage() {
           Planned monthly launch rates and post-pilot tier features, paused during pilot and subject to change before billing opens.
         </p>
 
-        <div className="pricing-grid z-10 relative w-full max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-6 px-4">
+        <div className="pricing-grid z-10 relative w-full max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 px-4">
           {TIERS.map((tier) => (
             <div 
               key={tier.name} 
@@ -136,7 +136,7 @@ export default function CreatorPricingPage() {
                     {tier.price !== "₱0" && <span className="text-xs font-mono text-text-muted uppercase tracking-wider">/ {tier.period}</span>}
                   </div>
                 </div>
-                <p className="text-xs text-text-secondary leading-relaxed h-10">
+                <p className="text-xs text-text-secondary leading-relaxed min-h-[2.5rem]">
                   {tier.description}
                 </p>
               </div>

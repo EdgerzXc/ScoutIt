@@ -43,6 +43,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import useModalDialog from "@/components/ui/useModalDialog";
 import {
   Share2, Copy, Check, Globe, MessageSquare, MessageCircle,
@@ -185,7 +186,7 @@ function CopyRow({ label, text }) {
             setTimeout(() => setDone(false), 2000);
           }}
           aria-label={`Copy ${label}`}
-          className="shrink-0 flex items-center gap-1 text-[12px] text-on-surface/70 hover:text-gold-accent transition-colors"
+          className="shrink-0 min-h-11 px-2 flex items-center gap-1 text-[12px] text-on-surface/70 hover:text-gold-accent transition-colors"
         >
           {done ? <Check size={13} /> : <Copy size={13} />}
           {done ? "Copied" : "Copy"}
@@ -209,6 +210,10 @@ export default function ShareModal({
   property = null,
   userId = null,
 }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const dialogRef = useRef(null);
   useModalDialog(dialogRef, { active: isOpen, onClose });
 
@@ -292,7 +297,7 @@ export default function ShareModal({
     return buildPromoPack(property, buildShareUrl(baseUrl, { channel: "copy", ref }));
   }, [property, baseUrl, ref]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !mounted) return null;
 
   const fireShared = (channel) =>
     trackEvent(GA_EVENTS.SHARE_COMPLETED, {
@@ -356,8 +361,8 @@ export default function ShareModal({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  return (
-    <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-3 sm:p-4 pointer-events-none">
+  return createPortal(
+    <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 pointer-events-none">
       <div
         className={`absolute inset-0 backdrop-blur-sm pointer-events-auto ${entrance.backdrop}`}
         style={{ background: "var(--modal-scrim)" }}
@@ -381,9 +386,10 @@ export default function ShareModal({
             <h3 className="text-lg font-serif text-on-surface truncate">Share Briefing</h3>
           </div>
           <button
+            type="button"
             onClick={onClose}
             aria-label="Close share modal"
-            className="w-8 h-8 shrink-0 flex items-center justify-center rounded-full text-on-surface/70 hover:text-on-surface hover:bg-on-surface/5 transition-colors"
+            className="min-h-11 min-w-11 shrink-0 flex items-center justify-center rounded-full text-on-surface/70 hover:text-on-surface hover:bg-on-surface/5 transition-colors"
           >
             <X size={18} />
           </button>
@@ -447,7 +453,7 @@ export default function ShareModal({
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-gold-accent animate-pulse" />
+                      <span className="w-2 h-2 rounded-full bg-gold-accent" />
                       <span className="text-xs font-mono uppercase tracking-wider text-gold-accent font-bold">
                         [●] Verified VIA Priority Link
                       </span>
@@ -509,7 +515,7 @@ export default function ShareModal({
                     type="button"
                     onClick={() => setShowFormats((v) => !v)}
                     aria-expanded={showFormats}
-                    className="w-full flex items-center justify-between text-[12px] font-mono uppercase tracking-[0.14em] text-on-surface/60 hover:text-gold-accent transition-colors"
+                    className="w-full min-h-11 flex items-center justify-between text-[12px] font-mono uppercase tracking-[0.14em] text-on-surface/60 hover:text-gold-accent transition-colors"
                   >
                     <span>Ready-to-post formats</span>
                     <span aria-hidden="true">{showFormats ? "−" : "+"}</span>
@@ -529,12 +535,13 @@ export default function ShareModal({
             {/* Footer */}
             <div className="p-4 sm:p-5 pt-3 shrink-0 border-t border-on-surface/5">
               <button
+                type="button"
                 onClick={handleCopyRaw}
                 aria-label="Copy the raw briefing text"
-                className={`w-full flex items-center justify-center gap-2 py-3 rounded-lg font-medium text-sm transition-[transform,background-color,border-color,color] duration-150 ease-out active:scale-[0.98] touch-manipulation ${
+                className={`w-full min-h-11 flex items-center justify-center gap-2 py-3 rounded-lg font-medium text-sm transition-[transform,background-color,border-color,color] duration-150 ease-out active:scale-[0.98] touch-manipulation ${
                   copied
                     ? "bg-success/10 text-success border border-success/20"
-                    : "bg-gold-accent text-background hover:bg-gold-bright"
+                    : "bg-[var(--accent-fill)] text-[var(--on-accent)] hover:bg-[var(--accent-fill-hover)]"
                 }`}
               >
                 {copied ? (
@@ -553,7 +560,8 @@ export default function ShareModal({
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

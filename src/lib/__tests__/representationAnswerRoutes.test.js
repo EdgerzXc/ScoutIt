@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isOutgoingBrokerPitch } from "@/lib/deals/dealStatus";
 
 // U-032 / A-134 — both routes that answer a broker request, driven for real.
 //
@@ -65,6 +66,32 @@ const answerViaInbox = (status) =>
   );
 
 const writesTo = (table) => state.calls.filter((call) => call.table === table);
+
+describe("Inbox withdrawal actions", () => {
+  it("allows only the sending broker to withdraw a pending pitch", async () => {
+    state.deal = { ...PITCH };
+    state.actor = "owner-1";
+    expect((await answerViaDashboard("withdrawn")).status).toBe(403);
+    expect(writesTo("deals")).toHaveLength(0);
+    state.actor = "broker-1";
+    expect((await answerViaDashboard("withdrawn")).status).toBe(200);
+    expect(writesTo("deals")[0].payload.status).toBe("withdrawn");
+  });
+
+  it("keeps routed buyer inquiries, invitations and answered requests out of the pitch withdrawal path", async () => {
+    const pitch = { myRole: "broker", otherPartyRole: "Owner", status: "pending" };
+    expect(isOutgoingBrokerPitch(pitch)).toBe(true);
+    expect(isOutgoingBrokerPitch({ ...pitch, otherPartyRole: "Buyer" })).toBe(false);
+    expect(isOutgoingBrokerPitch({ ...pitch, status: "invited" })).toBe(false);
+    expect(isOutgoingBrokerPitch({ ...pitch, status: "accepted" })).toBe(false);
+    state.actor = "broker-1";
+    state.deal = { ...PITCH, buyer_id: "buyer-1" };
+    expect((await answerViaDashboard("withdrawn")).status).toBe(403);
+    state.deal = { ...PITCH, status: "accepted" };
+    expect((await answerViaDashboard("withdrawn")).status).toBe(409);
+    expect(writesTo("deals")).toHaveLength(0);
+  });
+});
 
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");

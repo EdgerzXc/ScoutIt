@@ -98,15 +98,16 @@ export default function DescentPage() {
   }, []);
 
   return (
-    <main className="descent-root" ref={rootRef}>
+    <div className="descent-root" ref={rootRef}>
       {/* minimal brand bar */}
-      <div style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 20, display: "flex", justifyContent: "space-between", alignItems: "center", padding: "18px clamp(20px, 6vw, 90px)", pointerEvents: "none" }}>
+      <header style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 20, display: "flex", justifyContent: "space-between", alignItems: "center", padding: "18px clamp(20px, 6vw, 90px)", pointerEvents: "none" }}>
         <Link href="/" style={{ fontFamily: "var(--font-mono, monospace)", letterSpacing: "0.12em", fontSize: 13, color: "var(--text-primary)", textDecoration: "none", pointerEvents: "auto" }}>
           SCOUT<span style={{ color: "var(--accent)" }}>IT</span>
         </Link>
         <div style={{ pointerEvents: "auto" }}><ProfileButton /></div>
-      </div>
+      </header>
 
+      <main>
       {/* LAYER 1 — ORBIT (space) */}
       <section className="dl layer-orbit">
         <div className="layer-bg">
@@ -157,11 +158,14 @@ export default function DescentPage() {
           <div className="dl-eyebrow">Layer 02 · Stratosphere</div>
           <h2 className="dl-title">Member demand & market signals.</h2>
           <p className="dl-sub">Before your feet touch the ground: demand signals, market intel, and what&apos;s shifting across districts.</p>
+          <div style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 12, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 12 }}>
+            Illustrative Preview · Sample Intel Cards
+          </div>
           <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 30 }}>
             {/* A-098: key was `a.href` — all three cards link to /intel, so
                 three siblings shared one key and React warned on /descent.
                 Titles are the unique field here. */}
-            {[{ t: "Makati CBD yields drop", k: "Market intel", href: "/stratosphere" }, { t: "Nuvali expansion patterns", k: "Area guide", href: "/stratosphere" }, { t: "Pasig zoning changes", k: "Regulatory", href: "/stratosphere" }].map((a) => (
+            {[{ t: "Makati CBD yields drop", k: "Illustrative Preview · Market intel", href: "/stratosphere" }, { t: "Nuvali expansion patterns", k: "Illustrative Preview · Area guide", href: "/stratosphere" }, { t: "Pasig zoning changes", k: "Illustrative Preview · Regulatory", href: "/stratosphere" }].map((a) => (
               <Link key={a.t} href={a.href} style={{ flex: "1 1 240px", textDecoration: "none", background: "rgba(var(--bg-rgb),0.6)", border: "0.5px solid rgba(var(--accent-rgb),0.2)", borderRadius: 10, padding: "18px 20px", backdropFilter: "blur(4px)" }}>
                 <div style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 12, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--accent)", marginBottom: 10 }}>{a.k}</div>
                 <div style={{ fontFamily: "var(--font-display)", fontSize: 19, color: "var(--text-primary)" }}>{a.t}</div>
@@ -187,8 +191,11 @@ export default function DescentPage() {
           <div className="dl-eyebrow">Layer 03 · the city</div>
           <h2 className="dl-title">Show the space, not the spreadsheet.</h2>
           <p className="dl-sub">Down into the streets. Real, desirable spaces: browse the market itself, building by building.</p>
+          <div style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 12, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--text-secondary)", marginBottom: 12 }}>
+            Illustrative Preview · Sample Space Cards
+          </div>
           <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 30 }}>
-            {[{ t: "The Proscenium", l: "Rockwell Center, Makati", c: "Condo" }, { t: "Ayala Alabang Core", l: "Muntinlupa City", c: "House" }, { t: "High Street South Block", l: "BGC, Taguig", c: "Commercial" }].map((p) => (
+            {[{ t: "The Proscenium", l: "Rockwell Center, Makati · Sample", c: "Condo" }, { t: "Ayala Alabang Core", l: "Muntinlupa City · Sample", c: "House" }, { t: "High Street South Block", l: "BGC, Taguig · Sample", c: "Commercial" }].map((p) => (
               <Link key={p.t} href="/property" style={{ flex: "1 1 240px", textDecoration: "none", background: "rgba(var(--bg-rgb),0.55)", border: "0.5px solid var(--border-subtle)", borderRadius: 10, overflow: "hidden", backdropFilter: "blur(4px)" }}>
                 <div style={{ height: 120, background: "linear-gradient(135deg, var(--surface2), var(--surface))" }} />
                 <div style={{ padding: "14px 16px" }}>
@@ -269,7 +276,7 @@ export default function DescentPage() {
                 ))}
               </div>
               <div className="pioneer-strip" style={{ marginTop: 18 }}>
-                <span style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 12, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--text-secondary)" }}>The pioneers</span>
+                <span style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 12, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--text-secondary)" }}>Illustrative Preview · Sample Pioneers</span>
                 {PIONEERS.map((p) => (
                   <div className="pioneer" key={p.name}>
                     <span className="pi-av">{p.initials}</span>
@@ -287,7 +294,7 @@ export default function DescentPage() {
                   <div className="ic-links">
                     <Link href="/dashboard" className="dl-cta solid">Enter your space →</Link>
                     <Link href="/wishlist" className="dl-cta"><Bookmark strokeWidth={1.5} size={15} /> Your Board</Link>
-                    <Link href="/dashboard" className="dl-cta"><User strokeWidth={1.5} size={15} /> Profile</Link>
+                    <Link href="/profile" className="dl-cta"><User strokeWidth={1.5} size={15} /> Profile</Link>
                   </div>
                 </div>
               ) : (
@@ -302,7 +309,8 @@ export default function DescentPage() {
         </div>
       </section>
 
+      </main>
       <Footer />
-    </main>
+    </div>
   );
 }

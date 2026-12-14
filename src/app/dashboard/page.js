@@ -128,17 +128,6 @@ function DashboardInner() {
   const [showMobileProfileMenu, setShowMobileProfileMenu] = useState(false);
   const [unreadInboxCount, setUnreadInboxCount] = useState(0);
   const [isWizardActive, setIsWizardActive] = useState(false);
-  const [isBottomNavExpanded, setIsBottomNavExpanded] = useState(true);
-
-  useEffect(() => {
-    const handleNavState = (e) => {
-      if (typeof e?.detail?.expanded === "boolean") {
-        setIsBottomNavExpanded(e.detail.expanded);
-      }
-    };
-    window.addEventListener("scoutit:bottom-nav-state", handleNavState);
-    return () => window.removeEventListener("scoutit:bottom-nav-state", handleNavState);
-  }, []);
 
   useEffect(() => {
     const handleWizardState = (e) => {
@@ -149,9 +138,11 @@ function DashboardInner() {
   }, []);
 
   const switcherRef = useRef(null);
+  const switcherTriggerRef = useRef(null);
   const notificationsRef = useRef(null);
+  const notificationsTriggerRef = useRef(null);
 
-  // Close notifications dropdown on outside click or Escape key
+  // Close notifications dropdown on outside click or Escape key (with focus return)
   useEffect(() => {
     if (!showNotifications) return;
     const handleClickOutside = (e) => {
@@ -162,6 +153,7 @@ function DashboardInner() {
     const handleKeyDown = (e) => {
       if (e.key === "Escape") {
         setShowNotifications(false);
+        notificationsTriggerRef.current?.focus?.();
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -173,6 +165,19 @@ function DashboardInner() {
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [showNotifications]);
+
+  // Close desktop workspace switcher on Escape key with focus return
+  useEffect(() => {
+    if (!showDesktopSwitcher) return;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setShowDesktopSwitcher(false);
+        switcherTriggerRef.current?.focus?.();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [showDesktopSwitcher]);
 
   // Mobile Back button undo integration for dropdowns
   useEffect(() => {
@@ -229,6 +234,13 @@ function DashboardInner() {
       setMode(parsed.primaryMode);
       setActiveRoleKey(resolved.roleKey || parsed.primaryMode);
       setPersistedWorkspaceRole(resolved.roleKey || parsed.primaryMode);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("scoutit:workspace-changed", {
+            detail: { role: resolved.roleKey || parsed.primaryMode, mode: parsed.primaryMode },
+          })
+        );
+      }
     };
     hydrateDevelopmentUser();
     return () => { cancelled = true; };
@@ -325,7 +337,7 @@ function DashboardInner() {
     if (!targetRole || !user) return false;
     const held = getHeldRoles(user);
     if (!canAccessDashboardWorkspace(targetRole, held)) {
-      addToast?.("Activate that role in Settings first to unlock its workspace.", "⚠️");
+      addToast?.("Activate that role in Settings first to unlock its workspace.", "!");
       return false;
     }
     const nextMode = normalizeDashboardMode(targetRole);
@@ -382,7 +394,7 @@ function DashboardInner() {
       const target = e?.detail?.role;
       if (!target || !user) return;
       if (!canAccessDashboardWorkspace(target, getHeldRoles(user))) {
-        addToast?.("Activate that role in Settings first to unlock its workspace.", "⚠️");
+        addToast?.("Activate that role in Settings first to unlock its workspace.", "!");
         return;
       }
       applyWorkspaceSwitch(target);
@@ -446,13 +458,7 @@ function DashboardInner() {
 
   const heldRoles = getHeldRoles(user);
 
-  const isRoleUnlocked = (opt) => {
-    if (opt.id === "all") {
-      const heldModes = normalizeDashboardModes(heldRoles);
-      return heldModes.length >= 3 || heldRoles.includes("admin") || heldRoles.includes("staff");
-    }
-    return canAccessDashboardWorkspace(opt.id, heldRoles);
-  };
+  const isRoleUnlocked = (opt) => canAccessDashboardWorkspace(opt.id, heldRoles);
 
   const isRoleActive = (opt) => {
     if (opt.id === "all") {
@@ -526,7 +532,10 @@ function DashboardInner() {
   // A-205 Workspace Deck: Workspace is the default panel; swipe-left reveals
   // the Inbox, swipe-right the CRM (pipeline roles) — see workspaceDeck.js.
   // An unresolved mode fails closed to the buyer-safe two-panel deck.
-  const deckNav = deckNeighbors("workspace", mode || "buyer");
+  const deckNav = deckNeighbors(
+    "workspace",
+    mode === "all" && !isPipelineRole(heldRoles) ? "buyer" : (mode || "buyer")
+  );
 
   // Mode components listen for this to run their own primary action
   // (owner → open wizard, buyer → focus search, broker → jump to feed, provider → jump to showcase)
@@ -574,10 +583,10 @@ function DashboardInner() {
       {/* Top Nav (Persistent) */}
       <header data-workspace-header className="relative z-40 sticky top-0 bg-background/90 backdrop-blur-md border-b border-surface-variant flex flex-col">
         {/* Row 1: Brand + Workspace Switcher (Left) & Connects + Notifications + Profile (Right) */}
-        <div className="w-full px-4 py-2.5 md:px-6 md:py-3 flex items-center justify-between gap-3">
+        <div className="w-full px-2 py-2 sm:px-4 md:px-6 md:py-3 flex items-center justify-between gap-1 sm:gap-3">
           <div className="flex min-w-0 flex-1 lg:flex-none items-center gap-2 sm:gap-3 md:gap-5">
-            <Link href="/" className="font-display-md text-xl md:text-2xl text-gold-accent tracking-tighter text-glow shrink-0">
-              S<span className="text-on-surface">cout</span>IT
+            <Link href="/" aria-label="ScoutIt home" className="font-display-md text-xl md:text-2xl text-gold-accent tracking-tighter text-glow shrink-0">
+              S<span className="max-[379px]:hidden"><span className="text-on-surface">cout</span>IT</span>
             </Link>
 
             {/* Compact Mobile Active-Lens Indicator — opens ROLES sheet on tap */}
@@ -588,17 +597,18 @@ function DashboardInner() {
                   window.dispatchEvent(new CustomEvent("scoutit:open-role-sheet"));
                 }
               }}
-              className="md:hidden min-w-0 inline-flex items-center gap-1.5 min-h-11 px-3 py-1 rounded-full bg-surface-alt/80 border border-gold-accent/30 text-gold-accent font-mono text-[12px] uppercase tracking-wider active:scale-95 transition"
+              className="md:hidden min-w-0 inline-flex items-center gap-1 min-h-11 px-2 py-1 rounded-full bg-surface-alt/80 border border-gold-accent/30 text-gold-accent font-mono text-xs uppercase tracking-wider active:scale-95 transition"
               aria-label={`Active lens: ${mobileLensBadgeLabel}. Tap to switch lens`}
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-gold-accent shrink-0" />
-              <span className="truncate max-w-[96px]">{mobileLensBadgeLabel}</span>
+              <span className="truncate">{mobileLensBadgeLabel}</span>
               <ChevronDown size={13} className="shrink-0 opacity-80" aria-hidden="true" />
             </button>
             
             {/* Custom Desktop Workspace Switcher (Desktop only — mobile uses bottom bar ROLES tab) */}
             <div className="hidden md:block min-w-0 relative" ref={switcherRef}>
-              <button 
+              <button
+                ref={switcherTriggerRef}
+                type="button"
                 className="flex min-w-0 max-w-full items-center gap-2 bg-surface hover:bg-surface-alt border border-surface-variant text-on-surface text-sm font-working-title px-4 py-2 rounded-full uppercase tracking-wider active:scale-[0.97] transition duration-160 ease-out"
                 onClick={() => setShowDesktopSwitcher(!showDesktopSwitcher)}
                 aria-expanded={showDesktopSwitcher}
@@ -694,7 +704,7 @@ function DashboardInner() {
           </div>
 
           {/* Unified Right Cluster: Connects, Notifications, Profile (Stable on all roles!) */}
-          <div className="flex items-center gap-2 sm:gap-3 md:gap-4 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-3 md:gap-4 shrink-0">
           {/* Connects Wallet Pill */}
           <div className="relative">
             <button
@@ -720,11 +730,14 @@ function DashboardInner() {
           {/* Notifications Bell */}
           <div className="relative" ref={notificationsRef}>
             <button
+              ref={notificationsTriggerRef}
+              type="button"
               className="relative w-11 h-11 flex items-center justify-center rounded-full hover:bg-surface-variant/40 text-text-secondary hover:text-gold-accent transition-colors"
               onClick={toggleNotifications}
+              aria-expanded={showNotifications}
               aria-label="Notifications"
             >
-              <Bell size={19} className={unreadCount > 0 ? "text-gold-bright animate-pulse" : "text-text-secondary hover:text-gold-accent"} />
+              <Bell size={19} className={unreadCount > 0 ? "text-gold-bright" : "text-text-secondary hover:text-gold-accent"} />
               {unreadCount > 0 && (
                 <span className="absolute top-1 sm:top-1.5 right-1 sm:right-1.5 min-w-[18px] h-[18px] px-0.5 bg-gold-accent text-background font-mono font-bold rounded-full border border-background flex items-center justify-center text-xs leading-none">
                   {unreadCount > 9 ? "9+" : unreadCount}
@@ -866,7 +879,22 @@ function DashboardInner() {
 
       {/* Row 2: Mobile Workspace Deck Command Bar (Android-style glowing capacitive pull-down drawer) */}
       <div className="md:hidden w-full px-3 pb-1 pt-0.5 border-t border-surface-variant/40">
-        <WorkspaceDeckDrawer active="workspace" badges={{ inbox: unreadInboxCount }} isWizardActive={isWizardActive} mode={mode} />
+        <WorkspaceDeckDrawer
+          active="workspace"
+          badges={{ inbox: unreadInboxCount }}
+          isWizardActive={isWizardActive}
+          mode={mode}
+          shortcut={primaryAction && !isWizardActive && (
+            <button
+              type="button"
+              onClick={firePrimaryAction}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-md bg-gold-accent px-3 font-mono text-xs font-bold uppercase tracking-wider text-background active:scale-95"
+            >
+              {primaryAction.icon}
+              {primaryAction.label}
+            </button>
+          )}
+        />
       </div>
     </header>
 
@@ -878,7 +906,7 @@ function DashboardInner() {
 
         {/* Desktop Workspace Deck Command Bar (auto-tucked during property creation) */}
         {!isWizardActive && (
-          <div className={`hidden md:block mb-6 w-full ${!isPipelineRole([mode]) ? "max-w-md" : "max-w-2xl"}`}>
+          <div className={`hidden md:block mb-6 w-full ${!(mode === "all" ? isPipelineRole(heldRoles) : isPipelineRole([mode])) ? "max-w-md" : "max-w-2xl"}`}>
             <WorkspaceCommandBar active="workspace" badges={{ inbox: unreadInboxCount }} mode={mode} />
           </div>
         )}
@@ -908,23 +936,6 @@ function DashboardInner() {
 
       <Toasts />
 
-      {/* Primary Action FAB (Floating above global BottomNav). Rendered only
-          for modes that define one — see PRIMARY_ACTIONS above. */}
-      {primaryAction && !isWizardActive && (
-      <button
-        className="md:hidden fixed right-4 z-40 bg-gold-accent text-background min-w-14 h-14 px-2 rounded-full flex flex-col items-center justify-center shadow-[0_8px_24px_rgba(var(--accent-rgb),0.4)] hover:opacity-90 transition-[transform,opacity,bottom] duration-300 ease-out active:scale-[0.94] touch-manipulation border-2 border-surface-alt"
-        style={{
-          bottom: isBottomNavExpanded
-            ? "calc(var(--mobile-nav-height, 82px) + 56px)"
-            : "max(32px, calc(24px + env(safe-area-inset-bottom)))",
-        }}
-        onClick={firePrimaryAction}
-        aria-label={primaryAction.label}
-      >
-        <span className="text-xl leading-none font-bold">{primaryAction.icon}</span>
-        <span className="text-[12px] font-working-title font-bold mt-0.5 tracking-tighter uppercase leading-none">{primaryAction.label}</span>
-      </button>
-      )}
 
       {/* Mobile Profile Menu Slide-out */}
       {showMobileProfileMenu && (

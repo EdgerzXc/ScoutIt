@@ -158,6 +158,14 @@ function ClaimWorkspace({ propertyId, propertyTitle, actor }) {
 
   useEffect(() => { load(); }, [load]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("claim") === "1" || params.get("token")) {
+      setOpen(true);
+    }
+  }, []);
+
   const ready = Boolean(relationship) && agreed === true && !uploadingAuthority && !uploadingId;
 
   const submit = async () => {

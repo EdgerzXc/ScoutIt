@@ -76,7 +76,15 @@ export default function ArticleBlocks({ blocks }) {
             return (
               <figure key={idx} className="ab-figure">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={block.url} alt={block.alt || block.caption || "Article figure"} loading="lazy" />
+                <img
+                  src={block.url}
+                  alt={block.alt || block.caption || "Article figure"}
+                  width={1200}
+                  height={675}
+                  loading="lazy"
+                  decoding="async"
+                  style={{ height: "auto" }}
+                />
                 {block.caption && <figcaption>{block.caption}</figcaption>}
               </figure>
             );

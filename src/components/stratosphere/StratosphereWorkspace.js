@@ -23,7 +23,7 @@ const StratosphereTerminal = dynamic(() => import("./StratosphereTerminal"), {
 
 export const ARTICLES_PAGE_SIZE = 12;
 import { COMMUNITY_SIGNALS, pipelineArticlesToSignals } from "@/lib/communitySignalsAdapter";
-import { loadPublicCatalog } from "@/lib/cms/publicCatalog";
+import { formatCatalogErrorMessage, loadPublicCatalog, parseRetryAfterSeconds } from "@/lib/cms/publicCatalog";
 import {
   BUILDING_STAGES,
   TREND_STAGES,
@@ -53,6 +53,17 @@ async function fetchCommunitySignals() {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     cache: "no-store",
   });
+  if (!response.ok) {
+    const wait = parseRetryAfterSeconds(response.headers?.get?.("retry-after"));
+    const err = new Error(
+      response.status === 429
+        ? (wait ? `Too many signal requests. Wait ${wait}s and try again.` : "Too many signal requests. Wait a moment and try again.")
+        : "Community signals are temporarily unavailable. Please try again shortly."
+    );
+    err.status = response.status;
+    err.retryAfterSeconds = wait;
+    throw err;
+  }
   return response.json();
 }
 
@@ -83,23 +94,37 @@ async function fetchFullCommunityFeed(signal) {
 async function fetchMySignals() {
   const { data: { session } } = await getSession().catch(() => ({ data: {} }));
   const token = session?.access_token;
-  if (!token) return { ok: false, error: "Sign in to view your signals." };
+  if (!token) return { ok: false, authRequired: true, error: "Sign in to view your signals." };
   const response = await fetch("/api/community/signals?mine=1", {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
-  return response.json();
+  if (response.status === 401) {
+    return { ok: false, authRequired: true, error: "Sign in to view your signals." };
+  }
+  const json = await response.json().catch(() => null);
+  if (!response.ok) {
+    return { ok: false, authRequired: false, error: json?.error || "Could not load your signals right now." };
+  }
+  return json || { ok: false, authRequired: false, error: "Could not load your signals right now." };
 }
 
 async function fetchSavedSignals() {
   const { data: { session } } = await getSession().catch(() => ({ data: {} }));
   const token = session?.access_token;
-  if (!token) return { ok: false, error: "Sign in to view your saved signals." };
+  if (!token) return { ok: false, authRequired: true, error: "Sign in to view your saved signals." };
   const response = await fetch("/api/community/signals?saved=1", {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
-  return response.json();
+  if (response.status === 401) {
+    return { ok: false, authRequired: true, error: "Sign in to view your saved signals." };
+  }
+  const json = await response.json().catch(() => null);
+  if (!response.ok) {
+    return { ok: false, authRequired: false, error: json?.error || "Could not load your saved signals right now." };
+  }
+  return json || { ok: false, authRequired: false, error: "Could not load your saved signals right now." };
 }
 
 export default function StratosphereWorkspace({
@@ -108,6 +133,7 @@ export default function StratosphereWorkspace({
   initialStage = "all",
   initialQuery = "",
   initialSignal = null,
+  initialAction = null,
 } = {}) {
   const router = useRouter();
   const params = useSearchParams();
@@ -118,15 +144,17 @@ export default function StratosphereWorkspace({
   const [query, setQuery] = useState(initialQuery);
   const [returnSignal, setReturnSignal] = useState(initialSignal);
   const [liveSignals, setLiveSignals] = useState([]);
+  const [signalsLoadError, setSignalsLoadError] = useState("");
   const [feedState, setFeedState] = useState("loading");
   const [feedRevision, setFeedRevision] = useState(0);
   const [mySignals, setMySignals] = useState([]);
   const [mySignalsLoading, setMySignalsLoading] = useState(false);
   const [mySignalsError, setMySignalsError] = useState(null);
+  const [mySignalsAuthRequired, setMySignalsAuthRequired] = useState(false);
   const [savedSignals, setSavedSignals] = useState([]);
   const [savedSignalsLoading, setSavedSignalsLoading] = useState(false);
   const [savedSignalsError, setSavedSignalsError] = useState(null);
-  const [composerOpen, setComposerOpen] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(initialAction === "post");
   const [connectModalSignal, setConnectModalSignal] = useState(null);
   const [communityProfile, setCommunityProfile] = useState(null);
   const [visibleArticleCount, setVisibleArticleCount] = useState(ARTICLES_PAGE_SIZE);
@@ -161,15 +189,20 @@ export default function StratosphereWorkspace({
   const loadMySignals = useCallback(() => {
     setMySignalsLoading(true);
     setMySignalsError(null);
+    setMySignalsAuthRequired(false);
     fetchMySignals()
       .then((json) => {
         if (json?.ok && Array.isArray(json.signals)) {
           setMySignals(json.signals);
         } else {
+          setMySignalsAuthRequired(Boolean(json?.authRequired));
           setMySignalsError(json?.error || "Could not load your signals.");
         }
       })
-      .catch(() => setMySignalsError("Could not load your signals."))
+      .catch(() => {
+        setMySignalsAuthRequired(false);
+        setMySignalsError("Could not load your signals.");
+      })
       .finally(() => setMySignalsLoading(false));
   }, []);
 
@@ -182,11 +215,17 @@ export default function StratosphereWorkspace({
         if (json?.ok && Array.isArray(json.signals)) {
           const seen = new Set(json.signals.map((s) => s.id));
           setSavedSignals([...json.signals, ...localList.filter((s) => s?.id && !seen.has(s.id))]);
+        } else if (json?.authRequired) {
+          setSavedSignals(localList);
         } else {
           setSavedSignals(localList);
+          setSavedSignalsError(json?.error || "Could not load your saved signals.");
         }
       })
-      .catch(() => setSavedSignals(localList))
+      .catch(() => {
+        setSavedSignals(localList);
+        setSavedSignalsError("Could not load your saved signals.");
+      })
       .finally(() => setSavedSignalsLoading(false));
   }, []);
 
@@ -218,6 +257,7 @@ export default function StratosphereWorkspace({
       setStage(validJourneyStage(params.get("stage")));
       setQuery(params.get("q") || "");
       setReturnSignal(params.get("signal"));
+      if (params.get("action") === "post") setComposerOpen(true);
       if (next === "my-signals") loadMySignals();
       if (next === "saved-signals") loadSavedSignals();
     }
@@ -233,7 +273,11 @@ export default function StratosphereWorkspace({
       .then((data) => {
         if (alive) setLiveArticles(data?.intel || []);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (alive) {
+          setSignalsLoadError((prev) => prev || formatCatalogErrorMessage(err));
+        }
+      });
     return () => {
       alive = false;
     };
@@ -245,9 +289,17 @@ export default function StratosphereWorkspace({
     let alive = true;
     fetchCommunitySignals()
       .then((json) => {
-        if (alive && json?.ok && Array.isArray(json.signals)) setLiveSignals(json.signals);
+        if (!alive) return;
+        if (json?.ok && Array.isArray(json.signals)) {
+          setLiveSignals(json.signals);
+          setSignalsLoadError("");
+        } else {
+          setSignalsLoadError("Community signals are temporarily unavailable. Please try again shortly.");
+        }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (alive) setSignalsLoadError(err?.message || "Community signals are temporarily unavailable.");
+      });
     return () => {
       alive = false;
     };
@@ -273,11 +325,19 @@ export default function StratosphereWorkspace({
       return;
     }
     signalsFetchedRef.current = true;
+    setSignalsLoadError("");
     fetchCommunitySignals()
       .then((json) => {
-        if (json?.ok && Array.isArray(json.signals)) setLiveSignals(json.signals);
+        if (json?.ok && Array.isArray(json.signals)) {
+          setLiveSignals(json.signals);
+          setSignalsLoadError("");
+        } else {
+          setSignalsLoadError("Community signals are temporarily unavailable. Please try again shortly.");
+        }
       })
-      .catch(() => {});
+      .catch((err) => {
+        setSignalsLoadError(err?.message || "Community signals are temporarily unavailable.");
+      });
   }, [resultsOnly]);
 
   const handleSignalClosed = useCallback(
@@ -510,9 +570,12 @@ export default function StratosphereWorkspace({
           </div>
           {savedSignalsLoading ? (
             <p className="sw-loading-text">Loading saved signals…</p>
-          ) : savedSignalsError ? (
-            <div className="sw-empty">
+          ) : savedSignalsError && savedSignals.length === 0 ? (
+            <div className="sw-empty" role="alert">
               <p>{savedSignalsError}</p>
+              <button type="button" onClick={loadSavedSignals}>
+                Retry
+              </button>
             </div>
           ) : savedSignals.length === 0 ? (
             <div className="sw-empty">
@@ -523,20 +586,30 @@ export default function StratosphereWorkspace({
               </button>
             </div>
           ) : (
-            <div className="sw-my-signals-grid">
-              {savedSignals.map((signal) => (
-                <SignalDossierCard
-                  key={signal.id}
-                  signal={{ ...signal, isSaved: true }}
-                  onSelect={(sig) => chooseView("radar", sig.id)}
-                  onConnect={(sig) => setConnectModalSignal(sig)}
-                  onClosed={() => {
-                    loadSavedSignals();
-                    refreshLiveSignals();
-                  }}
-                />
-              ))}
-            </div>
+            <>
+              {savedSignalsError && (
+                <div className="sw-empty" role="alert" style={{ marginBottom: 16 }}>
+                  <p>{savedSignalsError}</p>
+                  <button type="button" onClick={loadSavedSignals}>
+                    Retry sync
+                  </button>
+                </div>
+              )}
+              <div className="sw-my-signals-grid">
+                {savedSignals.map((signal) => (
+                  <SignalDossierCard
+                    key={signal.id}
+                    signal={{ ...signal, isSaved: true }}
+                    onSelect={(sig) => chooseView("radar", sig.id)}
+                    onConnect={(sig) => setConnectModalSignal(sig)}
+                    onClosed={() => {
+                      loadSavedSignals();
+                      refreshLiveSignals();
+                    }}
+                  />
+                ))}
+              </div>
+            </>
           )}
         </section>
       ) : view === "my-signals" ? (
@@ -553,11 +626,17 @@ export default function StratosphereWorkspace({
           {mySignalsLoading ? (
             <p className="sw-loading-text">Loading your signals…</p>
           ) : mySignalsError ? (
-            <div className="sw-empty">
+            <div className="sw-empty" role="alert">
               <p>{mySignalsError}</p>
-              <Link href="/onboarding" className="sw-auth-link">
-                Sign in to your account
-              </Link>
+              {mySignalsAuthRequired ? (
+                <Link href="/onboarding" className="sw-auth-link">
+                  Sign in to your account
+                </Link>
+              ) : (
+                <button type="button" onClick={loadMySignals}>
+                  Retry
+                </button>
+              )}
             </div>
           ) : mySignals.length === 0 ? (
             <div className="sw-empty">
@@ -584,11 +663,33 @@ export default function StratosphereWorkspace({
       ) : view === "articles" ? (
         <>
           <section className="sw-track-deck" aria-label="Intelligence streams and stages">
-            <div className="sw-track-nav" role="tablist" aria-label="Filter intelligence track">
+            <div
+              className="sw-track-nav"
+              role="tablist"
+              aria-label="Filter intelligence track"
+              onKeyDown={(e) => {
+                const tracks = [
+                  { id: "all", stage: "all" },
+                  { id: "buildings", stage: "all-buildings" },
+                  { id: "trends", stage: "all-trends" },
+                ];
+                const idx = tracks.findIndex((t) => t.id === activeTrack);
+                if (idx === -1) return;
+                let nextIdx = idx;
+                if (e.key === "ArrowRight") nextIdx = (idx + 1) % tracks.length;
+                else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tracks.length) % tracks.length;
+                else return;
+                e.preventDefault();
+                chooseStage(tracks[nextIdx].stage);
+                const buttons = e.currentTarget.querySelectorAll('[role="tab"]');
+                buttons[nextIdx]?.focus();
+              }}
+            >
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTrack === "all"}
+                tabIndex={activeTrack === "all" ? 0 : -1}
                 className={`sw-track-tab ${activeTrack === "all" ? "is-active" : ""}`}
                 onClick={() => chooseStage("all")}
               >
@@ -601,6 +702,7 @@ export default function StratosphereWorkspace({
                 type="button"
                 role="tab"
                 aria-selected={activeTrack === "buildings"}
+                tabIndex={activeTrack === "buildings" ? 0 : -1}
                 className={`sw-track-tab ${activeTrack === "buildings" ? "is-active" : ""}`}
                 onClick={() => {
                   if (activeTrack !== "buildings") chooseStage("all-buildings");
@@ -615,6 +717,7 @@ export default function StratosphereWorkspace({
                 type="button"
                 role="tab"
                 aria-selected={activeTrack === "trends"}
+                tabIndex={activeTrack === "trends" ? 0 : -1}
                 className={`sw-track-tab ${activeTrack === "trends" ? "is-active" : ""}`}
                 onClick={() => {
                   if (activeTrack !== "trends") chooseStage("all-trends");
@@ -769,6 +872,21 @@ export default function StratosphereWorkspace({
           </>
         ) : (
           <section className="sw-radar" aria-label={resultsOnly ? "Signal results" : "Spatial radar"}>
+            {signalsLoadError && !resultsOnly && (
+              <div
+                role="alert"
+                className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gold-accent/40 bg-surface px-4 py-3 text-sm text-text-primary"
+              >
+                <span>{signalsLoadError}</span>
+                <button
+                  type="button"
+                  onClick={refreshLiveSignals}
+                  className="min-h-11 px-4 py-2 rounded-full border border-gold-accent text-gold-accent hover:bg-gold-accent hover:text-background font-mono text-xs uppercase tracking-wider transition"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
             {!resultsOnly && (
               <div className="sw-radar-note">
                 <span className="sw-radar-note-lead">

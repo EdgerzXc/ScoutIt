@@ -45,8 +45,8 @@ describe("controlled-pilot authentication boundary", () => {
 
   it("keeps payments inactive and removes bypass language from rendered enterprise copy", () => {
     const preview = read("src/components/dashboard/MissionControlMode.js");
-    expect(preview).toContain("Pilot access");
-    expect(preview).toContain("No checkout");
+    expect(preview).toContain("Enterprise registration is closed.");
+    expect(preview).toContain("Preview only, no account or billing change.");
     expect(preview).not.toContain("Bypass Paywall");
   });
 

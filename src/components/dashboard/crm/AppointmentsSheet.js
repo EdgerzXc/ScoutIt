@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import CrmReadError from "./CrmReadError";
 import {
   Calendar,
   Clock,
@@ -107,15 +108,21 @@ function groupByBucket(items) {
  * inline availability, and one day-by-day schedule merging viewings, calendar
  * events, and tasks that have a due time.
  */
-export default function AppointmentsSheet({ appointments = [], onStatusUpdate, onRefresh, userId, addToast }) {
+export default function AppointmentsSheet({ appointments = [], viewingsUnavailable, onStatusUpdate, onRefresh, userId, addToast }) {
   const [events, setEvents] = useState([]);
   const [tasks, setTasks] = useState([]);
+  const [loadingExtras, setLoadingExtras] = useState(true);
+  const [missing, setMissing] = useState([]);
+  const readVersion = useRef(0);
   const [updatingId, setUpdatingId] = useState(null);
   const [showAvailability, setShowAvailability] = useState(false);
   const [editorSeed, setEditorSeed] = useState(null);
+  const closeEditor = useCallback(() => setEditorSeed(null), []);
   const [savingEvent, setSavingEvent] = useState(false);
 
   const loadExtras = useCallback(async () => {
+    const version = ++readVersion.current;
+    setLoadingExtras(true);
     const now = Date.now();
     const from = new Date(now - 14 * DAY_MS).toISOString();
     const to = new Date(now + 60 * DAY_MS).toISOString();
@@ -123,8 +130,14 @@ export default function AppointmentsSheet({ appointments = [], onStatusUpdate, o
       crmFetch(`/api/calendar/events?from=${from}&to=${to}`, { mockUserId: userId }),
       crmFetch("/api/crm/tasks", { mockUserId: userId }),
     ]);
-    setEvents(evRes.status === "fulfilled" && Array.isArray(evRes.value.events) ? evRes.value.events : []);
-    setTasks(tkRes.status === "fulfilled" && Array.isArray(tkRes.value.tasks) ? tkRes.value.tasks : []);
+    if (version !== readVersion.current) return;
+    const failed = [];
+    if (Array.isArray(evRes.value?.events)) setEvents(evRes.value.events);
+    else failed.push("events");
+    if (Array.isArray(tkRes.value?.tasks)) setTasks(tkRes.value.tasks);
+    else failed.push("tasks");
+    setMissing(failed);
+    setLoadingExtras(false);
   }, [userId]);
 
   useEffect(() => {
@@ -153,15 +166,15 @@ export default function AppointmentsSheet({ appointments = [], onStatusUpdate, o
       if (editorSeed?.id) {
         const updated = await updateCalendarEvent(editorSeed.id, payload, userId);
         setEvents((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
-        addToast?.("Event updated", "✅");
+        addToast?.("Event updated", "✓");
       } else {
         const created = await createCalendarEvent(payload, userId);
         setEvents((prev) => [...prev, created]);
-        addToast?.("Added to schedule", "✅");
+        addToast?.("Added to schedule", "✓");
       }
       setEditorSeed(null);
     } catch (e) {
-      addToast?.(sanitizeError(e, "Couldn't save the event."), "❌");
+      addToast?.(sanitizeError(e, "Couldn't save the event."), "!");
     } finally {
       setSavingEvent(false);
     }
@@ -172,10 +185,10 @@ export default function AppointmentsSheet({ appointments = [], onStatusUpdate, o
     try {
       await deleteCalendarEvent(id, userId);
       setEvents((prev) => prev.filter((e) => e.id !== id));
-      addToast?.("Event removed", "🗑");
+      addToast?.("Event removed", "✓");
       setEditorSeed(null);
     } catch {
-      addToast?.("Couldn't remove the event.", "❌");
+      addToast?.("Couldn't remove the event.", "!");
     } finally {
       setSavingEvent(false);
     }
@@ -229,7 +242,15 @@ export default function AppointmentsSheet({ appointments = [], onStatusUpdate, o
         </button>
       </div>
 
-      {!hasAny && (
+      {missing.length > 0 ? (
+        <CrmReadError
+          message={`Couldn't refresh ${missing.join(" and ")}. Your schedule may be incomplete.`}
+          label="Retry schedule"
+          onRetry={loadExtras}
+          pending={loadingExtras}
+        />
+      ) : loadingExtras && <p role="status" className="text-sm text-text-secondary">Loading schedule…</p>}
+      {!hasAny && !loadingExtras && !missing.length && !viewingsUnavailable && (
         <div className="flex flex-col items-center justify-center h-40 text-text-muted">
           <Calendar size={40} className="mb-3 opacity-20" />
           <p className="font-working-title">Nothing scheduled yet.</p>
@@ -268,7 +289,7 @@ export default function AppointmentsSheet({ appointments = [], onStatusUpdate, o
         seed={editorSeed}
         onSave={handleSaveEvent}
         onDelete={handleDeleteEvent}
-        onClose={() => setEditorSeed(null)}
+        onClose={closeEditor}
         saving={savingEvent}
       />
     </div>
@@ -338,9 +359,9 @@ function ScheduleRow({ item, updatingId, onViewingUpdate, onEditEvent, userId, o
 
   // Left accent + icon per kind.
   const meta = {
-    viewing: { dot: "bg-sky-400", icon: <MapPin size={13} className="text-sky-300" />, tag: "Viewing" },
-    event: { dot: item.fromGoogle ? "bg-emerald-400" : "bg-gold-accent", icon: <Calendar size={13} className="text-text-muted" />, tag: item.fromGoogle ? "Google" : "Event" },
-    task: { dot: "bg-purple-400", icon: <ListChecks size={13} className="text-purple-300" />, tag: "Task" },
+    viewing: { dot: "bg-gold-bright", icon: <MapPin size={13} className="text-gold-bright" />, tag: "Viewing" },
+    event: { dot: item.fromGoogle ? "bg-success" : "bg-gold-accent", icon: <Calendar size={13} className="text-text-muted" />, tag: item.fromGoogle ? "Google" : "Event" },
+    task: { dot: "bg-gold-accent", icon: <ListChecks size={13} className="text-gold-accent" />, tag: "Task" },
   }[item.kind];
 
   const overdue = item.kind === "task" && item.when < now;
@@ -405,7 +426,7 @@ function ScheduleRow({ item, updatingId, onViewingUpdate, onEditEvent, userId, o
       ) : item.kind === "event" ? (
         <button
           onClick={() => onEditEvent(item.raw)}
-          className="w-full sm:w-auto justify-center min-h-11 px-2.5 py-1.5 rounded border border-white/10 text-white/70 hover:bg-white/5 text-xs font-working-title flex items-center gap-1 shrink-0"
+          className="w-full sm:w-auto justify-center min-h-11 px-2.5 py-1.5 rounded border border-surface-variant text-text-secondary hover:text-on-surface hover:bg-surface-alt text-xs font-working-title flex items-center gap-1 shrink-0"
         >
           <Edit2 size={12} /> Edit
         </button>

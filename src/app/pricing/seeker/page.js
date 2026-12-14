@@ -106,7 +106,7 @@ export default function SeekerPricingPage() {
 
         <header className="pricing-header z-10 relative text-center">
           <div className="text-center mb-4 max-w-7xl mx-auto px-4">
-            <Link href="/pricing" className="text-gold-accent font-mono text-xs uppercase tracking-wider hover:text-on-surface transition-colors inline-block">
+            <Link href="/pricing" className="text-gold-accent font-mono text-xs uppercase tracking-wider hover:text-on-surface transition-colors inline-flex min-h-11 items-center">
               ← Back to Personas
             </Link>
           </div>

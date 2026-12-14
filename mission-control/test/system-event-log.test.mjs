@@ -120,7 +120,9 @@ for (const [name, source] of [["Mission Control", mcRecorder], ["the main site",
 // ── The cron wrapper ─────────────────────────────────────────────────────────
 
 test("a rejected cron probe is not recorded as a job run", () => {
-  assert.match(cronWrapper, /status === 401 \|\| response\.status === 503/);
+  assert.match(cronWrapper, /response\.status === 401/);
+  assert.match(cronWrapper, /x-scoutit-cron-auth-denied/);
+  assert.match(cronWrapper, /response\.status === 503 && !process\.env\.CRON_SECRET/);
 });
 
 test("a crashed cron is recorded and then re-thrown, never swallowed", () => {

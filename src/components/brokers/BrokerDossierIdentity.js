@@ -82,7 +82,8 @@ function ScoutItRecord({ record }) {
   );
 }
 
-export default function BrokerDossierIdentity({ identity, record = null, credential = null }) {
+export default function BrokerDossierIdentity({ identity, record = null, credential = null, headingAs = "h1" }) {
+  const NameTag = headingAs === "h2" ? "h2" : "h1";
   return (
     <section className="profile-grid">
       <div className="profile-left-column">
@@ -108,7 +109,7 @@ export default function BrokerDossierIdentity({ identity, record = null, credent
         <header className="profile-header profile-header--with-record">
           <div className="profile-header-identity">
           <span className="vector-label">Advisory Profile &middot; {identity.clearanceTier}</span>
-          <h1 className="profile-name">{identity.name}</h1>
+          <NameTag className="profile-name">{identity.name}</NameTag>
           <p className="profile-title">{identity.title} {"//"} {identity.location}</p>
 
           {/* The directory has always flagged example profiles; the canonical

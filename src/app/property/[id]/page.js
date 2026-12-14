@@ -1,6 +1,7 @@
 import { notFound, permanentRedirect } from "next/navigation";
 import Link from "next/link";
 import AtmosphereBackground from "@/components/ui/AtmosphereBackground";
+import PublicRegistryUnavailable from "@/components/property/PublicRegistryUnavailable";
 
 import { fetchProperties } from "@/lib/airtable";
 import { siteUrl } from "@/lib/siteUrl";
@@ -17,11 +18,17 @@ import PropertyViewTracker from "@/components/analytics/PropertyViewTracker";
 // INCREMENTAL STATIC REGENERATION (ISR)
 // ----------------------------------------------------------------------
 import { getCmsBundle } from "@/lib/cmsCache";
+import { resolveE2ePublicProperty } from "@/lib/publicPropertyRouteData";
 import { stripPremiumFields } from "@/lib/premiumFields";
 import { getHistoricalPropertyRedirect } from "@/lib/propertyRedirects";
 import { resolveServerMonetizationPhase } from "@/lib/serverMonetizationGate";
 
 export const revalidate = 3600; 
+
+function propertyBundle(id) {
+  const fixture = resolveE2ePublicProperty(id);
+  return fixture ? { properties: [fixture], intel: [] } : getCmsBundle();
+}
 
 export async function generateMetadata({ params }) {
   const resolvedParams = await params;
@@ -38,7 +45,7 @@ export async function generateMetadata({ params }) {
   let isSample = false;
 
   try {
-    const bundle = await getCmsBundle();
+    const bundle = await propertyBundle(resolvedParams.id);
     const properties = bundle.properties || [];
     const match = properties.find(
       (p) =>
@@ -143,7 +150,7 @@ export default async function PropertyRoute({ params }) {
   let cmsUnavailable = false;
 
   try {
-    const bundle = await getCmsBundle();
+    const bundle = await propertyBundle(resolvedParams.id);
     const properties = bundle?.properties || [];
     articles = bundle?.intel || [];
     if (bundle?.source && (bundle.source.includes("empty_fallback") || bundle.source.includes("error"))) {
@@ -166,34 +173,11 @@ export default async function PropertyRoute({ params }) {
 
     if (cmsUnavailable) {
       return (
-        <div className="relative min-h-screen bg-background text-text-primary flex items-center justify-center px-6">
-          <AtmosphereBackground variant="stratosphere" />
-          <div className="relative z-10 max-w-md text-center p-8 rounded-2xl bg-surface/60 backdrop-blur-xl border border-white/10 shadow-2xl">
-            <p className="font-label-caps text-[12px] uppercase tracking-widest text-gold-accent mb-2">
-              Signal Interrupted
-            </p>
-            <h1 className="font-headline-editorial text-2xl md:text-3xl text-on-surface mb-3">
-              Space Registry Refreshing
-            </h1>
-            <p className="text-text-secondary text-sm leading-relaxed mb-6">
-              Our connection to the public property registry is temporarily updating. Please refresh to load this dossier.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-3 justify-center">
-              <a
-                href={`/property/${encodeURIComponent(resolvedParams.id)}`}
-                className="bg-gold-accent hover:bg-gold-bright text-background font-working-title text-sm font-bold px-6 py-3 rounded-full transition-all duration-300"
-              >
-                Reload Dossier
-              </a>
-              <Link
-                href="/property"
-                className="border border-white/15 hover:border-white/30 text-text-secondary hover:text-text-primary font-working-title text-sm px-6 py-3 rounded-full transition-all duration-300"
-              >
-                Browse Directory
-              </Link>
-            </div>
-          </div>
-        </div>
+        <PublicRegistryUnavailable
+          retryHref={`/property/${encodeURIComponent(resolvedParams.id)}`}
+          description="Our connection to the public property registry is temporarily updating. Please refresh to load this dossier."
+          ctaLabel="Reload Dossier"
+        />
       );
     }
 

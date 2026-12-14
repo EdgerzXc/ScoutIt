@@ -235,7 +235,7 @@ export default function FloatingToolbox({ showTrigger = true }) {
         return;
       }
 
-      const consentPending = Boolean(process.env.NEXT_PUBLIC_GA_ID) &&
+      const consentPending =
         stored(COOKIE_CONSENT_KEY) === null && !consentResolvedRef.current;
       if (consentPending) return;
       setOpen(false);
@@ -538,7 +538,10 @@ export default function FloatingToolbox({ showTrigger = true }) {
           tabIndex={0}
           aria-label="Display Toolbox"
           aria-expanded={open}
-          onKeyDown={(e) => e.key === "Enter" && setOpen((o) => !o)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent?.isComposing || e.isComposing) return;
+            if (e.key === "Enter") setOpen((o) => !o);
+          }}
           style={{
             width: 48, height: 48, borderRadius: "50%",
             background: eyeActive

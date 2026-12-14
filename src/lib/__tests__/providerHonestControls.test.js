@@ -72,10 +72,11 @@ describe("A-092 · no success-claiming toast without a write", () => {
     expect(mission.code).not.toContain("Organization profile updated");
   });
 
-  it("inert controls say they are Phase 2", () => {
-    for (const f of [photographer, researcher, designer, mission]) {
+  it("inert controls disclose preview or upcoming status honestly", () => {
+    for (const f of [photographer, researcher, designer]) {
       expect(f.source).toMatch(/Phase 2/);
     }
+    expect(mission.source).toMatch(/when the Concierge goes live|Coming online|upcoming enterprise release/);
   });
 });
 

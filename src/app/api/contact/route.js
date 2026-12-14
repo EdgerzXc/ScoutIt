@@ -149,9 +149,7 @@ export async function POST(request) {
 
   // Intelligently prefix and structure the subject for staff triage in Mission Control
   let finalSubject = (subject || "").trim();
-  if (cleanTopic === "enterprise") {
-    finalSubject = `[ENTERPRISE INTAKE] ${finalSubject || "Business Onboarding Inquiry"}`;
-  } else if (isVipPioneer) {
+  if (isVipPioneer) {
     const seatTag = pioneerSeatLabel ? ` · ${pioneerSeatLabel}` : "";
     finalSubject = `[VIP PIONEER SUPPORT${seatTag}] ${finalSubject || "Priority SLA Request"}`;
   } else if (cleanTopic === "support") {
@@ -199,9 +197,7 @@ export async function POST(request) {
     // Tell a human, without letting that failure reach the sender.
     // Suppressed for spam to save email quota and prevent staff notification noise.
     if (!spamAssessment.isSpam && isEmailConfigured() && process.env.CONTACT_NOTIFY_TO) {
-      const emailHeading = cleanTopic === "enterprise"
-        ? "New enterprise intake inquiry"
-        : isVipPioneer
+      const emailHeading = isVipPioneer
         ? "VIP Pioneer support ticket"
         : cleanTopic === "support"
         ? "New support ticket"

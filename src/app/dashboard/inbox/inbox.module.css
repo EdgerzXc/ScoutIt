@@ -1,0 +1,31 @@
+.panel {
+  position: absolute;
+  inset: 0;
+}
+
+@media (max-height: 700px), (max-width: 369px) {
+  .sidebar {
+    overflow-y: auto;
+  }
+
+  .sidebar .results {
+    flex: none;
+    overflow: visible;
+  }
+}
+
+@media (max-width: 768px) {
+  body:has(.panel) {
+    padding-bottom: 0;
+  }
+}
+
+@media (max-width: 767px) {
+  :global(body:has(.bottom-nav-mobile-container)) .panel {
+    bottom: 18px;
+  }
+
+  :global(body:has(.bottom-nav-mobile-container > button[aria-expanded="true"])) .panel {
+    bottom: calc(var(--mobile-nav-height, 82px) + 44px);
+  }
+}

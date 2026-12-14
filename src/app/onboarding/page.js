@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Script from "next/script";
@@ -12,6 +12,7 @@ import {
   signInWithOtp,
   signInWithPassword,
   resendSignupConfirmation,
+  signOut,
   signUp,
   verifyOtp,
 } from "@/lib/authClient";
@@ -28,6 +29,7 @@ import {
   onboardingActiveModes,
   onboardingPrimaryMode,
 } from "@/lib/onboardingProfile";
+import { statusFromDateOfBirth } from "@/lib/adultEligibility";
 
 // Google OAuth client IDs are public identifiers by design. Keeping a fallback
 // prevents a missing Vercel env value from silently removing social login; the
@@ -87,10 +89,18 @@ function localSessionFromProfile(userId, profile) {
   };
 }
 
-export default function OnboardingPage() {
+export default function OnboardingPage({ searchParams }) {
   const router = useRouter();
+  const { next } = use(searchParams);
+  const recoveryReturnPath = normalizePrivateReturnPath(Array.isArray(next) ? next[0] : next);
+  const recoveryHref = next ? `/reset-password?next=${encodeURIComponent(recoveryReturnPath)}` : "/reset-password";
   const turnstileRef = useRef(null);
   const googleButtonRef = useRef(null);
+  const emailRef = useRef(null);
+  const passwordRef = useRef(null);
+  const codeRef = useRef(null);
+  const toastTimerRef = useRef(null);
+  const [authBusy, setAuthBusy] = useState(false);
   const [googleStatus, setGoogleStatus] = useState("loading");
   const [step, setStep] = useState(1);
   const [useOtp, setUseOtp] = useState(false);
@@ -113,51 +123,90 @@ export default function OnboardingPage() {
     acceptedTerms: false,
   });
 
+  useEffect(() => () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+  }, []);
+
   const showToast = (message, type = "error") => {
     setToast({ message, type });
-    window.setTimeout(() => setToast(null), 5000);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 5000);
   };
   const privateReturnPath = () => normalizePrivateReturnPath(
     new URLSearchParams(window.location.search).get("next"),
   );
 
-  const onboardingReturnUrl = () => {
-    const next = encodeURIComponent(privateReturnPath());
-    return `${window.location.origin}/onboarding?next=${next}`;
-  };
+  const onboardingReturnUrl = () => `${window.location.origin}/onboarding?next=${encodeURIComponent(privateReturnPath())}`;
 
 
   const resetCaptcha = () => turnstileRef.current?.reset();
 
   const continueAuthenticatedUser = async (user) => {
-    const { data: profile } = await supabase
-      .from("user_profiles")
-      .select("*")
-      .eq("id", user.id)
-      .maybeSingle();
+    try {
+      const { data: profile, error: profileError } = await supabase
+        .from("user_profiles")
+        .select("*")
+        .eq("id", user.id)
+        .maybeSingle();
 
-    if (isOnboardingComplete(profile)) {
-      router.replace(privateReturnPath());
+      if (profileError) throw profileError;
+
+      if (isOnboardingComplete(profile)) {
+        router.replace(privateReturnPath());
+        return;
+      }
+
+      setFormData((current) => ({
+        ...current,
+        name: profile?.display_name || user.user_metadata?.full_name || current.name,
+        email: user.email || current.email,
+        dateOfBirth: profile?.date_of_birth || current.dateOfBirth,
+        primaryMode: onboardingPrimaryMode(profile) || current.primaryMode || "buyer",
+        locationFocus: profile?.location_focus || current.locationFocus,
+        prcLicense: profile?.prc_license || current.prcLicense,
+      }));
+      setStep(2);
+    } catch (error) {
+      showToast(sanitizeError(error, "We could not load your profile. Please try again."));
+    }
+  };
+
+  const handleBack = async () => {
+    if (step === 1) {
+      if (typeof window !== "undefined" && window.history.length > 1) {
+        router.back();
+      } else {
+        router.push("/");
+      }
       return;
     }
-
-    setFormData((current) => ({
-      ...current,
-      name: profile?.display_name || user.user_metadata?.full_name || current.name,
-      email: user.email || current.email,
-      dateOfBirth: profile?.date_of_birth || current.dateOfBirth,
-      primaryMode: onboardingPrimaryMode(profile) || current.primaryMode || "buyer",
-      locationFocus: profile?.location_focus || current.locationFocus,
-      prcLicense: profile?.prc_license || current.prcLicense,
-    }));
-    setStep(2);
+    if (step === 2) {
+      setAuthBusy(true);
+      try {
+        await signOut("local");
+      } finally {
+        setAuthBusy(false);
+        setStep(1);
+        setOtpSent(false);
+        setOtpCode("");
+        setEmailConfirmationSent(false);
+        resetCaptcha();
+        showToast("Signed out. You can use another account.", "success");
+      }
+      return;
+    }
+    setStep((current) => Math.max(1, current - 1));
   };
 
   useEffect(() => {
     let active = true;
     const checkSession = async () => {
-      const { data: { user } } = await getUser();
-      if (active && user) await continueAuthenticatedUser(user);
+      try {
+        const { data: { user } } = await getUser();
+        if (active && user) await continueAuthenticatedUser(user);
+      } catch (error) {
+        if (active) showToast(sanitizeError(error, "Could not verify your session."));
+      }
     };
     checkSession();
     return () => { active = false; };
@@ -172,18 +221,48 @@ export default function OnboardingPage() {
     trackEvent(GA_EVENTS.ONBOARDING_STEP, { step });
   }, [step]);
 
+  const clearCode = () => {
+    setOtpSent(false);
+    setOtpCode("");
+    setToast(null);
+    if (otpSent) resetCaptcha();
+  };
+
+  const changeMethod = (code, intent = "signin") => {
+    clearCode();
+    setUseOtp(code);
+    setAuthIntent(intent);
+    setEmailConfirmationSent(false);
+    if (intent !== authIntent) {
+      setFormData((current) => ({ ...current, password: "" }));
+      resetCaptcha();
+    }
+    requestAnimationFrame(() => {
+      const field = code || !formData.email ? emailRef : passwordRef;
+      field.current?.focus();
+    });
+  };
+
   const setEmail = (email) => {
+    if (otpSent) clearCode();
     setEmailConfirmationSent(false);
     setFormData((current) => ({ ...current, email }));
   };
 
-  const handleAuth = async () => {
+  const canSubmit = !authBusy && !confirmationBusy && !!captchaToken && formData.email.includes("@")
+    && (useOtp ? !otpSent || otpCode.length === 6 : formData.password.length >= 8);
+
+  const handleAuth = async (event) => {
+    event.preventDefault();
+    if (!canSubmit) return;
+    setAuthBusy(true);
     try {
       if (useOtp) {
         if (!otpSent) {
           const { error } = await signInWithOtp(formData.email, captchaToken);
           if (error) throw error;
           setOtpSent(true);
+          requestAnimationFrame(() => codeRef.current?.focus());
           showToast("Check your email for the secure sign-in code.", "success");
           return;
         }
@@ -214,12 +293,11 @@ export default function OnboardingPage() {
         throw signInError || new Error("The email or password is incorrect.");
       }
 
-      const freshToken = await turnstileRef.current?.refresh();
       const { data: signUpData, error: signUpError } = await signUp(
         formData.email,
         formData.password,
         null,
-        freshToken || "",
+        captchaToken,
         onboardingReturnUrl(),
       );
       if (signUpError) throw signUpError;
@@ -233,17 +311,23 @@ export default function OnboardingPage() {
       }
     } catch (error) {
       resetCaptcha();
-      showToast(sanitizeError(error, "Authentication failed."));
+      if (useOtp && otpSent) {
+        requestAnimationFrame(() => codeRef.current?.select());
+      }
+      showToast(error?.code === "otp_expired" && useOtp && otpSent
+        ? "This sign-in code is invalid or expired. Request a new code."
+        : sanitizeError(error, "Authentication failed."));
+    } finally {
+      setAuthBusy(false);
     }
   };
 
   const handleResendConfirmation = async () => {
     setConfirmationBusy(true);
     try {
-      const freshToken = await turnstileRef.current?.refresh();
       const { error } = await resendSignupConfirmation(
         formData.email,
-        freshToken || "",
+        captchaToken,
         onboardingReturnUrl(),
       );
       if (error) throw error;
@@ -262,6 +346,7 @@ export default function OnboardingPage() {
     setOtpSent(false);
     setOtpCode("");
     setFormData((current) => ({ ...current, email: "", password: "" }));
+    emailRef.current?.focus();
     resetCaptcha();
   };
 
@@ -312,6 +397,7 @@ export default function OnboardingPage() {
         logo_alignment: "left",
         width: Math.min(400, Math.max(240, button.clientWidth || 400)),
       });
+      setGoogleStatus("ready");
     } catch (error) {
       setGoogleStatus("unavailable");
       showToast(sanitizeError(error, "Google sign-in is temporarily unavailable."));
@@ -357,7 +443,7 @@ export default function OnboardingPage() {
 
   const renderAuth = () => (
     <div className="flex flex-col animate-[fadeIn_0.5s_ease-out]">
-      <span className="text-gold-accent font-label-caps text-[12px] tracking-widest uppercase mb-4">Phase 01 // Secure access</span>
+      <span className="text-gold-accent font-label-caps text-[12px] tracking-widest uppercase mb-4">Step 1 of 4 · Sign in</span>
       <h1 className="font-headline-editorial text-4xl md:text-5xl text-on-surface mb-2">Sign in or create an account</h1>
       <aside className="mb-6 rounded-lg border border-gold-accent/30 bg-gold-accent/5 p-4" aria-label="Invited human-testing notice">
         <p className="font-label-caps text-[12px] uppercase tracking-widest text-gold-accent">Invited human-testing pilot</p>
@@ -372,61 +458,68 @@ export default function OnboardingPage() {
         </p>
       </aside>
 
-      <div className="flex flex-col gap-5 mb-6">
-        <label className="flex flex-col gap-2 text-sm font-bold text-on-surface">
-          Email address
-          <input className="bg-surface border border-surface-variant rounded px-4 py-3 text-on-surface focus:outline-none focus:border-gold-accent" type="email" autoComplete="email" value={formData.email} onChange={(event) => setEmail(event.target.value)} />
-        </label>
-        <label className="flex flex-col gap-2 text-sm font-bold text-on-surface">
-            {useOtp ? (otpSent ? "Verification code" : "Email sign-in") : "Password"}
-          {!useOtp ? (
-            <input className="bg-surface border border-surface-variant rounded px-4 py-3 text-on-surface focus:outline-none focus:border-gold-accent" type="password" autoComplete="current-password" minLength={8} value={formData.password} onChange={(event) => setFormData({ ...formData, password: event.target.value })} />
-          ) : otpSent ? (
-            <input className="bg-surface border border-surface-variant rounded px-4 py-3 text-on-surface text-center tracking-[0.12em] font-mono focus:outline-none focus:border-gold-accent" inputMode="numeric" maxLength={6} value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, ""))} />
-          ) : (
-            <span className="font-normal text-text-secondary">We will email a secure code and sign-in link.</span>
-          )}
-        </label>
-      </div>
-
-      {authIntent === "signup" && !emailConfirmationSent && (
-        <p className="mb-4 text-sm text-text-secondary">You’ll need to confirm this email before setting up your profile.</p>
-      )}
-
-      {emailConfirmationSent && (
-        <div className="mb-4 rounded border border-success/40 bg-success/5 p-4" role="status">
-          <p className="font-label-caps text-[12px] tracking-widest text-success uppercase mb-2">Confirm your email</p>
-          <p className="text-sm text-text-secondary">Open the link sent to <strong className="text-on-surface break-all">{formData.email}</strong>, then finish your profile here.</p>
-          <div className="flex flex-wrap gap-3 mt-4">
-            <button type="button" className="min-h-11 px-4 rounded border border-success/40 text-success text-xs font-bold disabled:opacity-50" disabled={confirmationBusy || !captchaToken} onClick={handleResendConfirmation}>
-              {confirmationBusy ? "Sending…" : "Resend confirmation email"}
-            </button>
-            {!captchaToken && <p className="text-xs text-text-muted leading-relaxed mt-3">Complete the security check to resend.</p>}
-            <button type="button" className="min-h-11 px-4 rounded border border-surface-variant text-on-surface text-xs font-bold" onClick={handleDifferentEmail}>
-              Use a different email
-            </button>
-          </div>
+      <form method="post" onSubmit={handleAuth} aria-busy={authBusy}>
+        <div className="flex flex-col gap-5 mb-6">
+          <label className="flex flex-col gap-2 text-sm font-bold text-on-surface">
+            Email address
+            <input className="bg-surface border border-surface-variant rounded px-4 py-3 text-base md:text-sm text-on-surface focus:outline-none focus:border-gold-accent" ref={emailRef} type="email" required readOnly={authBusy || confirmationBusy} autoComplete="email" value={formData.email} onChange={(event) => setEmail(event.target.value)} />
+          </label>
+          <label className="flex flex-col gap-2 text-sm font-bold text-on-surface">
+              {useOtp ? (otpSent ? "Verification code" : "Email sign-in") : "Password"}
+            {!useOtp ? (
+              <input className="bg-surface border border-surface-variant rounded px-4 py-3 text-base md:text-sm text-on-surface focus:outline-none focus:border-gold-accent" ref={passwordRef} type="password" required readOnly={authBusy} autoComplete={authIntent === "signup" ? "new-password" : "current-password"} minLength={8} value={formData.password} onChange={(event) => setFormData({ ...formData, password: event.target.value })} />
+            ) : otpSent ? (
+              <input className="bg-surface border border-surface-variant rounded px-4 py-3 text-base md:text-sm text-on-surface text-center tracking-[0.12em] font-mono focus:outline-none focus:border-gold-accent" ref={codeRef} autoComplete="one-time-code" inputMode="numeric" required readOnly={authBusy} maxLength={6} value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, ""))} />
+            ) : (
+              <span className="font-normal text-text-secondary">We will email a secure code and sign-in link.</span>
+            )}
+          </label>
         </div>
-      )}
 
-      <div className="mb-4 flex justify-center">
-        <TurnstileGate ref={turnstileRef} onToken={setCaptchaToken} onError={showToast} />
-      </div>
-      <button className="w-full bg-gold-accent text-background font-working-title font-bold py-4 px-6 rounded disabled:opacity-50 mb-3" onClick={handleAuth} disabled={!formData.email.includes("@") || (!useOtp && formData.password.length < 8) || (useOtp && otpSent && otpCode.length !== 6) || !captchaToken}>
-        {useOtp && !otpSent ? "Send verification code →" : useOtp && otpSent ? "Verify and continue →" : authIntent === "signup" ? "Create my account →" : "Sign in with email →"}
-      </button>
-      {!otpSent && (
-        <button className="w-full text-text-secondary text-sm font-bold hover:text-gold-accent mb-3" onClick={() => { setUseOtp(!useOtp); setAuthIntent("signin"); }}>
-          {useOtp ? "Sign in with a password" : "Sign in with a code"}
+        {authIntent === "signup" && !emailConfirmationSent && (
+          <p className="mb-4 text-sm text-text-secondary">You’ll need to confirm this email before setting up your profile.</p>
+        )}
+
+        {emailConfirmationSent && (
+          <div className="mb-4 rounded border border-success/40 bg-success/5 p-4" role="status">
+            <p className="font-label-caps text-[12px] tracking-widest text-success uppercase mb-2">Confirm your email</p>
+            <p className="text-sm text-text-secondary">Open the link sent to <strong className="text-on-surface break-all">{formData.email}</strong>, then finish your profile here.</p>
+            <div className="flex flex-wrap gap-3 mt-4">
+              <button type="button" className="min-h-11 px-4 rounded border border-success/40 text-success text-xs font-bold disabled:opacity-50" disabled={authBusy || confirmationBusy || !captchaToken} onClick={handleResendConfirmation}>
+                {confirmationBusy ? "Sending…" : "Resend confirmation email"}
+              </button>
+              {!captchaToken && <p className="text-xs text-text-muted leading-relaxed mt-3">Complete the security check to resend.</p>}
+              <button type="button" className="min-h-11 px-4 rounded border border-surface-variant text-on-surface text-xs font-bold" disabled={authBusy || confirmationBusy} onClick={handleDifferentEmail}>
+                Use a different email
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="mb-4 flex justify-center">
+          <TurnstileGate ref={turnstileRef} onToken={setCaptchaToken} onError={showToast} />
+        </div>
+        <button type="submit" className="w-full min-h-11 bg-gold-accent text-background font-working-title font-bold py-4 px-6 rounded disabled:opacity-50 mb-3" disabled={!canSubmit}>
+          {authBusy ? (useOtp && !otpSent ? "Sending code…" : "Checking…")
+            : useOtp ? (otpSent ? "Verify and continue →" : "Send verification code →")
+            : authIntent === "signup" ? "Create my account →" : "Sign in with email →"}
+        </button>
+      </form>
+      {otpSent && (
+        <button type="button" className="w-full min-h-11 text-text-secondary text-sm font-bold hover:text-gold-accent mb-3" disabled={authBusy} onClick={() => changeMethod(true)}>
+          Request a new code
         </button>
       )}
+      <button type="button" className="w-full min-h-11 text-text-secondary text-sm font-bold hover:text-gold-accent mb-3" disabled={authBusy || confirmationBusy} onClick={() => changeMethod(!useOtp)}>
+        {useOtp ? "Sign in with a password" : "Sign in with a code"}
+      </button>
       {!useOtp && authIntent === "signin" && (
-        <Link href="/reset-password" className="flex min-h-11 items-center justify-center font-mono text-xs uppercase tracking-wider text-gold-accent underline hover:text-gold-bright">
+        <a href={recoveryHref} className="flex min-h-11 items-center justify-center font-mono text-xs uppercase tracking-wider text-gold-accent underline hover:text-gold-bright">
           Forgot password?
-        </Link>
+        </a>
       )}
-      {!useOtp && !otpSent && (
-        <button className="w-full text-text-secondary text-sm font-bold hover:text-gold-accent mb-6" onClick={() => { setAuthIntent((current) => current === "signin" ? "signup" : "signin"); setEmailConfirmationSent(false); resetCaptcha(); }}>
+      {!useOtp && (
+        <button type="button" className="w-full min-h-11 text-text-secondary text-sm font-bold hover:text-gold-accent mb-6" disabled={authBusy || confirmationBusy} onClick={() => changeMethod(false, authIntent === "signin" ? "signup" : "signin")}>
           {authIntent === "signin" ? "Create a new ScoutIt account" : "I already have an account"}
         </button>
       )}
@@ -446,40 +539,68 @@ export default function OnboardingPage() {
         className="flex min-h-11 w-full items-center justify-center"
         role="group"
         aria-label="Continue with Google"
-      >
-        {googleStatus === "unavailable" ? (
-          <span className="text-xs text-text-secondary" role="status">Google sign-in is temporarily unavailable. Use email or a secure code instead.</span>
-        ) : (
-          <span className="text-xs text-text-muted">Loading secure Google sign-in…</span>
-        )}
-      </div>
+      />
+      {googleStatus === "unavailable" && (
+        <span className="mt-1 block text-center text-xs text-text-secondary" role="status">
+          Google sign-in is temporarily unavailable. Use email or a secure code instead.
+        </span>
+      )}
+      {googleStatus === "loading" && (
+        <span className="mt-1 block text-center text-xs text-text-muted">
+          Loading secure Google sign-in…
+        </span>
+      )}
       <PrivacyNotice />
     </div>
   );
 
-  const renderProfile = () => (
-    <div className="flex flex-col animate-[fadeIn_0.5s_ease-out]">
-      <span className="text-gold-accent font-label-caps text-[12px] tracking-widest uppercase mb-4">Phase 02 // Private profile</span>
-      <h1 className="font-headline-editorial text-4xl md:text-5xl text-on-surface mb-2">Tell us who you are</h1>
-      <p className="text-text-secondary font-body-md mb-8">Your birth date is used only for the 18+ eligibility check and is never shown publicly.</p>
-      <div className="flex flex-col gap-5 mb-8">
-        <label className="flex flex-col gap-2 text-sm font-bold text-on-surface">
-          Full name
-          <input className="bg-surface border border-surface-variant rounded px-4 py-3 text-on-surface focus:outline-none focus:border-gold-accent" autoComplete="name" maxLength={120} value={formData.name} onChange={(event) => setFormData({ ...formData, name: event.target.value })} />
-        </label>
-        <label className="flex flex-col gap-2 text-sm font-bold text-on-surface">
-          Date of birth
-          <input className="bg-surface border border-surface-variant rounded px-4 py-3 text-base text-on-surface focus:outline-none focus:border-gold-accent" type="date" max={new Date().toISOString().slice(0, 10)} value={formData.dateOfBirth} onChange={(event) => setFormData({ ...formData, dateOfBirth: event.target.value })} />
-          <span className="font-normal text-[12px] text-text-muted">Required. ScoutIt is for adults 18 and over.</span>
-        </label>
-      </div>
-      <button className="w-full bg-gold-accent text-background font-working-title font-bold py-4 px-6 rounded disabled:opacity-50" onClick={() => setStep(3)} disabled={!formData.name.trim() || !formData.dateOfBirth}>Choose my role</button>
-    </div>
-  );
+  const renderProfile = () => {
+    const trimmedName = formData.name.trim();
+    const nameTooShort = trimmedName.length > 0 && trimmedName.length < 2;
+    const dobCheck = formData.dateOfBirth ? statusFromDateOfBirth(formData.dateOfBirth) : null;
+    const profileValid = trimmedName.length >= 2 && Boolean(dobCheck?.ok);
+
+    return (
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (profileValid) setStep(3);
+        }}
+        className="flex flex-col animate-[fadeIn_0.5s_ease-out]"
+      >
+        <span className="text-gold-accent font-label-caps text-[12px] tracking-widest uppercase mb-4">Step 2 of 4 · Your profile</span>
+        <h1 className="font-headline-editorial text-4xl md:text-5xl text-on-surface mb-2">Tell us who you are</h1>
+        <p className="text-text-secondary font-body-md mb-8">Your birth date is used only for the 18+ eligibility check and is never shown publicly.</p>
+        <div className="flex flex-col gap-5 mb-8">
+          <label className="flex flex-col gap-2 text-sm font-bold text-on-surface">
+            Full name
+            <input className="bg-surface border border-surface-variant rounded px-4 py-3 text-base md:text-sm text-on-surface focus:outline-none focus:border-gold-accent" autoComplete="name" maxLength={120} value={formData.name} onChange={(event) => setFormData({ ...formData, name: event.target.value })} />
+            {nameTooShort && (
+              <p role="alert" className="font-normal text-xs text-error">
+                Enter at least 2 characters for your full name.
+              </p>
+            )}
+          </label>
+          <label className="flex flex-col gap-2 text-sm font-bold text-on-surface">
+            Date of birth
+            <input className="bg-surface border border-surface-variant rounded px-4 py-3 text-base md:text-sm text-on-surface focus:outline-none focus:border-gold-accent" type="date" max={new Date().toISOString().slice(0, 10)} value={formData.dateOfBirth} onChange={(event) => setFormData({ ...formData, dateOfBirth: event.target.value })} />
+            {dobCheck && !dobCheck.ok ? (
+              <p role="alert" className="font-normal text-xs text-error">
+                {dobCheck.error}
+              </p>
+            ) : (
+              <span className="font-normal text-[12px] text-text-muted">Required. ScoutIt is for adults 18 and over.</span>
+            )}
+          </label>
+        </div>
+        <button type="submit" className="w-full min-h-11 bg-gold-accent text-background font-working-title font-bold py-4 px-6 rounded disabled:opacity-50" disabled={!profileValid}>Choose my role</button>
+      </form>
+    );
+  };
 
   const renderRole = () => (
     <div className="flex flex-col animate-[fadeIn_0.5s_ease-out]">
-      <span className="text-gold-accent font-label-caps text-[12px] tracking-widest uppercase mb-4">Phase 03 // Primary role</span>
+      <span className="text-gold-accent font-label-caps text-[12px] tracking-widest uppercase mb-4">Step 3 of 4 · Primary role</span>
       <h1 className="font-headline-editorial text-4xl md:text-5xl text-on-surface mb-2">How will you start?</h1>
       <p className="text-text-secondary font-body-md mb-8">Choose one primary role now. You can request additional roles later.</p>
       <div className="grid grid-cols-1 gap-4 mb-8">
@@ -496,29 +617,41 @@ export default function OnboardingPage() {
       <div className="p-4 rounded border border-surface-variant bg-surface/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs mb-8">
         <div>
           <span className="font-working-title text-on-surface block mb-0.5">Space Photographer, Site Researcher, or Event Designer?</span>
-          <span className="text-text-secondary leading-snug">The Layer 04 Crust specialist network is assembling its founding cohort.</span>
+          <span className="text-text-secondary leading-snug">Photographers, site researchers, and event designers can apply to join our founding specialist network.</span>
         </div>
         <button
           type="button"
-          className="shrink-0 text-gold-accent hover:text-gold-bright underline font-mono uppercase tracking-wider text-left sm:text-right transition cursor-pointer"
+          className="min-h-11 shrink-0 text-gold-accent hover:text-gold-bright underline font-mono uppercase tracking-wider text-left sm:text-right transition cursor-pointer"
           onClick={() => window.dispatchEvent(new CustomEvent("scoutit:open-waitlist", { detail: { role: "photographer", source: "onboarding-role-select" } }))}
         >
           Apply to Founding Cohort →
         </button>
       </div>
-      <button className="w-full bg-gold-accent text-background font-working-title font-bold py-4 px-6 rounded disabled:opacity-50" onClick={() => setStep(4)} disabled={!formData.primaryMode}>Continue setup</button>
+      <button type="button" className="w-full min-h-11 bg-gold-accent text-background font-working-title font-bold py-4 px-6 rounded disabled:opacity-50" onClick={() => setStep(4)} disabled={!formData.primaryMode}>Continue setup</button>
     </div>
   );
 
   const renderCalibration = () => {
     const mode = formData.primaryMode;
+    const brokerInvalid = mode === "broker" && !isPrcLicenseFormatValid(formData.prcLicense);
+
     return (
-      <div className="flex flex-col animate-[fadeIn_0.5s_ease-out]">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (mode === "owner") return;
+          if (!saving && formData.acceptedTerms && !brokerInvalid) {
+            completeOnboarding();
+          }
+        }}
+        className="flex flex-col animate-[fadeIn_0.5s_ease-out]"
+      >
+        <span className="text-gold-accent font-label-caps text-[12px] tracking-widest uppercase mb-4">Step 4 of 4 · Finish setup</span>
         <h1 className="font-headline-editorial text-4xl md:text-5xl text-on-surface mb-8">Finish setup</h1>
         <div className="bg-surface-alt border border-surface-variant rounded-lg p-6 md:p-8 mb-8">
-          {mode === "buyer" && <><h2 className="font-working-title text-xl text-on-surface mb-2">Where are you scouting?</h2><p className="text-text-secondary text-sm mb-6">Optional and private. This helps personalize your discovery feed.</p><input className="bg-surface border border-surface-variant rounded px-4 py-3 text-on-surface focus:outline-none focus:border-gold-accent w-full" maxLength={160} placeholder="e.g. BGC, Makati, Siargao" value={formData.locationFocus} onChange={(event) => setFormData({ ...formData, locationFocus: event.target.value })} /></>}
+          {mode === "buyer" && <><h2 className="font-working-title text-xl text-on-surface mb-2">Where are you scouting?</h2><p className="text-text-secondary text-sm mb-6">Optional and private. This helps personalize your discovery feed.</p><input className="bg-surface border border-surface-variant rounded px-4 py-3 text-base md:text-sm text-on-surface focus:outline-none focus:border-gold-accent w-full" maxLength={160} placeholder="e.g. BGC, Makati, Siargao" value={formData.locationFocus} onChange={(event) => setFormData({ ...formData, locationFocus: event.target.value })} /></>}
           {mode === "owner" && <><h2 className="font-working-title text-xl text-on-surface mb-2">Ready to list a property?</h2><p className="text-text-secondary text-sm">You can open the listing builder immediately after your account setup succeeds, or explore the dashboard first.</p></>}
-          {mode === "broker" && <><h2 className="font-working-title text-xl text-on-surface mb-2">Broker license</h2><p className="text-text-secondary text-sm mb-3">Enter your PRC Real Estate Broker license number. This records your claim; public verification remains a separate review.</p><p className="text-text-secondary text-sm mb-6">ScoutIt lists <span className="text-on-surface">licensed real estate brokers</span>. A salesperson accreditation is a different credential and cannot be entered here. If that is what you hold, ask your supervising broker to register.</p><input className="bg-surface border border-surface-variant rounded px-4 py-3 text-on-surface focus:outline-none focus:border-gold-accent w-full uppercase" maxLength={80} placeholder="PRC-REB-XXXXXXX" value={formData.prcLicense} onChange={(event) => setFormData({ ...formData, prcLicense: event.target.value })} />{formData.prcLicense && !isPrcLicenseFormatValid(formData.prcLicense) && <p className="text-error text-sm mt-3">Enter a 7- or 8-digit PRC license number.</p>}</>}
+          {mode === "broker" && <><h2 className="font-working-title text-xl text-on-surface mb-2">Broker license</h2><p className="text-text-secondary text-sm mb-3">Enter your PRC Real Estate Broker license number. This records your claim; public verification remains a separate review.</p><p className="text-text-secondary text-sm mb-6">ScoutIt lists <span className="text-on-surface">licensed real estate brokers</span>. A salesperson accreditation is a different credential and cannot be entered here. If that is what you hold, ask your supervising broker to register.</p><input className="bg-surface border border-surface-variant rounded px-4 py-3 text-base md:text-sm text-on-surface focus:outline-none focus:border-gold-accent w-full uppercase" maxLength={80} placeholder="PRC-REB-XXXXXXX" value={formData.prcLicense} onChange={(event) => setFormData({ ...formData, prcLicense: event.target.value })} />{formData.prcLicense && !isPrcLicenseFormatValid(formData.prcLicense) && <p className="text-error text-sm mt-3">Enter a 7- or 8-digit PRC license number.</p>}</>}
         </div>
         <label className="mb-6 flex min-h-11 cursor-pointer items-start gap-3 rounded border border-surface-variant bg-surface p-4 text-sm text-text-secondary">
           <input
@@ -534,11 +667,11 @@ export default function OnboardingPage() {
           </span>
         </label>
         {mode === "owner" ? (
-          <div className="flex flex-col gap-3"><button className="w-full bg-gold-accent text-background font-working-title font-bold py-4 px-6 rounded disabled:opacity-50" disabled={saving || !formData.acceptedTerms} onClick={() => completeOnboarding({ openOwnerWizard: true })}>Create my first listing</button><button className="w-full bg-surface border border-surface-variant text-on-surface font-working-title font-bold py-4 px-6 rounded disabled:opacity-50" disabled={saving || !formData.acceptedTerms} onClick={() => completeOnboarding()}>Explore dashboard first</button></div>
+          <div className="flex flex-col gap-3"><button type="button" className="w-full min-h-11 bg-gold-accent text-background font-working-title font-bold py-4 px-6 rounded disabled:opacity-50" disabled={saving || !formData.acceptedTerms} onClick={() => completeOnboarding({ openOwnerWizard: true })}>Create my first listing</button><button type="button" className="w-full min-h-11 bg-surface border border-surface-variant text-on-surface font-working-title font-bold py-4 px-6 rounded disabled:opacity-50" disabled={saving || !formData.acceptedTerms} onClick={() => completeOnboarding()}>Explore dashboard first</button></div>
         ) : (
-          <button className="w-full bg-gold-accent text-background font-working-title font-bold py-4 px-6 rounded disabled:opacity-50" disabled={saving || !formData.acceptedTerms || (mode === "broker" && !isPrcLicenseFormatValid(formData.prcLicense))} onClick={() => completeOnboarding()}>{saving ? "Securing profile…" : "Enter my dashboard"}</button>
+          <button type="submit" className="w-full min-h-11 bg-gold-accent text-background font-working-title font-bold py-4 px-6 rounded disabled:opacity-50" disabled={saving || !formData.acceptedTerms || brokerInvalid}>{saving ? "Securing profile…" : "Enter my dashboard"}</button>
         )}
-      </div>
+      </form>
     );
   };
 
@@ -546,10 +679,10 @@ export default function OnboardingPage() {
     <div className="relative min-h-screen bg-background text-text-primary flex flex-col">
       <AtmosphereBackground variant="hero" />
       {toast && <div role="status" aria-live="polite" className="fixed top-4 left-1/2 -translate-x-1/2 z-[9999] bg-surface border border-gold-accent/50 text-on-surface px-6 py-3 rounded-full shadow-2xl"><span className="text-sm font-working-title">{toast.message}</span></div>}
-      <header className="relative z-40 p-6 md:p-8 grid grid-cols-3 items-center sticky top-0 bg-background/90 backdrop-blur-md border-b border-surface-variant">
-        <button onClick={() => step === 1 ? router.back() : setStep((current) => current - 1)} className="justify-self-start text-text-secondary hover:text-gold-accent text-sm font-bold tracking-widest uppercase">← Back</button>
-        <Link href="/" className="justify-self-center font-display-md text-2xl text-gold-accent tracking-tighter">S<span className="text-on-surface">cout</span>IT</Link>
-        <div className="justify-self-end flex gap-2">{[1, 2, 3, 4].map((phase) => <div key={phase} className={"h-1.5 rounded-full transition-all " + (step >= phase ? "w-6 bg-gold-accent" : "w-2 bg-surface-variant")} />)}</div>
+      <header className="relative z-40 px-4 py-4 md:p-8 flex items-center justify-between gap-2 sticky top-0 bg-background/90 backdrop-blur-md border-b border-surface-variant">
+        <button type="button" disabled={authBusy || saving} onClick={handleBack} className="min-h-11 inline-flex items-center text-text-secondary hover:text-gold-accent text-xs sm:text-sm font-bold tracking-wider sm:tracking-widest uppercase disabled:opacity-50 shrink-0">{step === 2 ? "← Use another account" : "← Back"}</button>
+        <Link href="/" className="shrink-0 font-display-md text-xl sm:text-2xl text-gold-accent tracking-tighter">S<span className="text-on-surface">cout</span>IT</Link>
+        <div className="flex gap-1.5 sm:gap-2 shrink-0">{[1, 2, 3, 4].map((phase) => <div key={phase} className={"h-1.5 rounded-full transition-all " + (step >= phase ? "w-5 sm:w-6 bg-gold-accent" : "w-2 bg-surface-variant")} />)}</div>
       </header>
       <main className="relative z-10 flex-1 flex flex-col justify-center max-w-[600px] mx-auto w-full p-6 md:p-8 py-12">
         {step === 1 && renderAuth()}

@@ -1,7 +1,12 @@
+"use client";
+
 import Link from "next/link";
 import { BriefcaseBusiness, CalendarDays, LayoutGrid, MessageSquareText } from "lucide-react";
+import { useUser } from "@/context/UserContext";
+import { getHeldRoles } from "@/lib/dashboardModes";
 import { isPipelineRole } from "@/lib/workspaceDeck";
 import { WORKSPACE_COMMAND_DESTINATIONS } from "@/lib/navigationManifest";
+import styles from "./WorkspaceCommandBar.module.css";
 
 const ICONS = {
   workspace: LayoutGrid,
@@ -28,8 +33,7 @@ const DESTINATIONS = (WORKSPACE_COMMAND_DESTINATIONS?.length ? WORKSPACE_COMMAND
  * feel like views of the same system instead of unrelated tools.
  *
  * A-205 (Workspace Deck) & A-295: the bar is the deck's tab strip.
- * For non-pipeline roles (buyer / seeker / exploring), CRM and Calendar
- * are omitted so seekers only see their relevant deal deck (Workspace & Inbox).
+ * Buyers keep Calendar for viewings. Only pipeline roles see CRM.
  * Pipeline roles (owner / broker / salesperson) receive all four tools.
  */
 export default function WorkspaceCommandBar({
@@ -38,10 +42,24 @@ export default function WorkspaceCommandBar({
   roleLabel = null,
   className = "",
   mode = "owner",
+  heldRoles = null,
 }) {
-  const isPipeline = Array.isArray(mode)
-    ? isPipelineRole(mode)
-    : (mode ? isPipelineRole([mode]) : true);
+  const { currentUser } = useUser();
+  const resolvedHeldRoles =
+    Array.isArray(heldRoles) && heldRoles.length > 0
+      ? heldRoles
+      : getHeldRoles(currentUser);
+
+  let isPipeline = false;
+  if (Array.isArray(mode)) {
+    isPipeline = isPipelineRole(mode);
+  } else if (mode === "all") {
+    isPipeline = Array.isArray(heldRoles)
+      ? isPipelineRole(heldRoles)
+      : (resolvedHeldRoles.length > 0 ? isPipelineRole(resolvedHeldRoles) : isPipelineRole([mode]));
+  } else if (mode) {
+    isPipeline = isPipelineRole([mode]);
+  }
 
   const visibleDestinations = DESTINATIONS.filter((d) => {
     if (d.id === "crm") {
@@ -55,7 +73,8 @@ export default function WorkspaceCommandBar({
   return (
     <nav
       aria-label="Deal workspace"
-      className={`grid ${gridClass} gap-1 rounded-lg border border-gold-accent/20 bg-surface/75 p-1.5 backdrop-blur-xl ${className}`}
+      data-count={visibleDestinations.length}
+      className={`${styles.bar} grid ${gridClass} gap-1 rounded-lg border border-gold-accent/20 bg-surface/75 p-1.5 backdrop-blur-xl ${className}`}
     >
       {visibleDestinations.map(({ id, href, label, detail, Icon }) => {
         const selected = active === id;
@@ -68,27 +87,19 @@ export default function WorkspaceCommandBar({
             href={href}
             aria-current={selected ? "page" : undefined}
             aria-label={badge ? `${displayLabel}, ${badge} unread` : displayLabel}
-            className={`group relative flex min-h-11 flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-md border px-1 sm:px-2.5 py-1.5 sm:py-2 transition-all duration-300 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent/70 active:scale-[0.98] touch-manipulation ${
+            title={`${displayLabel} · ${displayDetail}`}
+            className={`relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1.5 rounded-md border py-2 text-center transition-all duration-300 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent/70 active:scale-[0.98] touch-manipulation ${
               selected
                 ? "border-gold-accent/50 bg-gold-accent text-background shadow-[0_0_18px_rgba(var(--accent-rgb),0.18)]"
                 : "border-transparent text-text-secondary hover:border-gold-accent/25 hover:bg-surface-variant/50 hover:text-on-surface"
             }`}
           >
-            <Icon size={16} strokeWidth={1.7} className="shrink-0" aria-hidden="true" />
-            <span className="min-w-0 flex flex-col items-center sm:items-start text-center sm:text-left leading-none">
-              <span className="block font-mono text-xs font-bold uppercase tracking-wider sm:tracking-[0.12em] truncate max-w-full">
-                {displayLabel}
-              </span>
-              <span
-                className={`hidden text-xs sm:block mt-0.5 ${selected ? "text-background/80" : "text-text-muted"}`}
-              >
-                {displayDetail}
-              </span>
-            </span>
+            <Icon size={19} strokeWidth={1.7} aria-hidden="true" />
+            <span className={styles.label}>{displayLabel}</span>
             {badge && (
               <span
                 aria-hidden="true"
-                className={`absolute top-0.5 right-1 sm:-top-1 sm:-right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-xs font-bold ${
+                className={`absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-xs font-bold ${
                   selected ? "bg-background text-gold-accent" : "bg-gold-accent text-background"
                 }`}
               >

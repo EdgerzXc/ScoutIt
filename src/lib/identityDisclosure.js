@@ -47,6 +47,7 @@ export const IDENTITY_REVEALING_STATUSES = Object.freeze([
   "accepted",
   "active",
   "connected",
+  "viewing_scheduled",
   "closed",
   "reported",
 ]);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   LISTER_RELATIONSHIPS,
   OWNER_SOVEREIGNTY_DISCLAIMER,
@@ -52,7 +53,6 @@ export default function ListerDeclarationModal({
 }) {
   const [relationship, setRelationship] = useState(null);
   const [agreed, setAgreed] = useState(false);
-  const [touched, setTouched] = useState(false);
   const cardRef = useRef(null);
 
   // A fresh prompt must never inherit the previous listing's answers.
@@ -60,7 +60,6 @@ export default function ListerDeclarationModal({
     if (open) {
       setRelationship(null);
       setAgreed(false);
-      setTouched(false);
       // Focus the card, not the first radio — landing on "Direct Property
       // Owner" with a screen reader mid-announcement is how someone agrees to
       // the wrong thing.
@@ -70,7 +69,7 @@ export default function ListerDeclarationModal({
 
   useModalDialog(cardRef, { active: open, onClose: busy ? undefined : onCancel });
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
   // `agreed === true` only — the server validates identically. A truthy check
   // here would let a non-boolean through and produce a passing UI against a
@@ -78,19 +77,18 @@ export default function ListerDeclarationModal({
   const ready = Boolean(relationship) && agreed === true;
 
   const submit = () => {
-    setTouched(true);
     if (!ready || busy) return;
     onSubmit?.({ relationship, agreed: true });
   };
 
-  return (
+  return createPortal(
     <div className="ld-overlay" role="presentation">
       <style jsx global>{`
         /* ── MOBILE FIRST (390px): full-screen sheet ──────────────────── */
         .ld-overlay {
           position: fixed;
           inset: 0;
-          z-index: 950;
+          z-index: 1100;
           background: rgba(var(--bg-rgb), 0.88);
           backdrop-filter: blur(7px);
           display: flex;
@@ -332,7 +330,7 @@ export default function ListerDeclarationModal({
         </h2>
         <p className="ld-sub">
           Philippine law (RESA RA 9646) requires whoever publishes a listing to state their
-          standing. Asked once per listing — you won&apos;t see this again on re-publish.
+          standing. Asked once per listing. You won&apos;t see this again on re-publish.
         </p>
         {listingTitle && <div className="ld-listing">{listingTitle}</div>}
 
@@ -379,11 +377,11 @@ export default function ListerDeclarationModal({
           </span>
         </label>
 
-        {touched && !ready && !error && (
-          <div className="ld-hint">
+        {!ready && !error && !busy && (
+          <div className="ld-hint" role="status" aria-live="polite">
             {!relationship
-              ? "Choose how you are related to this property."
-              : "Tick the acknowledgement to publish."}
+              ? "Choose how you are related to this property to continue."
+              : "Tick the acknowledgement above to publish."}
           </div>
         )}
         {error && <div className="ld-error" role="alert">{error}</div>}
@@ -403,10 +401,11 @@ export default function ListerDeclarationModal({
             onClick={() => onCancel?.()}
             disabled={busy}
           >
-            Cancel — keep as draft
+            Cancel and keep as draft
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

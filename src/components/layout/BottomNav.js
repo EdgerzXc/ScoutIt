@@ -12,6 +12,7 @@ import RoleActivationModal from "@/components/profile/RoleActivationModal";
 import { X, ShieldCheck } from "lucide-react";
 import { registerMobileBackAction } from "@/lib/mobileBackStack";
 import { BOTTOM_NAV_ITEMS } from "@/lib/navigationManifest";
+import { canAccessDashboardWorkspace } from "@/lib/dashboardModes";
 import { PROPERTY_REACTIONS_EVENT, readLocalPropertyReactions, writeLocalPropertyReactions } from "@/lib/localPropertyReactions";
 
 // Common Icons Collection to avoid repeating SVGs
@@ -298,6 +299,7 @@ export default function BottomNav() {
 
   const isDashboard = Boolean(pathname?.startsWith("/dashboard"));
   const [isNavExpanded, setIsNavExpanded] = useState(true);
+  const [openedByUser, setOpenedByUser] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const navTouchStartY = useRef(0);
   const isNavDragging = useRef(false);
@@ -315,6 +317,7 @@ export default function BottomNav() {
   // First-minute onboarding logic: The navigation starts expanded so users learn it exists.
   // After 60 seconds (1 minute), it automatically tucks down into the glowing pulsating gold line.
   useEffect(() => {
+    setOpenedByUser(false);
     setIsNavExpanded(true);
     const autoTuckTimer = setTimeout(() => {
       setIsNavExpanded(false);
@@ -347,14 +350,19 @@ export default function BottomNav() {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  // Back button integration: if bottom nav is pulled up on dashboard, pressing back tucks it
+  // The automatic first-minute preview must leave browser history alone.
   useEffect(() => {
-    if (isNavExpanded && isDashboard) {
+    if (openedByUser && isNavExpanded && isDashboard) {
       return registerMobileBackAction(() => {
         setIsNavExpanded(false);
       }, { action: "bottom_nav_tuck" });
     }
-  }, [isNavExpanded, isDashboard]);
+  }, [openedByUser, isNavExpanded, isDashboard]);
+
+  const expandNavigation = useCallback(() => {
+    setOpenedByUser(true);
+    setIsNavExpanded(true);
+  }, []);
 
   const handleNavTouchStart = useCallback((e) => {
     if (e.touches && e.touches.length === 1) {
@@ -377,14 +385,14 @@ export default function BottomNav() {
       const deltaY = e.changedTouches[0].clientY - navTouchStartY.current;
       // Dragging UP (deltaY < -15) opens bottom nav
       if (deltaY < -15 && !isNavExpanded) {
-        setIsNavExpanded(true);
+        expandNavigation();
       }
       // Dragging DOWN (deltaY > 15) collapses bottom nav
       else if (deltaY > 15 && isNavExpanded) {
         setIsNavExpanded(false);
       }
     }
-  }, [isNavExpanded]);
+  }, [isNavExpanded, expandNavigation]);
 
   // Back button integration: close sheets if open instead of kicking user home
   useEffect(() => {
@@ -504,7 +512,7 @@ export default function BottomNav() {
     // Platform administrators hold and have access to all workspaces & roles
     if (isAdmin) return true;
     if (roleDef.id === "all") {
-      return activeUserRoles.length >= 3;
+      return canAccessDashboardWorkspace("all", activeUserRoles);
     }
 
     return activeUserRoles.some((r) => {
@@ -843,7 +851,7 @@ export default function BottomNav() {
         {/* Glowing Pulsating Golden Line Handle (1-Tap & Drag Up) */}
         <button
           type="button"
-          onClick={() => setIsNavExpanded((prev) => !prev)}
+          onClick={() => isNavExpanded ? setIsNavExpanded(false) : expandNavigation()}
           onTouchStart={handleNavTouchStart}
           onTouchMove={handleNavTouchMove}
           onTouchEnd={handleNavTouchEnd}
@@ -1197,7 +1205,7 @@ export default function BottomNav() {
                     handleRoleSelect("mc_enterprise");
                   }}
                 >
-                  Enterprise Mission Control →
+                  Enterprise Console (Preview)
                 </Link>
               )}
             </div>

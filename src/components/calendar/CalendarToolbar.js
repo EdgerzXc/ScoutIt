@@ -67,6 +67,7 @@ export default function CalendarToolbar({
               key={v.id}
               type="button"
               onClick={() => onViewChange(v.id)}
+              aria-pressed={view === v.id}
               className={`px-3 py-1.5 min-h-11 md:min-h-0 text-[12px] uppercase tracking-wider font-mono transition-all duration-160 ease-out active:scale-[0.97]
                 ${view === v.id ? "bg-gold-accent text-background font-semibold" : "text-text-secondary hover:bg-surface-variant/40 hover:text-on-surface"}`}
             >

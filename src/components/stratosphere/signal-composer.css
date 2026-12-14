@@ -7,13 +7,13 @@
 .scp-overlay {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  z-index: 1100;
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 48px 16px;
+  padding: 48px 16px max(48px, env(safe-area-inset-bottom));
   overflow-y: auto;
-  background: rgba(13, 13, 13, 0.82);
+  background: var(--modal-scrim);
   backdrop-filter: blur(8px);
   animation: scp-fade 180ms var(--ease-out-custom);
 }
@@ -653,8 +653,8 @@
 /* Live Cognitive Dossier Preview Card */
 .scp-preview-card {
   position: relative;
-  background: #141417;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--surface2);
+  border: 1px solid var(--border-solid);
   border-radius: 2px;
   padding: 16px 18px;
   overflow: hidden;
@@ -1044,7 +1044,7 @@
 /* Mobile Responsiveness */
 @media (max-width: 600px) {
   .scp-overlay {
-    padding: 20px 10px;
+    padding: 20px 10px max(24px, env(safe-area-inset-bottom));
   }
 
   .scp-panel {

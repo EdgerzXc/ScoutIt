@@ -145,7 +145,12 @@ export default function NotificationPreferencesPanel() {
       {!loading && error && (
         <p className="np-error" role="alert">
           {error}{" "}
-          <button type="button" className="np-link" onClick={load} style={{ background: "none", border: "none", cursor: "pointer", textDecoration: "underline", padding: 0 }}>
+          <button
+            type="button"
+            className="np-link"
+            onClick={load}
+            style={{ background: "none", border: "none", cursor: "pointer", textDecoration: "underline", padding: "0 6px", minHeight: 44, display: "inline-flex", alignItems: "center" }}
+          >
             Try again
           </button>
         </p>

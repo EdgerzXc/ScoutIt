@@ -2,19 +2,40 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  directoryPhotoSrcSet,
   parsePriceAmount,
   formatCompactPhp,
   getCandidatePrices,
   getPropertyFloorSqm,
+  getUnitFloorSqm,
   getPropertyCapacity,
   matchesListingPurposes,
   sortDirectoryBuildings,
+  sortDirectoryUnits,
 } from "../directoryFilters";
 
 const root = process.cwd();
 const readSource = (relPath) => fs.readFileSync(path.join(root, relPath), "utf8");
 
 describe("directoryFilters utilities", () => {
+  it("offers smaller directory photo widths without enlarging or altering cropped and provider-owned sources", () => {
+    const source = "https://images.unsplash.com/photo-123?w=800&fit=crop";
+    expect(directoryPhotoSrcSet(source)).toBe(
+      "https://images.unsplash.com/photo-123?w=480&fit=crop 480w, https://images.unsplash.com/photo-123?w=720&fit=crop 720w, https://images.unsplash.com/photo-123?w=800&fit=crop 800w",
+    );
+    expect(directoryPhotoSrcSet(source + "&h=500")).toBeUndefined();
+    expect(directoryPhotoSrcSet("https://storage.example.com/signature.jpg")).toBeUndefined();
+  });
+
+  it("uses each unit's recorded area and sorts Most Units by parent inventory", () => {
+    const smaller = { unit: { size: "750 sqm" }, parent: { floor_sqm: 1500, units_inventory: [{}] } };
+    const larger = { unit: { floor_sqm: 1500 }, parent: { units_inventory: [{}, {}] } };
+    expect(getUnitFloorSqm(smaller.unit)).toBe(750);
+    expect(getUnitFloorSqm(larger.unit)).toBe(1500);
+    expect(getUnitFloorSqm({ size: 0 })).toBeNull();
+    expect(sortDirectoryUnits([smaller, larger], "units_desc")).toEqual([larger, smaller]);
+  });
+
   it("parses PHP strings with currency symbols, commas, and k/m/b suffixes", () => {
     expect(parsePriceAmount("50k")).toBe(50_000);
     expect(parsePriceAmount("₱15M")).toBe(15_000_000);

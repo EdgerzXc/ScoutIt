@@ -63,7 +63,7 @@ export function buildBrokerCredential({ identity = {}, record = null, now = new 
 
   // Staff verification is the precondition. Without it nothing is published —
   // not the badge, and not the licence number.
-  if (identity.licenseVerified !== true) return unverified;
+  if (identity.isExample || identity.licenseVerified !== true) return unverified;
 
   const license = text(identity.license) || null;
   const expiry = text(record?.prcExpiry);

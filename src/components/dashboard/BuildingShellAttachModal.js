@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Search, Building2, Plus, ArrowLeft, X, CheckCircle2, MapPin } from "lucide-react";
 import { useModalDialog } from "@/components/ui/useModalDialog";
@@ -39,6 +40,9 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [searchError, setSearchError] = useState("");
+  const [searchNonce, setSearchNonce] = useState(0);
+  const skipNextSearchRef = useRef(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -57,20 +61,29 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
     setUnitCategory("str");
     setListingPurpose("short_stay");
     setError("");
+    setSearchError("");
     setSubmitting(false);
+    skipNextSearchRef.current = false;
   }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen || step !== "search") return;
+    if (skipNextSearchRef.current) {
+      skipNextSearchRef.current = false;
+      setSearching(false);
+      return;
+    }
     const clean = query.trim();
     if (clean.length < 2) {
       setMatches([]);
       setSearching(false);
+      setSearchError("");
       return;
     }
     let alive = true;
     const timer = setTimeout(async () => {
       setSearching(true);
+      setSearchError("");
       try {
         const res = await authedFetch(`/api/dashboard/building-shell?q=${encodeURIComponent(clean)}`);
         const json = await res.json().catch(() => ({}));
@@ -78,9 +91,11 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
         if (res.ok && json.ok) {
           setMatches(Array.isArray(json.matches) ? json.matches : []);
           setSchemaPending(Boolean(json.schemaPending));
+        } else {
+          setSearchError(json.error || "Could not check the building registry.");
         }
       } catch {
-        // Leave existing matches cleanly
+        if (alive) setSearchError("Network error while searching buildings.");
       } finally {
         if (alive) setSearching(false);
       }
@@ -89,9 +104,9 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
       alive = false;
       clearTimeout(timer);
     };
-  }, [isOpen, step, query, authedFetch]);
+  }, [isOpen, step, query, searchNonce, authedFetch]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === "undefined") return null;
 
   const submitUnit = async (e) => {
     e.preventDefault();
@@ -166,6 +181,7 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) {
         if (json.code === "BUILDING_EXISTS" && json.candidate) {
+          skipNextSearchRef.current = true;
           setMatches([json.candidate]);
           setSelectedShell(null);
           setStep("search");
@@ -184,7 +200,7 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
     }
   };
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-[1100] bg-background/85 backdrop-blur-md flex items-center justify-center p-4"
       onClick={onClose}
@@ -200,11 +216,11 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-surface-variant">
           <div>
             <span className="font-mono text-xs uppercase tracking-widest text-gold-accent block mb-1">
-              Child Space Setup
+              Add a Unit
             </span>
             <h3 id="shell-modal-title" className="font-headline-editorial text-xl text-on-surface">
-              {step === "search" && "Find Your Mother Building First"}
-              {step === "create_shell" && "Create Hollow Building Shell"}
+              {step === "search" && "Find the Building First"}
+              {step === "create_shell" && "Add an Unlisted Building"}
               {step === "unit_details" && (selectedShell ? `Add Unit inside ${selectedShell.title}` : `First Unit inside ${buildingTitle}`)}
             </h3>
           </div>
@@ -220,7 +236,7 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
 
         {schemaPending && (
           <div className="p-3 rounded-lg border border-gold-accent/40 bg-gold-accent/10 text-xs text-text-secondary leading-relaxed">
-            Hollow building shell creation requires applying the staged database migration (`20261206000001`). You can still browse claimed buildings to request unit delegation.
+            Adding units to unlisted buildings is temporarily unavailable while this feature is being set up. You can still browse listed buildings to request unit management.
           </div>
         )}
 
@@ -233,7 +249,7 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
         {step === "search" && (
           <div className="flex flex-col gap-4">
             <p className="text-xs text-text-secondary leading-relaxed">
-              Search ScoutIt first to avoid duplicate buildings. If your condo or commercial building is not listed yet, you can create an unsearchable Hollow Building Shell so your unit goes live immediately.
+              Search ScoutIt first to avoid duplicate buildings. If your condo or commercial building is not listed yet, add it as an unlisted building so your unit can go live right away.
             </p>
             <label className="flex flex-col gap-1.5">
               <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">
@@ -253,6 +269,19 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
 
             {searching && (
               <p className="text-xs font-mono text-text-muted">Checking ScoutIt building registry...</p>
+            )}
+
+            {searchError && !searching && (
+              <div role="alert" className="p-3 rounded-lg border border-destructive/40 bg-destructive/10 text-xs text-on-surface flex items-center justify-between gap-3">
+                <span>{searchError}</span>
+                <button
+                  type="button"
+                  onClick={() => setSearchNonce((n) => n + 1)}
+                  className="min-h-11 px-3 py-1 rounded border border-gold-accent/40 text-gold-accent font-mono uppercase tracking-wider shrink-0 hover:bg-gold-accent/10 transition"
+                >
+                  Retry
+                </button>
+              </div>
             )}
 
             {matches.length > 0 && (
@@ -281,7 +310,7 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
                         }}
                         className="min-h-[44px] px-3 py-2 rounded-lg bg-gold-accent text-background font-mono text-xs uppercase tracking-wider font-semibold shrink-0 cursor-pointer hover:bg-gold-accent-bright transition"
                       >
-                        Attach to Shell
+                        Add Unit Here
                       </button>
                     ) : m.slug ? (
                       <Link
@@ -299,16 +328,17 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
 
             <button
               type="button"
+              disabled={schemaPending}
               onClick={() => {
                 setSelectedShell(null);
                 setBuildingTitle(query.trim());
                 setError("");
                 setStep("create_shell");
               }}
-              className="min-h-[44px] w-full px-4 py-2.5 rounded-lg border border-dashed border-gold-accent/50 bg-gold-accent/5 hover:bg-gold-accent/10 text-gold-accent font-mono text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition"
+              className="min-h-[44px] w-full px-4 py-2.5 rounded-lg border border-dashed border-gold-accent/50 bg-gold-accent/5 hover:bg-gold-accent/10 text-gold-accent font-mono text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Plus size={14} aria-hidden="true" />
-              <span>Building Not Listed Yet? Create Hollow Shell</span>
+              <span>Building Not Listed Yet? Add Unlisted Building</span>
             </button>
           </div>
         )}
@@ -316,7 +346,7 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
         {step === "create_shell" && (
           <div className="flex flex-col gap-4">
             <p className="text-xs text-text-secondary leading-relaxed">
-              This creates a hidden Mother Building container so your child unit can go live right away. When the real building owner or admin joins later, they can claim the shell without touching your unit.
+              This creates a hidden building entry so your unit can go live right away. When the building owner or property manager joins later, they can claim the building without touching your unit.
             </p>
             <label className="flex flex-col gap-1.5">
               <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Building Name *</span>
@@ -393,7 +423,7 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
             <div className="p-3 rounded-lg bg-surface-alt/60 border border-surface-variant flex items-center gap-2 text-xs text-text-secondary">
               <MapPin size={14} className="text-gold-accent shrink-0" aria-hidden="true" />
               <span>
-                Mother Container: <strong className="text-on-surface">{selectedShell ? selectedShell.title : buildingTitle}</strong>
+                Building: <strong className="text-on-surface">{selectedShell ? selectedShell.title : buildingTitle}</strong>
               </span>
             </div>
             <label className="flex flex-col gap-1.5">
@@ -408,7 +438,7 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="flex flex-col gap-1.5">
-                <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Child Category</span>
+                <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Space Category</span>
                 <select
                   value={unitCategory}
                   onChange={(e) => setUnitCategory(e.target.value)}
@@ -481,12 +511,13 @@ export default function BuildingShellAttachModal({ isOpen, onClose, onAttached }
                 className="min-h-[44px] px-5 py-2 rounded-lg bg-gold-accent text-background font-mono text-xs uppercase tracking-wider font-semibold flex items-center gap-2 cursor-pointer hover:bg-gold-accent-bright transition disabled:opacity-50"
               >
                 <CheckCircle2 size={14} aria-hidden="true" />
-                <span>{submitting ? "Saving..." : "Save Child Space"}</span>
+                <span>{submitting ? "Saving..." : "Save Unit"}</span>
               </button>
             </div>
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

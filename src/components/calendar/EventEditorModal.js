@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import useModalDialog from "@/components/ui/useModalDialog";
 import {
   toDateInputValue,
@@ -19,11 +20,16 @@ const COLOR_KEYS = Object.keys(EVENT_COLOR_STYLES);
 function toFormState(seed) {
   const start = seed?.startsAt ? new Date(seed.startsAt) : new Date();
   const end = seed?.endsAt ? new Date(seed.endsAt) : new Date(start.getTime() + 60 * 60 * 1000);
+  const date = toDateInputValue(start);
+  const endDate = toDateInputValue(end);
+  const lastDay = toDateInputValue(end > start ? new Date(end.getTime() - 1) : start);
   return {
     title: seed?.title || "",
     description: seed?.description || "",
     location: seed?.location || "",
-    date: toDateInputValue(start),
+    date,
+    endDate: endDate === date ? null : endDate,
+    lastDay: lastDay === date ? null : lastDay,
     startTime: toTimeInputValue(start),
     endTime: toTimeInputValue(end),
     allDay: seed?.allDay || false,
@@ -55,11 +61,19 @@ export default function EventEditorModal({ seed, onSave, onDelete, onClose, savi
   }, [seed]);
 
   const dialogRef = useRef(null);
-  useModalDialog(dialogRef, { active: Boolean(seed), onClose });
+  const titleRef = useRef(null);
+  const handleClose = () => {
+    if (saving) return;
+    onClose?.();
+  };
+  useModalDialog(dialogRef, { active: Boolean(seed), onClose: handleClose, initialFocusRef: titleRef });
 
-  if (!seed) return null;
+  if (!seed || typeof document === "undefined") return null;
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const lastDateField = form.allDay ? "lastDay" : "endDate";
+  const endDate = form[lastDateField] ?? form.date;
+  const showEndDate = form[lastDateField] !== null || (!form.allDay && form.endTime < form.startTime);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -69,20 +83,13 @@ export default function EventEditorModal({ seed, onSave, onDelete, onClose, savi
       return;
     }
 
-    let startsAt;
-    let endsAt;
-    if (form.allDay) {
-      // All-day: span local midnight → next midnight so it lands on the right day.
-      const start = fromDateTimeInputs(form.date, "00:00");
-      startsAt = start;
-      endsAt = addDays(start, 1);
-    } else {
-      startsAt = fromDateTimeInputs(form.date, form.startTime);
-      endsAt = fromDateTimeInputs(form.date, form.endTime);
-      if (endsAt.getTime() < startsAt.getTime()) {
-        setError("End time can't be before the start time.");
-        return;
-      }
+    const startsAt = fromDateTimeInputs(form.date, form.allDay ? "00:00" : form.startTime);
+    const endsAt = form.allDay
+      ? addDays(fromDateTimeInputs(endDate), 1)
+      : fromDateTimeInputs(endDate, form.endTime);
+    if (endsAt < startsAt) {
+      setError("Choose an end date and time at or after the start.");
+      return;
     }
 
     try {
@@ -104,10 +111,11 @@ export default function EventEditorModal({ seed, onSave, onDelete, onClose, savi
     "w-full bg-background border border-surface-variant rounded px-3 py-2 text-base sm:text-sm text-on-surface " +
     "focus:outline-none focus:border-gold-accent";
 
-  return (
+  return createPortal(
     <div
-      className={`${overlayMotion.backdrop} fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4`}
-      onClick={onClose}
+      className={`${overlayMotion.backdrop} fixed inset-0 z-[1100] flex items-end sm:items-center justify-center backdrop-blur-sm p-0 sm:p-4`}
+      style={{ background: "var(--modal-scrim)" }}
+      onClick={handleClose}
     >
       <div
         ref={dialogRef}
@@ -123,8 +131,9 @@ export default function EventEditorModal({ seed, onSave, onDelete, onClose, savi
           </h2>
           <button
             type="button"
-            onClick={onClose}
-            className="min-h-11 min-w-11 flex items-center justify-center text-text-muted hover:text-on-surface text-xl leading-none"
+            onClick={handleClose}
+            disabled={saving}
+            className="min-h-11 min-w-11 flex items-center justify-center text-text-muted hover:text-on-surface text-xl leading-none disabled:opacity-40"
             aria-label="Close"
           >
             ×
@@ -133,7 +142,8 @@ export default function EventEditorModal({ seed, onSave, onDelete, onClose, savi
 
         <form onSubmit={handleSubmit} className="px-5 py-4 space-y-4">
           <input
-            autoFocus
+            ref={titleRef}
+            aria-label="Event title"
             value={form.title}
             onChange={(e) => set({ title: e.target.value })}
             placeholder="Event title"
@@ -154,12 +164,14 @@ export default function EventEditorModal({ seed, onSave, onDelete, onClose, savi
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className={form.allDay ? "sm:col-span-3" : ""}>
-              <label className="block text-[12px] uppercase tracking-wider font-mono text-text-muted mb-1">
+            <div className={form.allDay && !showEndDate ? "sm:col-span-3" : ""}>
+              <label htmlFor="event-date" className="block text-[12px] uppercase tracking-wider font-mono text-text-muted mb-1">
                 Date
               </label>
               <input
                 type="date"
+                id="event-date"
+                required
                 value={form.date}
                 onChange={(e) => set({ date: e.target.value })}
                 className={inputCls}
@@ -168,28 +180,48 @@ export default function EventEditorModal({ seed, onSave, onDelete, onClose, savi
             {!form.allDay && (
               <>
                 <div>
-                  <label className="block text-[12px] uppercase tracking-wider font-mono text-text-muted mb-1">
+                  <label htmlFor="event-start" className="block text-[12px] uppercase tracking-wider font-mono text-text-muted mb-1">
                     Start
                   </label>
                   <input
                     type="time"
+                    id="event-start"
+                    required
                     value={form.startTime}
                     onChange={(e) => set({ startTime: e.target.value })}
                     className={inputCls}
                   />
                 </div>
                 <div>
-                  <label className="block text-[12px] uppercase tracking-wider font-mono text-text-muted mb-1">
+                  <label htmlFor="event-end" className="block text-[12px] uppercase tracking-wider font-mono text-text-muted mb-1">
                     End
                   </label>
                   <input
                     type="time"
+                    id="event-end"
+                    required
                     value={form.endTime}
                     onChange={(e) => set({ endTime: e.target.value })}
                     className={inputCls}
                   />
                 </div>
               </>
+            )}
+            {showEndDate && (
+              <div className="sm:col-span-2">
+                <label htmlFor="event-end-date" className="block text-[12px] uppercase tracking-wider font-mono text-text-muted mb-1">
+                  {form.allDay ? "Last day" : "End date"}
+                </label>
+                <input
+                  type="date"
+                  id="event-end-date"
+                  required
+                  min={form.date}
+                  value={endDate}
+                  onChange={(e) => set({ [lastDateField]: e.target.value })}
+                  className={inputCls}
+                />
+              </div>
             )}
           </div>
 
@@ -219,6 +251,7 @@ export default function EventEditorModal({ seed, onSave, onDelete, onClose, savi
                   type="button"
                   onClick={() => set({ color: c })}
                   aria-label={c}
+                  aria-pressed={form.color === c}
                   className={`w-11 h-11 sm:w-7 sm:h-7 rounded-full border-2 transition-transform ${EVENT_COLOR_STYLES[c]}
                     ${form.color === c ? "scale-110 ring-2 ring-offset-2 ring-offset-surface ring-gold-accent" : "opacity-70"}`}
                 />
@@ -226,7 +259,7 @@ export default function EventEditorModal({ seed, onSave, onDelete, onClose, savi
             </div>
           </div>
 
-          {error && <p className="text-sm text-error">{error}</p>}
+          {error && <p role="alert" className="text-sm text-error">{error}</p>}
 
           <div className="flex items-center justify-between gap-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-surface-variant">
             {isEdit && onDelete ? (
@@ -245,8 +278,9 @@ export default function EventEditorModal({ seed, onSave, onDelete, onClose, savi
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={onClose}
-                className="min-h-[44px] text-sm text-text-secondary px-4 py-2 rounded hover:bg-surface-variant active:scale-[0.97] transition-all duration-160 ease-out"
+                onClick={handleClose}
+                disabled={saving}
+                className="min-h-[44px] text-sm text-text-secondary px-4 py-2 rounded hover:bg-surface-variant active:scale-[0.97] transition-all duration-160 ease-out disabled:opacity-40"
               >
                 Cancel
               </button>
@@ -262,6 +296,7 @@ export default function EventEditorModal({ seed, onSave, onDelete, onClose, savi
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

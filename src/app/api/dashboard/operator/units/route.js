@@ -80,7 +80,7 @@ const unitSchema = z.object({
   name: z.string().max(200).optional().default(""),
   photos: z.array(z.string().max(2000)).optional().default([]),
   image: z.string().max(2000).optional().default(""),
-  availabilityStatus: z.enum(["available", "occupied", "coming_soon"]).optional(),
+  availabilityStatus: z.enum(["available", "occupied", "coming_soon"]).nullable().optional(),
   unitCategory: z.enum([
     "residential_lease", "residential_sale", "str", "commercial_flex",
     "fastfood", "restaurant", "cafe", "retail", "kiosk", "services", "entertainment"

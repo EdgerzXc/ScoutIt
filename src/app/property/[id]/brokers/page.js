@@ -1,12 +1,24 @@
 import BrokersClient from "./BrokersClient";
 import { notFound } from "next/navigation";
 
-import { loadPublicProperty } from "@/lib/publicPropertyRouteData";
+import { loadPublicProperty, PublicCmsUnavailableError } from "@/lib/publicPropertyRouteData";
+import PublicRegistryUnavailable from "@/components/property/PublicRegistryUnavailable";
 import { siteUrl } from "@/lib/siteUrl";
 
 export async function generateMetadata({ params }) {
   const resolvedParams = await params;
-  const property = await loadPublicProperty(resolvedParams.id);
+  let property;
+  try {
+    property = await loadPublicProperty(resolvedParams.id);
+  } catch (err) {
+    if (err instanceof PublicCmsUnavailableError) {
+      return {
+        title: `Authorized Brokers · ${resolvedParams.id} | ScoutIt`,
+        robots: { index: false, follow: false },
+      };
+    }
+    throw err;
+  }
   if (!property) notFound();
 
   const slug = property.slug || resolvedParams.id;
@@ -21,7 +33,21 @@ export async function generateMetadata({ params }) {
 
 export default async function BrokersRoute({ params }) {
   const resolvedParams = await params;
-  const property = await loadPublicProperty(resolvedParams.id);
+  let property;
+  try {
+    property = await loadPublicProperty(resolvedParams.id);
+  } catch (err) {
+    if (err instanceof PublicCmsUnavailableError) {
+      return (
+        <PublicRegistryUnavailable
+          retryHref={`/property/${encodeURIComponent(resolvedParams.id)}/brokers`}
+          description="Our connection to the public property registry is temporarily updating. Please refresh to load the broker roster."
+          ctaLabel="Reload Roster"
+        />
+      );
+    }
+    throw err;
+  }
   if (!property) notFound();
 
   return <BrokersClient slug={property.slug || resolvedParams.id} />;

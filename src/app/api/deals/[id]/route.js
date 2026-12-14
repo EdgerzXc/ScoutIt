@@ -27,7 +27,7 @@ export const checkDealPatchRate = createRateLimiter({
 // no, withdrawn means the sender changed their mind. Collapsing them would
 // show an owner a "declined" badge for a decision they never made.
 const schema = z.object({
-  status: z.enum(["connected", "pending", "accepted", "closed", "declined", "reported", "withdrawn"]),
+  status: z.enum(["connected", "pending", "viewing_scheduled", "accepted", "closed", "declined", "reported", "withdrawn"]),
   });
 
 // Statuses that end a conversation and therefore stamp closed_at.
@@ -86,7 +86,7 @@ export async function PATCH(request, { params }) {
     // A free Open Gate request belongs strictly to its routed recipient. Property
     // ownership alone does not authorize answering a delegated operator or
     // broker's inbound request, and the buyer cannot accept their own send.
-    if (["accepted", "declined", "connected"].includes(status)) {
+    if (["pending", "accepted", "declined", "connected", "viewing_scheduled"].includes(status)) {
       if (deal.buyer_id && deal.buyer_id === userId) {
         return NextResponse.json(
           { error: "Only the recipient may answer this inquiry. The sender may only withdraw." },

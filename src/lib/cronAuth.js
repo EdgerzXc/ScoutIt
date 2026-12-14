@@ -32,7 +32,10 @@ export function authorizeCronRequest(request) {
       { error: "Cron authorization is not configured" },
       {
         status: 503,
-        headers: { "Cache-Control": "private, no-store" },
+        headers: {
+          "Cache-Control": "private, no-store",
+          "X-ScoutIt-Cron-Auth-Denied": "1",
+        },
       },
     );
   }
@@ -45,7 +48,10 @@ export function authorizeCronRequest(request) {
       { error: "Unauthorized" },
       {
         status: 401,
-        headers: { "Cache-Control": "private, no-store" },
+        headers: {
+          "Cache-Control": "private, no-store",
+          "X-ScoutIt-Cron-Auth-Denied": "1",
+        },
       },
     );
   }

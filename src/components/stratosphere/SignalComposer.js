@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   X,
@@ -152,6 +153,14 @@ export const COVERAGE_RADIUS_OPTIONS = Object.freeze([
   { value: "5.0", label: "District (~5 km)", hint: "Broad island / district catchment" },
 ]);
 
+function parseCleanNumber(raw) {
+  if (raw == null) return null;
+  const cleaned = String(raw).replace(/[\s,]+/g, "").trim();
+  if (!cleaned) return null;
+  const num = Number(cleaned);
+  return Number.isFinite(num) && num >= 0 ? num : Number.NaN;
+}
+
 const EMPTY = {
   signalType: "",
   title: "",
@@ -179,47 +188,65 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
   const [errors, setErrors] = useState([]);
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(null);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const dialogRef = useRef(null);
-  useModalDialog(dialogRef, { active: isOpen, onClose });
+  const handleClose = useCallback(() => {
+    if (publishing) return;
+    onClose();
+  }, [publishing, onClose]);
+  useModalDialog(dialogRef, { active: isOpen && mounted, onClose: handleClose });
+
+  const authCancelledRef = useRef(false);
+
+  const checkComposerAuth = useCallback(async () => {
+    setIdentity(null);
+    setAuthState("checking");
+    try {
+      const { data: { session } } = await getSession().catch(() => ({ data: {} }));
+      const token = session?.access_token;
+      if (authCancelledRef.current) return;
+      if (!token) {
+        setAuthState("signed_out");
+        return;
+      }
+      const res = await fetch("/api/community/me", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (authCancelledRef.current) return;
+      if (res.status === 401) {
+        setAuthState("signed_out");
+        return;
+      }
+      if (!res.ok) {
+        setAuthState("error");
+        return;
+      }
+      const json = await res.json().catch(() => null);
+      if (json?.ok) {
+        setIdentity(json);
+        setAuthState("signed_in");
+      } else {
+        setAuthState("error");
+      }
+    } catch {
+      if (!authCancelledRef.current) setAuthState("error");
+    }
+  }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
+    authCancelledRef.current = false;
     setStep(0);
+    setForm(EMPTY);
     setErrors([]);
     setPublishing(false);
     setPublished(null);
-    setIdentity(null);
-    setAuthState("checking");
-    let alive = true;
-    (async () => {
-      try {
-        const { data: { session } } = await getSession().catch(() => ({ data: {} }));
-        const token = session?.access_token;
-        if (!token) {
-          if (alive) setAuthState("signed_out");
-          return;
-        }
-        const res = await fetch("/api/community/me", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!alive) return;
-        if (res.status === 401) {
-          setAuthState("signed_out");
-          return;
-        }
-        const json = await res.json().catch(() => ({}));
-        if (json.ok) {
-          setIdentity(json);
-          setAuthState("signed_in");
-        } else {
-          setAuthState("signed_out");
-        }
-      } catch {
-        if (alive) setAuthState("signed_out");
-      }
-    })();
-    return () => { alive = false; };
-  }, [isOpen]);
+    if (!isOpen) return () => { authCancelledRef.current = true; };
+    checkComposerAuth();
+    return () => { authCancelledRef.current = true; };
+  }, [isOpen, checkComposerAuth]);
 
   const allowedTypes = useMemo(
     () => new Set(allowedSignalTypesForProfile(identity)),
@@ -261,13 +288,21 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
     return { hasPii, isListing, hasEmail, hasPhone, hasHandle };
   }, [form.title, form.body]);
 
-  // Ensure minimums are not higher than maximums
+  // Ensure minimums are not higher than maximums and numeric inputs are valid
   const rangeErrors = useMemo(() => {
-    const bMin = form.budgetMin === "" ? null : Number(form.budgetMin);
-    const bMax = form.budgetMax === "" ? null : Number(form.budgetMax);
-    const sMin = form.sizeMinSqm === "" ? null : Number(form.sizeMinSqm);
-    const sMax = form.sizeMaxSqm === "" ? null : Number(form.sizeMaxSqm);
+    const bMin = parseCleanNumber(form.budgetMin);
+    const bMax = parseCleanNumber(form.budgetMax);
+    const sMin = parseCleanNumber(form.sizeMinSqm);
+    const sMax = parseCleanNumber(form.sizeMaxSqm);
     const errs = [];
+    if (
+      (bMin !== null && Number.isNaN(bMin)) ||
+      (bMax !== null && Number.isNaN(bMax)) ||
+      (sMin !== null && Number.isNaN(sMin)) ||
+      (sMax !== null && Number.isNaN(sMax))
+    ) {
+      errs.push("Please enter valid non-negative numbers for size and budget.");
+    }
     if (bMin !== null && bMax !== null && Number.isFinite(bMin) && Number.isFinite(bMax) && bMin > bMax) {
       errs.push("Minimum budget cannot be higher than maximum budget.");
     }
@@ -350,20 +385,24 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
 
   // Format size and budget numbers so they look natural
   const sizeFormatted = useMemo(() => {
-    if (form.sizeMinSqm && form.sizeMaxSqm) {
-      return `${Number(form.sizeMinSqm).toLocaleString()}–${Number(form.sizeMaxSqm).toLocaleString()}`;
+    const min = parseCleanNumber(form.sizeMinSqm);
+    const max = parseCleanNumber(form.sizeMaxSqm);
+    if (Number.isFinite(min) && Number.isFinite(max)) {
+      return `${min.toLocaleString()}–${max.toLocaleString()}`;
     }
-    if (form.sizeMinSqm) return `At least ${Number(form.sizeMinSqm).toLocaleString()}`;
-    if (form.sizeMaxSqm) return `Up to ${Number(form.sizeMaxSqm).toLocaleString()}`;
+    if (Number.isFinite(min)) return `At least ${min.toLocaleString()}`;
+    if (Number.isFinite(max)) return `Up to ${max.toLocaleString()}`;
     return null;
   }, [form.sizeMinSqm, form.sizeMaxSqm]);
 
   const budgetFormatted = useMemo(() => {
-    if (form.budgetMin && form.budgetMax) {
-      return `${Number(form.budgetMin).toLocaleString()}–${Number(form.budgetMax).toLocaleString()}`;
+    const min = parseCleanNumber(form.budgetMin);
+    const max = parseCleanNumber(form.budgetMax);
+    if (Number.isFinite(min) && Number.isFinite(max)) {
+      return `${min.toLocaleString()}–${max.toLocaleString()}`;
     }
-    if (form.budgetMin) return `At least ${Number(form.budgetMin).toLocaleString()}`;
-    if (form.budgetMax) return `Up to ${Number(form.budgetMax).toLocaleString()}`;
+    if (Number.isFinite(min)) return `At least ${min.toLocaleString()}`;
+    if (Number.isFinite(max)) return `Up to ${max.toLocaleString()}`;
     return null;
   }, [form.budgetMin, form.budgetMax]);
 
@@ -395,16 +434,20 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
       if (form.coverageRadius && !userMustHave.some((m) => m.startsWith("radius:"))) {
         userMustHave.push(`radius:${form.coverageRadius}km`);
       }
+      const budgetMinVal = parseCleanNumber(form.budgetMin);
+      const budgetMaxVal = parseCleanNumber(form.budgetMax);
+      const sizeMinVal = parseCleanNumber(form.sizeMinSqm);
+      const sizeMaxVal = parseCleanNumber(form.sizeMaxSqm);
       const payload = {
         signalType: form.signalType,
         title: form.title.trim(),
         body: form.body.trim(),
         transactionType: form.transactionType.trim(),
         spaceType: form.spaceType.trim(),
-        budgetMin: form.budgetMin === "" ? null : Number(form.budgetMin),
-        budgetMax: form.budgetMax === "" ? null : Number(form.budgetMax),
-        sizeMinSqm: form.sizeMinSqm === "" ? null : Number(form.sizeMinSqm),
-        sizeMaxSqm: form.sizeMaxSqm === "" ? null : Number(form.sizeMaxSqm),
+        budgetMin: Number.isFinite(budgetMinVal) ? budgetMinVal : null,
+        budgetMax: Number.isFinite(budgetMaxVal) ? budgetMaxVal : null,
+        sizeMinSqm: Number.isFinite(sizeMinVal) ? sizeMinVal : null,
+        sizeMaxSqm: Number.isFinite(sizeMaxVal) ? sizeMaxVal : null,
         timing: form.timing.trim(),
         mustHave: userMustHave,
         coverageRadius: Number(form.coverageRadius) || 1.5,
@@ -433,6 +476,8 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
         return;
       }
       setPublished({ id: json.id, scoutId: json.scoutId });
+      setForm(EMPTY);
+      setStep(0);
       setPublishing(false);
     } catch {
       setErrors([{ code: "PUBLISH_FAILED", message: "Could not save your post. Please try again." }]);
@@ -445,10 +490,10 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
       ? identity?.scoutId || "SCOUT-••••"
       : identity?.displayName || identity?.scoutId || "Your profile";
 
-  if (!isOpen) return null;
+  if (!isOpen || !mounted) return null;
 
-  return (
-    <div className="scp-overlay" onClick={onClose}>
+  return createPortal(
+    <div className="scp-overlay" onClick={handleClose}>
       <div
         ref={dialogRef}
         className="scp-panel"
@@ -462,7 +507,7 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
             <Send size={14} className="scp-send-icon" aria-hidden="true" />
             <h3 className="scp-title">POST A SIGNAL</h3>
           </div>
-          <button type="button" className="scp-close-btn" onClick={onClose} aria-label="Close composer">
+          <button type="button" className="scp-close-btn" onClick={handleClose} disabled={publishing} aria-label="Close composer">
             <X size={16} aria-hidden="true" />
           </button>
         </div>
@@ -507,6 +552,20 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
         ) : authState === "checking" ? (
           <div className="scp-auth-gate" role="status">
             <p className="scp-success-desc">Checking your ScoutIt account...</p>
+          </div>
+        ) : authState === "error" ? (
+          <div className="scp-auth-gate" role="alert" aria-label="Account check failed">
+            <AlertTriangle size={34} className="scp-success-icon" aria-hidden="true" />
+            <h4 className="scp-success-title">Could not verify your session</h4>
+            <p className="scp-success-desc">
+              We could not reach your ScoutIt community profile right now. Check your connection and retry.
+            </p>
+            <div className="scp-actions">
+              <button type="button" className="scp-primary-btn" onClick={checkComposerAuth}>
+                <span>RETRY</span>
+                <ArrowRight size={12} aria-hidden="true" />
+              </button>
+            </div>
           </div>
         ) : authState === "signed_out" ? (
           <div className="scp-auth-gate" role="region" aria-label="Account required to post a signal">
@@ -610,7 +669,7 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
                     className="scp-textarea"
                     rows={4}
                     maxLength={2000}
-                    placeholder="Describe what you need or what you have (target size, ceiling height, parking, move-in date). Please do not put personal phone numbers, emails, or chat handles here — members will message you securely through Connect."
+                    placeholder="Describe what you need or what you have (target size, ceiling height, parking, move-in date). Please do not put personal phone numbers, emails, or chat handles here. Members will message you securely through Connect."
                     value={form.body}
                     onChange={(e) => set("body", e.target.value)}
                   />
@@ -1112,6 +1171,7 @@ export default function SignalComposer({ isOpen = false, onClose = () => {}, onP
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

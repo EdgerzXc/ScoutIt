@@ -29,6 +29,7 @@ export default function WorkspaceDeckDrawer({
   isWizardActive = false,
   className = "",
   mode = "owner",
+  shortcut = null,
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [editorQuickState, setEditorQuickState] = useState({
@@ -143,8 +144,52 @@ export default function WorkspaceDeckDrawer({
       className={`workspace-deck-drawer relative w-full transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] select-none ${className}`}
       style={{ overscrollBehaviorY: "contain" }}
       role="region"
-      aria-label="Android Quick Settings and Notification Shade"
+      aria-label="Workspace tools"
     >
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setIsOpen((prev) => !prev)}
+          onTouchStart={handleHandleTouchStart}
+          onTouchMove={handleHandleTouchMove}
+          onTouchEnd={handleHandleTouchEnd}
+          aria-expanded={isOpen}
+          aria-controls="workspace-deck-content"
+          aria-label={isOpen ? "Hide tools" : "Workspace tools"}
+          className="group relative w-full flex flex-col items-center justify-center py-2 min-h-[44px] bg-surface/90 hover:bg-surface-variant/40 border-y border-surface-variant/30 backdrop-blur-xl transition-all duration-200 select-none active:scale-[0.99] touch-none cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gold-accent"
+        >
+          <div className="relative flex flex-col items-center justify-center gap-1.5">
+            <div
+              className="w-14 h-1.5 rounded-full bg-gold-accent transition-all duration-300 group-hover:w-20 shadow-[0_0_12px_rgba(var(--accent-rgb),0.75)] animate-pulse"
+              aria-hidden="true"
+            />
+            <span className="font-mono text-xs uppercase tracking-wider text-text-secondary group-hover:text-gold-accent transition-colors flex items-center gap-1">
+              {isOpen ? (
+                <>
+                  <ChevronUp size={13} aria-hidden="true" />
+                  <span>Hide Tools</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown size={13} aria-hidden="true" />
+                  <span className="max-[359px]:hidden">Workspace Tools</span>
+                  <span className="min-[360px]:hidden">Tools</span>
+                </>
+              )}
+            </span>
+
+            {totalUnread > 0 && !isOpen && (
+              <span
+                className="absolute -right-6 top-0 px-1 py-0.5 min-w-[18px] h-4 rounded-full bg-gold-accent text-background font-mono text-xs font-bold leading-none flex items-center justify-center"
+                aria-label={`${totalUnread} unread items`}
+              >
+                {totalUnread > 99 ? "99+" : totalUnread}
+              </span>
+            )}
+          </div>
+        </button>
+        {shortcut}
+      </div>
       {/* ── EXPANDED PULL-DOWN SHADE (QUICK SETTINGS + NOTIFICATIONS) ── */}
       <div
         id="workspace-deck-content"
@@ -152,6 +197,7 @@ export default function WorkspaceDeckDrawer({
           isOpen ? "max-h-[500px] opacity-100 pb-3" : "max-h-0 opacity-0 pointer-events-none"
         }`}
         aria-hidden={!isOpen}
+        inert={!isOpen}
       >
         <div className="bg-surface-alt/95 backdrop-blur-2xl border-b border-surface-variant/50 p-3 rounded-b-2xl shadow-[0_12px_32px_rgba(0,0,0,0.65)] flex flex-col gap-3">
           
@@ -249,48 +295,6 @@ export default function WorkspaceDeckDrawer({
           </div>
         </div>
       </div>
-
-      {/* ── SEAMLESS GLOWING CAPACITIVE PULL HANDLE (1-TAP THUMB OPERABLE) ── */}
-      <button
-        type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
-        onTouchStart={handleHandleTouchStart}
-        onTouchMove={handleHandleTouchMove}
-        onTouchEnd={handleHandleTouchEnd}
-        aria-expanded={isOpen}
-        aria-controls="workspace-deck-content"
-        aria-label={isOpen ? "Tuck Command Deck Shade" : "Open Command Deck Shade"}
-        className="group relative w-full flex flex-col items-center justify-center py-2 min-h-[44px] bg-surface/90 hover:bg-surface-variant/40 border-y border-surface-variant/30 backdrop-blur-xl transition-all duration-200 select-none active:scale-[0.99] touch-none cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gold-accent"
-      >
-        <div className="relative flex flex-col items-center justify-center gap-1.5">
-          <div
-            className="w-14 h-1.5 rounded-full bg-gold-accent transition-all duration-300 group-hover:w-20 shadow-[0_0_12px_rgba(var(--accent-rgb),0.75)] animate-pulse"
-            aria-hidden="true"
-          />
-          <span className="font-mono text-xs uppercase tracking-widest text-text-muted group-hover:text-gold-accent transition-colors flex items-center gap-1">
-            {isOpen ? (
-              <>
-                <ChevronUp size={13} aria-hidden="true" />
-                <span>Hide Tools</span>
-              </>
-            ) : (
-              <>
-                <ChevronDown size={13} aria-hidden="true" />
-                <span>Workspace Tools</span>
-              </>
-            )}
-          </span>
-
-          {totalUnread > 0 && !isOpen && (
-            <span
-              className="absolute -right-8 top-0 px-1.5 py-0.5 min-w-[18px] h-4 rounded-full bg-gold-accent text-background font-mono text-xs font-bold leading-none flex items-center justify-center shadow-[0_0_8px_rgba(var(--accent-rgb),0.6)]"
-              aria-label={`${totalUnread} unread items`}
-            >
-              {totalUnread > 99 ? "99+" : totalUnread}
-            </span>
-          )}
-        </div>
-      </button>
     </div>
   );
 }

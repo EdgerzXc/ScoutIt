@@ -85,6 +85,8 @@ export default function ContactClient({ initialTopic = "general" }) {
         return;
       }
 
+      turnstileRef.current?.reset?.();
+      setToken("");
       setVipPioneer(data.vipPioneer === true);
       setStatus("sent");
     } catch {
@@ -124,6 +126,8 @@ export default function ContactClient({ initialTopic = "general" }) {
           className="contact-secondary"
           onClick={() => {
             setForm({ name: "", email: "", subject: "", message: "" });
+            turnstileRef.current?.reset?.();
+            setToken("");
             setStatus("idle");
           }}
         >

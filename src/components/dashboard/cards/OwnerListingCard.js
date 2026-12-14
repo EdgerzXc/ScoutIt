@@ -20,8 +20,8 @@ import { buildOwnerListingSignals } from "@/lib/ownerPortfolioSignals";
 
 const BADGE_STYLE = {
   gold: "border-gold-accent/50 bg-gold-accent/15 text-gold-bright hover:bg-gold-accent/25",
-  amber: "border-amber-700/50 bg-amber-950/40 text-amber-300 hover:bg-amber-900/40",
-  emerald: "border-emerald-800/45 bg-emerald-950/40 text-emerald-400 hover:bg-emerald-900/35",
+  amber: "border-gold-accent/45 bg-gold-accent/10 text-gold-accent hover:bg-gold-accent/20",
+  emerald: "border-success/40 bg-success/10 text-success hover:bg-success/20",
   neutral: "border-surface-variant bg-surface-alt/70 text-on-surface hover:border-gold-accent/40",
   muted: "border-surface-variant/80 bg-surface-alt/50 text-text-secondary hover:text-gold-accent hover:border-gold-accent/40",
 };
@@ -184,15 +184,15 @@ const OwnerListingCard = memo(({
               ) : listing.lifecycleState === "live" || listing.pipelineStatus === "approved" ? (
                 <span
                   title="Published and visible on the public directory."
-                  className="inline-flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-wider text-emerald-400 bg-emerald-950/40 border border-emerald-800/40 px-2 py-0.5 rounded"
+                  className="inline-flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-wider text-success bg-success/10 border border-success/35 px-2 py-0.5 rounded"
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
                   <span>Live</span>
                 </span>
               ) : isAiDrafting ? (
                 <span
                   title="ScoutIt staff is drafting your listing from your document."
-                  className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-wider text-amber-400 bg-amber-950/40 border border-amber-800/40 px-2 py-0.5 rounded"
+                  className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-wider text-gold-accent bg-gold-accent/10 border border-gold-accent/35 px-2 py-0.5 rounded"
                 >
                   <span>Team Draft</span>
                 </span>

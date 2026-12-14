@@ -42,8 +42,8 @@ describe("A-146 — Lite stops the event-horizon loop", () => {
 describe("A-146 — CRM lens derives from the server profile", () => {
   it("offers only held lenses, never the localStorage hint", () => {
     const src = read("src/app/dashboard/crm/page.js");
-    expect(src).toContain("currentUser?.active_roles");
-    expect(src).toContain("lensOptions");
+    expect(src).toContain("const heldRoles = getHeldRoles(currentUser)");
+    expect(src).toContain("lensOptions.includes(mappedPersisted)");
     expect(src).not.toContain('saved.primaryMode === "broker"');
   });
 });

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { authorizeCronRequest } from "@/lib/cronAuth";
+import { withCronEventLog } from "@/lib/cronEventLog";
 import {
   generateAutonomousIntelBriefing,
   listAvailableAgentBlueprints,
@@ -7,6 +8,8 @@ import {
 } from "@/lib/ai/autonomousIntelAgent";
 import { requireAdmin } from "@/lib/adminGuard";
 import { sanitizeError } from "@/lib/sanitizeError";
+
+const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" };
 
 /**
  * ═════════════════════════════════════════════════════════════════════════
@@ -50,15 +53,18 @@ export async function GET(request) {
 
   const blueprints = listAvailableAgentBlueprints();
 
-  return NextResponse.json({
-    status: "healthy",
-    agent: "ScoutIt Autonomous Market Intelligence Bot v1.0",
-    blueprintCount: blueprints.length,
-    availableBlueprints: blueprints,
-  });
+  return NextResponse.json(
+    {
+      status: "healthy",
+      agent: "ScoutIt Autonomous Market Intelligence Bot v1.0",
+      blueprintCount: blueprints.length,
+      availableBlueprints: blueprints,
+    },
+    { headers: NO_STORE_HEADERS }
+  );
 }
 
-export async function POST(request) {
+export const POST = withCronEventLog("intel-agent", async function POST(request) {
   const auth = await verifyAuth(request);
   if (!auth.ok) return auth.response;
 
@@ -70,7 +76,7 @@ export async function POST(request) {
     if (!blueprint) {
       return NextResponse.json(
         { error: `Invalid blueprintId: '${blueprintId}'. Must be one of available blueprints.` },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -80,12 +86,12 @@ export async function POST(request) {
       dryRun: Boolean(dryRun),
     });
 
-    return NextResponse.json(result, { status: 200 });
+    return NextResponse.json(result, { status: 200, headers: NO_STORE_HEADERS });
   } catch (error) {
     console.error("[AUTONOMOUS_INTEL_AGENT] Generation failed:", error);
     return NextResponse.json(
       { error: "Failed to generate autonomous intel briefing", details: sanitizeError(error) },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
-}
+});

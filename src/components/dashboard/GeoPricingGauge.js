@@ -18,12 +18,14 @@ export default function GeoPricingGauge({ location, category, price }) {
       return;
     }
 
+    const controller = new AbortController();
     const fetchInsight = async () => {
       setLoading(true);
       setError(null);
       try {
         const res = await fetch("/api/geo-pricing", {
           method: "POST",
+          signal: controller.signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             location: debouncedLocation,
@@ -38,16 +40,25 @@ export default function GeoPricingGauge({ location, category, price }) {
           throw new Error(data.error || "Failed to fetch pricing insight");
         }
 
+        if (controller.signal.aborted) return;
+        if (!Number.isInteger(data?.compsFound) || data.compsFound < 0 ||
+            (data.compsFound > 0 && (!Number.isFinite(data.averagePrice) || data.averagePrice <= 0 || !Number.isFinite(data.percentageDiff)))) {
+          setInsight(null);
+          setError("Market comparison unavailable.");
+          return;
+        }
         setInsight(data);
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error("GeoPricing error:", err);
         setError(sanitizeError(err, "Couldn't load pricing data."));
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
     fetchInsight();
+    return () => controller.abort();
   }, [debouncedLocation, debouncedPrice, category]);
 
   if (!debouncedLocation || !debouncedPrice || !category) {
@@ -63,7 +74,7 @@ export default function GeoPricingGauge({ location, category, price }) {
       
       {!loading && error && (
         <div className="insight-content error">
-          <p>⚠️ {error}</p>
+          <p role="status">{error}</p>
         </div>
       )}
 
@@ -204,10 +215,10 @@ function getVerdictClass(diff) {
 function getVerdictMessage(diff) {
   const absDiff = Math.abs(Math.round(diff));
   if (diff < -5) {
-    return `Highly Competitive: Priced ${absDiff}% below local market average.`;
+    return `Priced ${absDiff}% below the local average.`;
   }
   if (diff > 5) {
-    return `Premium Pricing: Priced ${absDiff}% above local market average.`;
+    return `Priced ${absDiff}% above the local average.`;
   }
-  return `At Market Average: Within ${absDiff}% of similar local properties.`;
+  return absDiff ? `Within ${absDiff}% of the local average.` : "Matches the local average.";
 }

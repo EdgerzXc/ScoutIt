@@ -1,9 +1,11 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { X, Shield, Send, CheckCircle2, Zap, MapPin, ShieldCheck } from "lucide-react";
 import { INTRO_MAX } from "@/lib/connectIntro";
 import { getSession } from "@/lib/authClient";
+import { parseRetryAfterSeconds } from "@/lib/cms/publicCatalog";
 import PrivacyNotice from "@/components/ui/PrivacyNotice";
 import InfoTip from "@/components/ui/InfoTip";
 import { useModalDialog } from "@/components/ui/useModalDialog";
@@ -19,12 +21,34 @@ export default function CommunityConnectModal({
   const [sent, setSent] = useState(false);
   const [dealId, setDealId] = useState(null);
   const [error, setError] = useState(null);
+  const [mounted, setMounted] = useState(false);
+  const submitInFlightRef = useRef(false);
   // A-153 — Tab stays inside the dialog, Escape closes like ✕/CANCEL.
   // Hooks before the early return: isOpen gates the effect, not the call.
   const dialogRef = useRef(null);
-  useModalDialog(dialogRef, { active: isOpen && signal !== null, onClose });
 
-  if (!isOpen || !signal) return null;
+  const handleClose = useCallback(() => {
+    if (submitting || submitInFlightRef.current) return;
+    onClose();
+  }, [submitting, onClose]);
+
+  useModalDialog(dialogRef, { active: isOpen && signal !== null, onClose: handleClose });
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setIntro("");
+    setSent(false);
+    setDealId(null);
+    setError(null);
+    setSubmitting(false);
+    submitInFlightRef.current = false;
+  }, [isOpen, signal?.id]);
+
+  if (!isOpen || !signal || !mounted) return null;
 
   const isSample = Boolean(signal.isSample);
   const isLive = Boolean(signal.liveCommunity);
@@ -37,12 +61,14 @@ export default function CommunityConnectModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitInFlightRef.current || submitting) return;
     if (isBlocked) {
       if (isFull) setError(`This signal has reached the maximum of ${signal.maxAnswers || 3} open answers.`);
       else if (isTerminal) setError(`This signal is already ${signal.terminalState}.`);
       else setError("This is a sample signal for exploring. No request was sent and no Connect was spent.");
       return;
     }
+    submitInFlightRef.current = true;
     setSubmitting(true);
     setError(null);
     setDealId(null);
@@ -61,6 +87,11 @@ export default function CommunityConnectModal({
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.ok !== true) {
+          if (res.status === 401) throw new Error("Please sign in to your ScoutIt account to initiate a Connect.");
+          if (res.status === 429) {
+            const wait = parseRetryAfterSeconds(res.headers?.get?.("retry-after"));
+            throw new Error(wait ? `Too many requests right now. Wait ${wait}s and try again.` : "Too many requests right now. Wait a moment and try again.");
+          }
           throw new Error(data.error || "Unable to initiate Connect at this time.");
         }
         setDealId(data.dealId || null);
@@ -68,12 +99,14 @@ export default function CommunityConnectModal({
       } catch (err) {
         setError(err.message || "Failed to initiate connect.");
       } finally {
+        submitInFlightRef.current = false;
         setSubmitting(false);
       }
       return;
     }
 
     if (!isLive && !signal.matchingSpaces?.[0]?.slug) {
+      submitInFlightRef.current = false;
       setError("This update has no direct Connect target yet.");
       setSubmitting(false);
       return;
@@ -110,6 +143,10 @@ export default function CommunityConnectModal({
         if (res.status === 401) {
           throw new Error("Please sign in to your ScoutIt account to initiate a Connect.");
         }
+        if (res.status === 429) {
+          const wait = parseRetryAfterSeconds(res.headers?.get?.("retry-after"));
+          throw new Error(wait ? `Too many requests right now. Wait ${wait}s and try again.` : "Too many requests right now. Wait a moment and try again.");
+        }
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || "Unable to initiate Connect at this time.");
       }
@@ -118,12 +155,13 @@ export default function CommunityConnectModal({
     } catch (err) {
       setError(err.message || "Failed to initiate connect.");
     } finally {
+      submitInFlightRef.current = false;
       setSubmitting(false);
     }
   };
 
-  return (
-    <div className="ccm-overlay" onClick={onClose}>
+  return createPortal(
+    <div className="ccm-overlay" onClick={handleClose}>
       <div ref={dialogRef} className="ccm-panel" role="dialog" aria-modal="true" aria-label="Connect to Signal" onClick={(e) => e.stopPropagation()}>
         <div className="ccm-header">
           <div className="ccm-title-wrap">
@@ -131,7 +169,7 @@ export default function CommunityConnectModal({
             <h3 className="ccm-title">SEND PRIVATE INTRO</h3>
             <InfoTip tipId="signalConnect" label="How private intros work" />
           </div>
-          <button type="button" className="ccm-close-btn" onClick={onClose} aria-label="Close modal">
+          <button type="button" className="ccm-close-btn" onClick={handleClose} disabled={submitting} aria-label="Close modal">
             <X size={16} aria-hidden="true" />
           </button>
         </div>
@@ -216,7 +254,7 @@ export default function CommunityConnectModal({
               />
             </div>
 
-            {error && <div className="ccm-error-banner">{error}</div>}
+            {error && <div className="ccm-error-banner" role="alert">{error}</div>}
 
             <div className="ccm-disclosure-bar">
               <Shield size={13} className="ccm-shield-icon" aria-hidden="true" />
@@ -226,7 +264,7 @@ export default function CommunityConnectModal({
             </div>
 
             <div className="ccm-actions">
-              <button type="button" className="ccm-cancel-btn" onClick={onClose} disabled={submitting}>
+              <button type="button" className="ccm-cancel-btn" onClick={handleClose} disabled={submitting}>
                 CANCEL
               </button>
               <button
@@ -254,6 +292,7 @@ export default function CommunityConnectModal({
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

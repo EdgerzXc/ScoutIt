@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import {
   Utensils,
@@ -295,10 +295,13 @@ const VERTICALS = [
 ];
 
 export default function EnterprisePage() {
+  const [previewReady, setPreviewReady] = useState(false);
+  useEffect(() => { setPreviewReady(true); }, []);
   const [activeConsoleTab, setActiveConsoleTab] = useState("portfolio");
   const [selectedAssetId, setSelectedAssetId] = useState(SAMPLE_ASSETS[0].id);
   const [unitFilter, setUnitFilter] = useState("All");
   const [selectedSeatId, setSelectedSeatId] = useState(SAMPLE_SEATS[0].id);
+  const [qaPreviewAction, setQaPreviewAction] = useState("confirm");
   const [selectedPresetKey, setSelectedPresetKey] = useState("development");
   const [activeId, setActiveId] = useState(VERTICALS[0].id);
 
@@ -413,35 +416,42 @@ export default function EnterprisePage() {
           <div className="enterprise-console-body">
             <nav
               className="enterprise-console-nav"
-              role="tablist"
               aria-label="Enterprise console modules"
             >
-              {CONSOLE_MODULES.map((mod, idx) => {
-                const Icon = mod.icon;
-                const selected = activeConsoleTab === mod.id;
-                return (
-                  <button
-                    key={mod.id}
-                    ref={(el) => {
-                      consoleTabRefs.current[idx] = el;
-                    }}
-                    type="button"
-                    role="tab"
-                    id={`preview-tab-${mod.id}`}
-                    aria-selected={selected}
-                    aria-controls={`preview-panel-${mod.id}`}
-                    onClick={() => setActiveConsoleTab(mod.id)}
-                    onKeyDown={(e) => handleConsoleKeyDown(e, idx)}
-                    className={`enterprise-console-tab min-h-11 ${
-                      selected ? "enterprise-console-tab--active" : ""
-                    }`}
-                  >
-                    <Icon size={15} aria-hidden="true" className="shrink-0" />
-                    <span className="enterprise-tab-full">{mod.label}</span>
-                    <span className="enterprise-tab-short">{mod.shortLabel}</span>
-                  </button>
-                );
-              })}
+              <div
+                className="enterprise-console-tablist"
+                role="tablist"
+                aria-label="Enterprise console modules"
+              >
+                {CONSOLE_MODULES.map((mod, idx) => {
+                  const Icon = mod.icon;
+                  const selected = activeConsoleTab === mod.id;
+                  return (
+                    <button
+                      key={mod.id}
+                      ref={(el) => {
+                        consoleTabRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      role="tab"
+                      disabled={!previewReady}
+                      id={`preview-tab-${mod.id}`}
+                      tabIndex={selected ? 0 : -1}
+                      aria-selected={selected}
+                      aria-controls={`preview-panel-${mod.id}`}
+                      onClick={() => setActiveConsoleTab(mod.id)}
+                      onKeyDown={(e) => handleConsoleKeyDown(e, idx)}
+                      className={`enterprise-console-tab min-h-11 ${
+                        selected ? "enterprise-console-tab--active" : ""
+                      }`}
+                    >
+                      <Icon size={15} aria-hidden="true" className="shrink-0" />
+                      <span className="enterprise-tab-full">{mod.label}</span>
+                      <span className="enterprise-tab-short">{mod.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </nav>
 
             <div
@@ -659,10 +669,35 @@ export default function EnterprisePage() {
                         Sample question: &quot;Does Sample Flagship Dining Makati support 3-phase power and
                         dedicated exhaust shaft access?&quot;
                       </p>
-                      <div className="enterprise-qa-actions">
-                        <span className="enterprise-pill">Confirm public answer</span>
-                        <span className="enterprise-pill">Replace with owner spec</span>
-                        <span className="enterprise-pill">Hide answer</span>
+                      <div className="enterprise-qa-actions" role="group" aria-label="Sample Q&A owner moderation actions">
+                        {[
+                          { id: "confirm", label: "Confirm public answer" },
+                          { id: "override", label: "Replace with owner spec" },
+                          { id: "hide", label: "Hide answer" },
+                        ].map((act) => (
+                          <button
+                            key={act.id}
+                            type="button"
+                            aria-pressed={qaPreviewAction === act.id}
+                            onClick={() => setQaPreviewAction(act.id)}
+                            className={`enterprise-chip min-h-11 ${
+                              qaPreviewAction === act.id ? "enterprise-chip--active" : ""
+                            }`}
+                          >
+                            {act.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="enterprise-detail-readout" aria-live="polite">
+                        <span className="enterprise-mono-label">Action Preview</span>
+                        <p className="enterprise-readout-text">
+                          {qaPreviewAction === "confirm" &&
+                            "Confirmed state: Displays the Confirmed stamp alongside the advisor answer on the public listing wall."}
+                          {qaPreviewAction === "override" &&
+                            "Owner spec override: Publishes an Owner Verified response above the advisor answer while keeping both visible for full transparency."}
+                          {qaPreviewAction === "hide" &&
+                            "Hidden state: Removes the answer from public property visitors while keeping it recoverable in the owner review queue."}
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -847,9 +882,11 @@ export default function EnterprisePage() {
             <span className="enterprise-mono-label">Built for Preview</span>
             <h2>Inside the Console Today</h2>
             <p>
-              Real estate owners, developers, and operators can preview the 11-module layout across
-              desktop and mobile: portfolio scoring, floor-by-floor unit grids, broker delegation
-              handshakes, owner Q&amp;A moderation, and construction milestone tracking.
+              Real estate owners, developers, and operators can explore the 5-tab interactive preview
+              above across desktop and mobile: portfolio scoring, floor-by-floor unit grids, team
+              permissions, CRM and Q&amp;A moderation, and project milestone templates. Inside{" "}
+              <code>/dashboard</code>, the full 11-module Enterprise Console also includes Finance,
+              Analytics, AI Center, and Administration views backed by your live listings.
             </p>
           </div>
           <div className="enterprise-readiness-col">
@@ -986,12 +1023,14 @@ export default function EnterprisePage() {
           min-height: 420px;
         }
         .enterprise-console-nav {
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
           padding: 16px;
           border-right: 1px solid var(--border);
           background: var(--bg);
+        }
+        .enterprise-console-tablist {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
         }
         .enterprise-console-tab {
           display: inline-flex;
@@ -1604,11 +1643,13 @@ export default function EnterprisePage() {
             grid-template-columns: 1fr;
           }
           .enterprise-console-nav {
-            flex-direction: row;
             overflow-x: auto;
             border-right: 0;
             border-bottom: 1px solid var(--border);
             padding: 12px 14px;
+          }
+          .enterprise-console-tablist {
+            flex-direction: row;
           }
           .enterprise-console-tab {
             width: auto;

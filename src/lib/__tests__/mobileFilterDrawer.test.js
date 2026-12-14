@@ -52,7 +52,9 @@ describe("Space Directory · Dedicated Luxury Bottom Sheet Drawer (Antislop & Ka
     expect(DIRECTORY_CLIENT_SRC).toContain("mobile-drawer-reset-btn");
     expect(DIRECTORY_CLIENT_SRC).toContain("mobile-drawer-close-btn");
     expect(DIRECTORY_CLIENT_SRC).toContain("mobile-drawer-apply-btn");
-    expect(DIRECTORY_CLIENT_SRC).toMatch(/SHOW\s*\{filteredProperties\.length\}/);
+    expect(DIRECTORY_CLIENT_SRC).toMatch(/SHOW\s*\{resultLabel\}/);
+    expect(DIRECTORY_CLIENT_SRC).toMatch(/granularity === "buildings" \? visibleBuildings\.length : flattenedUnits\.length/);
+    expect(DIRECTORY_CLIENT_SRC).toContain("useModalDialog(mobileFiltersRef");
   });
 
   it("locks body scroll on mobile while the drawer is open to prevent page drift", () => {

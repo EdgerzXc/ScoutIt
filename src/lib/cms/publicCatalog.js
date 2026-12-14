@@ -37,6 +37,44 @@ export function publicCatalogUrl({ radius, lng, lat } = {}) {
 }
 
 /**
+ * Parses an HTTP Retry-After header (seconds or HTTP-date) into bounded integer seconds.
+ * @param {string|null|undefined} headerVal
+ * @param {number} [nowMs]
+ * @returns {number|null}
+ */
+export function parseRetryAfterSeconds(headerVal, nowMs = Date.now()) {
+  if (headerVal === null || headerVal === undefined) return null;
+  const raw = String(headerVal).trim();
+  if (!raw) return null;
+  if (/^\d+$/.test(raw)) {
+    const secs = Number.parseInt(raw, 10);
+    return Number.isFinite(secs) && secs > 0 ? Math.min(secs, 3600) : null;
+  }
+  const targetMs = Date.parse(raw);
+  if (!Number.isFinite(targetMs)) return null;
+  const diffSecs = Math.ceil((targetMs - nowMs) / 1000);
+  return diffSecs > 0 ? Math.min(diffSecs, 3600) : null;
+}
+
+/**
+ * Formats a truthful user-facing message for public catalogue HTTP 429 or outage errors.
+ * @param {unknown} err
+ * @returns {string}
+ */
+export function formatCatalogErrorMessage(err) {
+  const status = err && typeof err === "object" ? err.status : null;
+  const wait = err && typeof err === "object" ? err.retryAfterSeconds : null;
+  if (status === 429) {
+    return wait
+      ? `Too many requests right now. Wait ${wait}s and try again.`
+      : "Too many requests right now. Wait a moment and try again.";
+  }
+  return wait
+    ? `The space registry is temporarily unavailable. Try again in ${wait}s.`
+    : "The space registry is temporarily unavailable. Please try again shortly.";
+}
+
+/**
  * The public catalogue bundle: properties, intel, brokers, homepage.
  *
  * @param {{radius?: string|number, lng?: number, lat?: number}} [params]
@@ -53,7 +91,12 @@ export function loadPublicCatalog(params) {
 
   const request = fetch(url)
     .then((res) => {
-      if (!res.ok) throw new Error(`Catalogue request failed (${res.status})`);
+      if (!res.ok) {
+        const err = new Error(`Catalogue request failed (${res.status})`);
+        err.status = res.status;
+        err.retryAfterSeconds = parseRetryAfterSeconds(res.headers?.get?.("retry-after"));
+        throw err;
+      }
       return res.json();
     })
     .finally(() => {

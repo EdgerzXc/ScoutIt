@@ -1,13 +1,13 @@
 import {randomUUID} from "node:crypto";
 import {reservePublicationAccount} from "./publicationAccount.mjs";
-import {matchEditSnapshot, getPublicEditTarget} from "./propertyEditPolicy.mjs";
+import {matchEditSnapshot, getPublicEditTarget, timestampsMatch} from "./propertyEditPolicy.mjs";
 
 const failure = (error, status = 409, extra = {}) => ({status, body: {success: false, error, ...extra}});
 const conflict = () => failure("The listing changed. Reopen the editor and try again.");
 const holdFields = ["publication_sync_state", "publication_sync_attempt_id", "publication_sync_started_at", "publication_sync_error"];
 const clearHold = Object.fromEntries(holdFields.map(field => [field, null]));
 
-export async function applyPropertyEdit({admin, initial, plan, writePublic, writeRelated, verifyPrivate, confirmPrivate, recordIntent, recordCompletion, recordFailure, operation = "staff_section", reasonPrefix = "staff_edit"}) {
+export async function applyPropertyEdit({admin, initial, plan, writePublic, writeRelated, verifyPrivate, confirmPrivate, recordIntent, recordCompletion, recordFailure, expectedUpdatedAt = null, operation = "staff_section", reasonPrefix = "staff_edit"}) {
   const account = await reservePublicationAccount(admin, {ownerId: initial.owner_id, propertyId: initial.id});
   if (!account.ok) return failure(account.error, account.status, {code: account.code});
   let result;
@@ -22,6 +22,13 @@ export async function applyPropertyEdit({admin, initial, plan, writePublic, writ
     const current = latest.data;
     if (latest.error || current?.id !== initial.id || (current.owner_id ?? null) !== (initial.owner_id ?? null)) {
       return conflict();
+    }
+    if (expectedUpdatedAt != null && String(expectedUpdatedAt).trim() !== "" && !timestampsMatch(expectedUpdatedAt, current.updated_at)) {
+      return failure(
+        "Someone else updated this space while you were editing. Reload to review their changes before saving again.",
+        409,
+        {code: "OWNER_EDIT_CONFLICT", conflict: true, currentUpdatedAt: current.updated_at ?? null},
+      );
     }
     const target = getPublicEditTarget(current);
     if (target.error) return failure(target.error);

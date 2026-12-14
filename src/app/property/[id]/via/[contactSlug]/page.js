@@ -1,7 +1,7 @@
 import { notFound, permanentRedirect } from "next/navigation";
 import Link from "next/link";
-import AtmosphereBackground from "@/components/ui/AtmosphereBackground";
 import PositionZeroContactCard from "@/components/property/PositionZeroContactCard";
+import PublicRegistryUnavailable from "@/components/property/PublicRegistryUnavailable";
 
 import { siteUrl } from "@/lib/siteUrl";
 import { extractFacts } from "@/lib/shareBriefing";
@@ -127,26 +127,11 @@ export default async function ViaPropertyRoute({ params }) {
 
     if (cmsUnavailable) {
       return (
-        <div className="relative min-h-screen bg-background text-text-primary flex items-center justify-center px-6">
-          <AtmosphereBackground variant="stratosphere" />
-          <div className="relative z-10 max-w-md text-center p-8 rounded-2xl bg-surface/60 backdrop-blur-xl border border-white/10 shadow-2xl">
-            <p className="font-label-caps text-[12px] uppercase tracking-widest text-gold-accent mb-2">
-              Signal Interrupted
-            </p>
-            <h1 className="font-headline-editorial text-2xl md:text-3xl text-on-surface mb-3">
-              Space Registry Refreshing
-            </h1>
-            <p className="text-text-secondary text-sm leading-relaxed mb-6">
-              Connection to the public property registry is temporarily updating.
-            </p>
-            <Link
-              href={`/property/${encodeURIComponent(propertyParam)}`}
-              className="bg-gold-accent hover:bg-gold-bright text-background font-working-title text-sm font-bold px-6 py-3 rounded-full transition-all duration-300"
-            >
-              Reload Dossier
-            </Link>
-          </div>
-        </div>
+        <PublicRegistryUnavailable
+          retryHref={`/property/${encodeURIComponent(propertyParam)}/via/${encodeURIComponent(contactSlug)}`}
+          description="Connection to the public property registry is temporarily updating. Please refresh to load this dossier."
+          ctaLabel="Reload Dossier"
+        />
       );
     }
 

@@ -1,6 +1,8 @@
 "use client";
 
 import { useRef } from "react";
+import { createPortal } from "react-dom";
+import { Eye } from "lucide-react";
 import useModalDialog from "@/components/ui/useModalDialog";
 import { formatDayHeading, formatShortRange } from "@/lib/calendar/calendarDates";
 import overlayMotion from "@/components/ui/OverlayEntrance.module.css";
@@ -12,16 +14,22 @@ import overlayMotion from "@/components/ui/OverlayEntrance.module.css";
  */
 export default function ViewingDetailModal({ viewing, onRespond, respondingId, onClose }) {
   const dialogRef = useRef(null);
-  useModalDialog(dialogRef, { active: Boolean(viewing), onClose });
+  const busy = Boolean(viewing && respondingId === viewing.id);
+  const handleClose = () => {
+    if (busy) return;
+    onClose?.();
+  };
+  useModalDialog(dialogRef, { active: Boolean(viewing), onClose: handleClose });
 
-  if (!viewing) return null;
+  if (!viewing || typeof document === "undefined") return null;
 
   const canRespond = viewing.status === "pending" && viewing.isHost;
 
-  return (
+  return createPortal(
     <div
-      className={`${overlayMotion.backdrop} fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4`}
-      onClick={onClose}
+      className={`${overlayMotion.backdrop} fixed inset-0 z-[1100] flex items-end sm:items-center justify-center backdrop-blur-sm p-0 sm:p-4`}
+      style={{ background: "var(--modal-scrim)" }}
+      onClick={handleClose}
     >
       <div
         ref={dialogRef}
@@ -32,11 +40,14 @@ export default function ViewingDetailModal({ viewing, onRespond, respondingId, o
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-surface-variant">
-          <span className="text-[12px] uppercase tracking-wider font-mono text-[var(--sapphire)]">👁 Property Viewing</span>
+          <span className="inline-flex items-center gap-1.5 text-[12px] uppercase tracking-wider font-mono text-[var(--sapphire)]">
+            <Eye size={14} aria-hidden="true" /> Property Viewing
+          </span>
           <button
             type="button"
-            onClick={onClose}
-            className="min-h-11 min-w-11 flex items-center justify-center text-text-muted hover:text-on-surface text-xl leading-none"
+            onClick={handleClose}
+            disabled={busy}
+            className="min-h-11 min-w-11 flex items-center justify-center text-text-muted hover:text-on-surface text-xl leading-none disabled:opacity-40"
             aria-label="Close"
           >
             ×
@@ -90,6 +101,7 @@ export default function ViewingDetailModal({ viewing, onRespond, respondingId, o
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

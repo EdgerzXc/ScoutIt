@@ -163,10 +163,10 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
       });
 
       if (!readRes.ok) {
-        const errorData = await readRes.json();
+        const errorData = await readRes.json().catch(() => ({}));
         throw new Error(errorData.error || "Failed to read PDF");
       }
-      const { text } = await readRes.json();
+      const { text } = await readRes.json().catch(() => ({}));
 
       // 2. Assimilate
       const assimilateRes = await fetch("/api/ai/assimilate", {
@@ -180,7 +180,7 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
 
       if (!assimilateRes.ok) throw new Error("Assimilation failed");
       
-      const { drafts } = await assimilateRes.json();
+      const { drafts } = await assimilateRes.json().catch(() => ({}));
       if (drafts && drafts.length > 0) {
         const draft = drafts[0];
         setFormData(prev => ({
@@ -459,8 +459,8 @@ export default function DeepIntelligenceStudio({ onPublish, onClose, isEditing, 
       >
         <div className="bg-gold-accent/40 h-3 transition duration-300 absolute top-0 left-0" style={{ width: `${(step / 6) * 100}%` }}></div>
         <div className="bg-success h-3 transition duration-300 relative z-10" style={{ width: `${completionStats.percentage}%` }}></div>
-        <div className="absolute inset-0 bg-white/0 hover:bg-white/10 transition z-20 flex items-center justify-center opacity-0 group-hover:opacity-100">
-          <span className="text-[12px] font-mono text-white bg-black/50 px-2 rounded backdrop-blur">JUMP TO NEXT EMPTY FIELD</span>
+        <div className="absolute inset-0 bg-on-surface/0 hover:bg-on-surface/10 transition z-20 flex items-center justify-center opacity-0 group-hover:opacity-100">
+          <span className="text-[12px] font-mono text-on-surface bg-surface/90 px-2 rounded backdrop-blur border border-surface-variant">JUMP TO NEXT EMPTY FIELD</span>
         </div>
       </button>
       

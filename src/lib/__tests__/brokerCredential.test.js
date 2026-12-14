@@ -35,6 +35,15 @@ describe("RA 9646 credential currency", () => {
     expect(credential.license).toBe("PRC-0012345");
   });
 
+  it("keeps an example profile from publishing a current credential claim", () => {
+    expect(build({ identity: { isExample: true } })).toMatchObject({
+      state: CREDENTIAL_STATES.UNVERIFIED,
+      label: null,
+      license: null,
+      canAssertLicensedProfession: false,
+    });
+  });
+
   it("stops claiming verification once the licence has expired", () => {
     const credential = build({ record: { prcExpiry: "2024-06-30" } });
     expect(credential.state).toBe(CREDENTIAL_STATES.EXPIRED);

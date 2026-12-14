@@ -1,0 +1,20 @@
+.bar {
+  container-type: inline-size;
+}
+
+.label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-transform: uppercase;
+  letter-spacing: clamp(0.02em, 0.16cqi, 0.1em);
+  white-space: nowrap;
+  hyphens: none;
+}
+
+@container (max-width: 329px) {
+  .bar[data-count="4"] > a {
+    grid-column: span 2;
+  }
+}

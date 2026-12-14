@@ -116,12 +116,36 @@ export function getPropertyFloorSqm(property) {
   const units = Array.isArray(property.units_inventory) ? property.units_inventory : [];
   let maxUnitSqm = null;
   for (const unit of units) {
-    const val = parsePriceAmount(unit?.size ?? unit?.floor_sqm);
-    if (val !== null && val > 0) {
+    const val = getUnitFloorSqm(unit);
+    if (val !== null) {
       maxUnitSqm = maxUnitSqm === null ? val : Math.max(maxUnitSqm, val);
     }
   }
   return maxUnitSqm;
+}
+
+export function getUnitFloorSqm(unit) {
+  const area = parsePriceAmount(unit?.size ?? unit?.floor_sqm);
+  return area > 0 ? area : null;
+}
+
+export function directoryPhotoSrcSet(source) {
+  if (typeof source !== "string" || !source.startsWith("https://images.unsplash.com/") || !URL.canParse(source)) {
+    return undefined;
+  }
+  const url = new URL(source);
+  if (url.searchParams.has("h")) return undefined;
+
+  const originalWidth = Number(url.searchParams.get("w"));
+  const maxWidth = originalWidth > 0 ? Math.min(originalWidth, 1440) : 1440;
+  if (maxWidth <= 480) return undefined;
+
+  return [...[480, 720, 1080].filter((width) => width < maxWidth), maxWidth]
+    .map((width) => {
+      url.searchParams.set("w", width);
+      return `${url.href} ${width}w`;
+    })
+    .join(", ");
 }
 
 /**
@@ -270,7 +294,7 @@ export function sortDirectoryBuildings(items = [], sortBy = "default") {
  */
 export function sortDirectoryUnits(entries = [], sortBy = "default") {
   const list = [...entries];
-  const getUnitSqm = (entry) => parsePriceAmount(entry?.unit?.size ?? entry?.unit?.floor_sqm);
+  const getUnitSqm = (entry) => getUnitFloorSqm(entry?.unit);
   const getUnitTitle = (entry) => entry?.unit?.name || entry?.parent?.title || "";
 
   if (sortBy === "area_desc") {
@@ -295,6 +319,9 @@ export function sortDirectoryUnits(entries = [], sortBy = "default") {
   }
   if (sortBy === "title_asc") {
     return list.sort((a, b) => String(getUnitTitle(a)).localeCompare(String(getUnitTitle(b))));
+  }
+  if (sortBy === "units_desc") {
+    return list.sort((a, b) => (b.parent.units_inventory?.length || 0) - (a.parent.units_inventory?.length || 0));
   }
   return list;
 }

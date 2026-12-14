@@ -27,7 +27,7 @@ describe("A-328: Mobile Deck Drawer Breakpoint Isolation & Bottom Nav Peek Unrea
   it("dashboard/page.js strictly enforces breakpoint isolation between drawer and desktop command bar", () => {
     // Mobile container must be md:hidden
     expect(dashboardSrc).toContain('<div className="md:hidden w-full px-3 pb-1 pt-0.5 border-t border-surface-variant/40">');
-    expect(dashboardSrc).toContain('<WorkspaceDeckDrawer active="workspace" badges={{ inbox: unreadInboxCount }} isWizardActive={isWizardActive} mode={mode} />');
+    expect(dashboardSrc).toMatch(/<WorkspaceDeckDrawer\s+active="workspace"\s+badges=\{\{ inbox: unreadInboxCount \}\}\s+isWizardActive=\{isWizardActive\}\s+mode=\{mode\}\s+shortcut=\{primaryAction && !isWizardActive/);
 
     // Desktop command bar must be hidden md:block
     expect(dashboardSrc).toContain('<div className={`hidden md:block mb-6');

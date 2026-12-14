@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { getSession } from "@/lib/authClient";
 import useModalDialog from "@/components/ui/useModalDialog";
 import { X, Copy, Check, Lock, Sparkles } from "lucide-react";
@@ -27,7 +28,7 @@ function MinorLockSection() {
         <div className="text-[12px] font-label-caps tracking-widest text-gold-accent uppercase mb-3 text-center">
           Premium AI PR Suite Locked
         </div>
-        <div className="bg-gold-accent text-background font-bold text-sm px-4 py-2 rounded uppercase tracking-wider">
+        <div className="bg-[var(--accent-fill)] text-[var(--on-accent)] font-bold text-sm px-4 py-2 rounded uppercase tracking-wider">
           Included in Premium Tiers
         </div>
       </div>
@@ -84,6 +85,10 @@ function CopyBox({ label, text }) {
 // `pre_launch_free_mode` flag is on). Do not re-add a client-side gate here —
 // the paywall used to live in the UI only, which is exactly the hole §45 closed.
 export default function PromoteModal({ isOpen, onClose, propertyData, link }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const dialogRef = useRef(null);
   useModalDialog(dialogRef, { active: isOpen, onClose });
   const [role, setRole] = useState('seeker');
@@ -164,12 +169,12 @@ export default function PromoteModal({ isOpen, onClose, propertyData, link }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !mounted) return null;
 
   const isUnlocked = data?.executiveSummary != null;
 
-  return (
-    <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 backdrop-blur-sm motion-safe:animate-[fadeIn_0.2s_ease]" style={{ background: "var(--modal-scrim)" }} onClick={onClose}>
+  return createPortal(
+    <div className={`fixed inset-0 z-[1100] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-sm ${entrance.backdrop}`} style={{ background: "var(--modal-scrim)" }} onClick={onClose}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="promote-modal-title" className={`relative w-full max-w-2xl max-h-[85vh] flex flex-col ${entrance.panel}`} onClick={(e) => e.stopPropagation()}>
         <GlassPanel className="flex flex-col rounded-xl overflow-hidden h-full max-h-[85vh] promo-lens-modal" style={{ boxShadow: "var(--shadow-lg)" }}>
           {/* Header */}
@@ -178,7 +183,7 @@ export default function PromoteModal({ isOpen, onClose, propertyData, link }) {
               <Sparkles size={18} />
               <h2 id="promote-modal-title" className="font-mono text-sm uppercase tracking-[0.12em] font-semibold text-gold-accent">1-Click AI Promote</h2>
             </div>
-            <button aria-label="Close" onClick={onClose} className="p-1 text-text-secondary hover:text-text-primary transition-colors rounded">
+            <button type="button" aria-label="Close" onClick={onClose} className="min-h-11 min-w-11 inline-flex items-center justify-center p-1 text-text-secondary hover:text-text-primary transition-colors rounded">
               <X size={20} />
             </button>
           </div>
@@ -189,7 +194,7 @@ export default function PromoteModal({ isOpen, onClose, propertyData, link }) {
           {loading && !data && (
             <div className="flex flex-col items-center justify-center py-20">
               <div className="w-12 h-12 rounded-full border-2 border-gold-accent/20 border-t-gold-accent motion-safe:animate-spin mb-4" />
-              <div className="text-[12px] font-label-caps tracking-widest text-gold-accent uppercase motion-safe:animate-pulse">
+              <div className="text-[12px] font-label-caps tracking-widest text-gold-accent uppercase">
                 Assimilating Intelligence...
               </div>
             </div>
@@ -222,9 +227,10 @@ export default function PromoteModal({ isOpen, onClose, propertyData, link }) {
                     an unavailable service is a button that exists to disappoint. */}
                 {degraded.kind === "rate-limited" && (
                   <button
+                    type="button"
                     onClick={() => generateCopy(true)}
                     disabled={loading}
-                    className="shrink-0 rounded border border-gold-accent/40 px-3 py-1.5
+                    className="shrink-0 min-h-11 rounded border border-gold-accent/40 px-3 py-1.5
                                font-mono text-xs uppercase tracking-[0.12em] text-gold-accent
                                transition-[transform,background-color,border-color] duration-150 ease-out
                                hover:bg-gold-accent/10 hover:border-gold-accent/70
@@ -267,6 +273,7 @@ export default function PromoteModal({ isOpen, onClose, propertyData, link }) {
         </div>
         </GlassPanel>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

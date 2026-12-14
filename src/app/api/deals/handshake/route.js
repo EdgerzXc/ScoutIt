@@ -147,7 +147,7 @@ export async function POST(request) {
       );
     }
 
-    const HANDSHAKE_ELIGIBLE_DEAL_STATUSES = new Set(["accepted", "active", "connected"]);
+    const HANDSHAKE_ELIGIBLE_DEAL_STATUSES = new Set(["accepted", "active", "connected", "viewing_scheduled"]);
     if (!HANDSHAKE_ELIGIBLE_DEAL_STATUSES.has(String(deal.status || "").toLowerCase())) {
       return NextResponse.json(
         { error: `Cannot execute handshake on a ${deal.status || "unknown"} deal.` },

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { getSession } from "@/lib/authClient";
+import { parseRetryAfterSeconds } from "@/lib/cms/publicCatalog";
 import InfoTip from "@/components/ui/InfoTip";
 import PrivacyNotice from "@/components/ui/PrivacyNotice";
 
@@ -114,9 +115,14 @@ function QuestionThread({ faq, onAnswered, canAnswer }) {
         },
         body: JSON.stringify({ faqId: faq.id, answer: text }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) {
-        setError(json.message || "Couldn't post that answer.");
+        if (res.status === 429) {
+          const wait = parseRetryAfterSeconds(res.headers?.get?.("retry-after"));
+          setError(wait ? `Too many requests right now. Wait ${wait}s and try again.` : "Too many requests right now. Wait a moment and try again.");
+        } else {
+          setError(json.message || "Couldn't post that answer.");
+        }
         return;
       }
       setDraft("");
@@ -158,7 +164,7 @@ function QuestionThread({ faq, onAnswered, canAnswer }) {
               maxLength={2000}
               rows={3}
             />
-            {error && <div className="faq-error">{error}</div>}
+            {error && <div className="faq-error" role="alert">{error}</div>}
             <div className="faq-composer__actions">
               <button className="faq-btn faq-btn--ghost" onClick={() => { setOpen(false); setError(null); }} disabled={busy}>
                 Cancel
@@ -189,17 +195,31 @@ export default function PropertyFAQSection({ propertySlug, propertyTitle }) {
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [askError, setAskError] = useState(null);
+  const [loadError, setLoadError] = useState(null);
 
   const load = useCallback(async () => {
     if (!propertySlug) return;
+    setLoadError(null);
     try {
       const res = await fetch(`/api/faqs?propertyId=${encodeURIComponent(propertySlug)}`);
-      const json = await res.json();
-      setFaqs(json.success ? (json.faqs || []) : []);
-      setArchivedFaqs(json.success ? (json.archivedFaqs || []) : []);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        setFaqs([]);
+        setArchivedFaqs([]);
+        if (res.status === 429) {
+          const wait = parseRetryAfterSeconds(res.headers?.get?.("retry-after"));
+          setLoadError(wait ? `Too many requests right now. Wait ${wait}s and try again.` : "Too many requests right now. Wait a moment and try again.");
+        } else {
+          setLoadError(json.message || "Could not load questions right now.");
+        }
+        return;
+      }
+      setFaqs(json.faqs || []);
+      setArchivedFaqs(json.archivedFaqs || []);
     } catch {
       setFaqs([]);
       setArchivedFaqs([]);
+      setLoadError("Could not load questions right now.");
     } finally {
       setLoading(false);
     }
@@ -231,9 +251,14 @@ export default function PropertyFAQSection({ propertySlug, propertyTitle }) {
         },
         body: JSON.stringify({ propertyId: propertySlug, question: text }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) {
-        setAskError(json.message || "Couldn't post that question.");
+        if (res.status === 429) {
+          const wait = parseRetryAfterSeconds(res.headers?.get?.("retry-after"));
+          setAskError(wait ? `Too many requests right now. Wait ${wait}s and try again.` : "Too many requests right now. Wait a moment and try again.");
+        } else {
+          setAskError(json.message || "Couldn't post that question.");
+        }
         return;
       }
       setQuestion("");
@@ -524,7 +549,7 @@ export default function PropertyFAQSection({ propertySlug, propertyTitle }) {
             maxLength={500}
             rows={3}
           />
-          {askError && <div className="faq-error">{askError}</div>}
+          {askError && <div className="faq-error" role="alert">{askError}</div>}
           <div className="faq-hint">
             Phone numbers, emails, and external links are blocked to keep communications secure.
           </div>
@@ -545,6 +570,8 @@ export default function PropertyFAQSection({ propertySlug, propertyTitle }) {
 
       {loading ? (
         <div className="faq-thread__empty">Loading questions…</div>
+      ) : loadError ? (
+        <div className="faq-error" role="alert">{loadError}</div>
       ) : faqs.length === 0 && archivedFaqs.length === 0 ? (
         <div className="faq-thread__empty">
           No questions yet. Be the first to ask.

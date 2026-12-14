@@ -26,8 +26,8 @@ export default function ViaTelemetryHUD() {
           }
           throw new Error("Telemetry unavailable");
         }
-        const json = await res.json();
-        if (alive && json.ok) {
+        const json = await res.json().catch(() => ({}));
+        if (alive && json?.ok) {
           setData(json);
         }
       } catch (err) {
@@ -41,11 +41,11 @@ export default function ViaTelemetryHUD() {
 
   if (loading) {
     return (
-      <div className="p-5 rounded-2xl bg-surface border border-white/5 mb-8 animate-pulse">
-        <div className="h-4 w-48 bg-white/10 rounded mb-4" />
+      <div className="p-5 rounded-2xl bg-surface border border-surface-variant mb-8 animate-pulse">
+        <div className="h-4 w-48 bg-surface-variant/60 rounded mb-4" />
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-20 bg-white/5 rounded-lg" />
+            <div key={i} className="h-20 bg-surface-alt rounded-lg" />
           ))}
         </div>
       </div>
@@ -58,7 +58,7 @@ export default function ViaTelemetryHUD() {
 
   return (
     <div className="p-4 sm:p-6 rounded-xl sm:rounded-2xl bg-surface border border-surface-variant/40 shadow-xl mb-8 relative overflow-hidden">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-6 pb-4 border-b border-white/5">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-6 pb-4 border-b border-surface-variant">
         <div className="flex items-center gap-2.5">
           <div className="p-2 rounded bg-gold-accent/10 border border-gold-accent/20 text-gold-accent">
             <Link2 size={18} />
@@ -73,13 +73,13 @@ export default function ViaTelemetryHUD() {
           </div>
         </div>
         <div className="flex items-center gap-2 text-xs font-mono text-text-secondary">
-          <ShieldCheck size={14} className="text-emerald-400" />
+          <ShieldCheck size={14} className="text-success" />
           <span>Verified client traffic only</span>
         </div>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mb-6">
-        <div className="p-3.5 sm:p-4 rounded-xl bg-black/40 border border-white/5 flex flex-col gap-1 justify-between">
+        <div className="p-3.5 sm:p-4 rounded-xl bg-surface-alt border border-surface-variant flex flex-col gap-1 justify-between">
           <span className="font-mono text-xs uppercase tracking-wider text-text-secondary flex items-center justify-between">
             VIP Clicks
             <Activity size={12} className="text-gold-accent shrink-0" />
@@ -90,7 +90,7 @@ export default function ViaTelemetryHUD() {
           <span className="text-xs text-text-muted">Unique visitors</span>
         </div>
 
-        <div className="p-3.5 sm:p-4 rounded-xl bg-black/40 border border-white/5 flex flex-col gap-1 justify-between">
+        <div className="p-3.5 sm:p-4 rounded-xl bg-surface-alt border border-surface-variant flex flex-col gap-1 justify-between">
           <span className="font-mono text-xs uppercase tracking-wider text-text-secondary flex items-center justify-between">
             Inquiries
             <Users size={12} className="text-gold-accent shrink-0" />
@@ -101,7 +101,7 @@ export default function ViaTelemetryHUD() {
           <span className="text-xs text-text-muted">Qualified direct inquiries</span>
         </div>
 
-        <div className="p-3.5 sm:p-4 rounded-xl bg-black/40 border border-white/5 flex flex-col gap-1 justify-between">
+        <div className="p-3.5 sm:p-4 rounded-xl bg-surface-alt border border-surface-variant flex flex-col gap-1 justify-between">
           <span className="font-mono text-xs uppercase tracking-wider text-text-secondary flex items-center justify-between">
             Deals Started
             <TrendingUp size={12} className="text-gold-accent shrink-0" />
@@ -112,12 +112,12 @@ export default function ViaTelemetryHUD() {
           <span className="text-xs text-text-muted">Active negotiations</span>
         </div>
 
-        <div className="p-3.5 sm:p-4 rounded-xl bg-black/40 border border-white/5 flex flex-col gap-1 justify-between">
+        <div className="p-3.5 sm:p-4 rounded-xl bg-surface-alt border border-surface-variant flex flex-col gap-1 justify-between">
           <span className="font-mono text-xs uppercase tracking-wider text-text-secondary flex items-center justify-between">
             Conversion Rate
-            <ArrowUpRight size={12} className="text-emerald-400 shrink-0" />
+            <ArrowUpRight size={12} className="text-success shrink-0" />
           </span>
-          <span className="font-mono text-xl sm:text-2xl font-bold text-emerald-400 tabular-nums">
+          <span className="font-mono text-xl sm:text-2xl font-bold text-success tabular-nums">
             {conversionRates?.clickToInquiry ?? "0.0%"}
           </span>
           <span className="text-xs text-text-muted">Click to inquiry rate</span>
@@ -125,7 +125,7 @@ export default function ViaTelemetryHUD() {
       </div>
 
       {shareLinks && shareLinks.length > 0 && (
-        <div className="pt-4 border-t border-white/5">
+        <div className="pt-4 border-t border-surface-variant">
           <span className="font-mono text-[12px] uppercase tracking-wider text-text-secondary block mb-3">
             Active Priority Links ({shareLinks.length})
           </span>
@@ -133,7 +133,7 @@ export default function ViaTelemetryHUD() {
             {shareLinks.map((link) => (
               <div
                 key={link.id}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-alt border border-white/5 text-xs font-mono"
+                className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-alt border border-surface-variant text-xs font-mono"
               >
                 <span className="text-gold-accent">/{link.slug}</span>
                 <span className="text-text-muted">·</span>

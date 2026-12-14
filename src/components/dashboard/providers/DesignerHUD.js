@@ -28,6 +28,7 @@ export default function DesignerHUD({ projects, activeProjectId, setActiveProjec
   const [aesthetic, setAesthetic] = useState("Biophilic Corporate & Industrial");
   const [baseRate, setBaseRate] = useState("50"); // connects
   const [externalLink, setExternalLink] = useState("");
+  const [deliverableLinks, setDeliverableLinks] = useState({});
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   // Service Capacity
@@ -166,8 +167,9 @@ export default function DesignerHUD({ projects, activeProjectId, setActiveProjec
               </div>
               <input
                 type="text"
-                value={externalLink}
-                onChange={(e) => setExternalLink(e.target.value)}
+                aria-label="External deliverable link for this design brief"
+                value={deliverableLinks[project.id] ?? ""}
+                onChange={(e) => setDeliverableLinks((prev) => ({ ...prev, [project.id]: e.target.value }))}
                 placeholder="Or paste external portfolio/drive link (e.g. behance.net/studio)..."
                 className="w-full bg-surface-alt border border-surface-variant rounded p-3 text-base md:text-sm focus:outline-none focus:border-gold-accent transition text-on-surface"
               />

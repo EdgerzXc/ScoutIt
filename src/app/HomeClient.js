@@ -304,11 +304,12 @@ export default function HomeClient() {
   }, []);
 
   return (
-    <main
+    <div
       ref={containerRef}
       onScroll={handleScroll}
       className="cinematic-container"
     >
+      <main>
       <ProfileButton floating />
       {/* SECTION 1: SPACE HERO */}
       <section className={`snap-section section-hook ${interactiveMode ? "interactive-hero" : ""}`}>
@@ -405,8 +406,11 @@ export default function HomeClient() {
 
           {/* UFO (clickable easter egg) hovering above the wordmark + tractor beam */}
           <div className="title-ufo-zone">
-            <span
+            <button
+              type="button"
               className={`title-ufo ${powering ? "powering" : ""}`}
+              aria-label="Trigger UFO tractor beam"
+              style={{ background: "transparent", border: 0, padding: 0 }}
               onClick={() => {
                 fireBeam(true);
 
@@ -419,11 +423,10 @@ export default function HomeClient() {
                   setInteractiveMode(!interactiveMode);
                 }
               }}
-              role="presentation"
             >
               <span className="title-ufo-underglow" />
               <span className="title-ufo-ping" />
-              <svg className="title-ufo-svg" viewBox="0 0 120 70" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <svg className="title-ufo-svg" viewBox="0 0 120 70" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                 <defs>
                   <filter id="ufoRimGlow" x="-30%" y="-30%" width="160%" height="160%">
                     <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="var(--accent)" floodOpacity="0.55" style={{ floodColor: "var(--accent)" }} />
@@ -440,12 +443,12 @@ export default function HomeClient() {
                 <circle className="ufo-belly" cx="84" cy="49" r="2.2" />
                 {/* dome / cockpit — prominent, green-tinted */}
                 <path d="M37 38 Q60 4 83 38 Z" fill="var(--surface3)" stroke="var(--accent)" strokeWidth="1" />
-                {/* porthole windows ΓÇö sequential 1-2-3 blink */}
+                {/* porthole windows — sequential 1-2-3 blink */}
                 <circle className="porthole porthole-1" cx="49" cy="28" r="4" />
                 <circle className="porthole porthole-2" cx="60" cy="24" r="4" />
                 <circle className="porthole porthole-3" cx="71" cy="28" r="4" />
               </svg>
-            </span>
+            </button>
             {fireId > 0 && <span key={fireId} className="title-beam" />}
           </div>
 
@@ -581,7 +584,7 @@ export default function HomeClient() {
         /* Cinematic Snap Container */
         .cinematic-container {
           height: 100dvh;
-          width: 100vw;
+          width: 100%;
           overflow-y: scroll;
           /* NOTE: snap must stay "proximity" and there must be NO
              scroll-behavior:smooth here. With "mandatory" snap (and worse,
@@ -1156,7 +1159,7 @@ export default function HomeClient() {
             justify-content: center !important;
             align-items: center !important;
             width: 100% !important;
-            max-width: 100vw !important;
+            max-width: 100% !important;
             overflow-x: hidden !important;
             box-sizing: border-box !important;
           }
@@ -1315,12 +1318,14 @@ export default function HomeClient() {
         }
       `}</style>
 
+      </main>
+
       <section className="snap-section section-footer-wrapper" style={{ height: 'auto', minHeight: 'auto', scrollSnapAlign: 'end' }}>
         <Footer />
       </section>
 
       {/* Cinematic golden-light journey ΓÇö overlay, activated by the UFO click */}
       <CinematicJourney />
-    </main>
+    </div>
   );
 }

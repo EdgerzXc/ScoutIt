@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { getSession } from "../../lib/authClient";
 import { useDashboard } from "../../context/DashboardContext";
 
@@ -19,8 +19,10 @@ export default function DelegationRequests({ propertyId, units, onDelegated }) {
   const [activeDealId, setActiveDealId] = useState(null);
   const [selectedUnitIds, setSelectedUnitIds] = useState(() => new Set());
   const [busy, setBusy] = useState(false);
+  const loadSeqRef = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     try {
       setLoadError("");
       const { data: { session } } = await getSession();
@@ -30,6 +32,7 @@ export default function DelegationRequests({ propertyId, units, onDelegated }) {
         headers: { Authorization: token ? `Bearer ${token}` : "" },
       });
       const data = await res.json().catch(() => ({}));
+      if (seq !== loadSeqRef.current) return;
       if (!res.ok) {
         setLoadError(data?.error || "Could not load delegation requests. Reload to try again.");
         return;
@@ -37,14 +40,19 @@ export default function DelegationRequests({ propertyId, units, onDelegated }) {
       setRequests(data.requests || []);
       setReviewRequired(Boolean(data.reviewRequired));
     } catch (e) {
+      if (seq !== loadSeqRef.current) return;
       console.error("Failed to load delegation requests", e);
       setLoadError("Could not confirm delegation requests. Reload to try again.");
     } finally {
-      setLoaded(true);
+      if (seq === loadSeqRef.current) setLoaded(true);
     }
   }, [propertyId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    setActiveDealId(null);
+    setSelectedUnitIds(new Set());
+    load();
+  }, [load]);
 
   const availableUnits = (units || []).filter((u) => !u.operatorId);
 
@@ -157,7 +165,10 @@ export default function DelegationRequests({ propertyId, units, onDelegated }) {
                 </span>
               </div>
               <p className="text-sm text-on-surface mb-1 break-words [overflow-wrap:anywhere]">
-                <span className="text-gold-accent font-bold">{req.operatorDisplayName}</span> wants to operate units in this building.
+                <span className="text-gold-accent font-bold">{req.operatorDisplayName}</span>{" "}
+                {req.requestedUnitName
+                  ? `wants to operate unit "${req.requestedUnitName}" in this building.`
+                  : "wants to operate units in this building."}
               </p>
               {req.message && <p className="text-xs text-text-secondary mb-3 break-words [overflow-wrap:anywhere]">{req.message}</p>}
 
@@ -167,7 +178,10 @@ export default function DelegationRequests({ propertyId, units, onDelegated }) {
                     type="button"
                     disabled={busy || reviewRequired}
                     className="min-h-11 bg-gold-accent text-background font-working-title font-bold px-5 py-2 rounded hover:opacity-90 transition-opacity disabled:opacity-50 text-sm"
-                    onClick={() => setActiveDealId(req.dealId)}
+                    onClick={() => {
+                      setSelectedUnitIds(new Set());
+                      setActiveDealId(req.dealId);
+                    }}
                   >
                     Accept &amp; Pick Units
                   </button>
@@ -192,7 +206,7 @@ export default function DelegationRequests({ propertyId, units, onDelegated }) {
                       {availableUnits.map((u) => (
                         <label
                           key={u.id}
-                          className={`flex items-center gap-2 px-3 py-1.5 rounded border text-xs cursor-pointer transition ${
+                          className={`flex items-center gap-2 min-h-[44px] px-3 py-2 rounded border text-xs cursor-pointer transition ${
                             selectedUnitIds.has(u.id)
                               ? "border-gold-accent bg-gold-accent/10 text-gold-accent"
                               : "border-surface-variant text-text-secondary hover:border-gold-accent/40"

@@ -10,6 +10,9 @@ export const dynamic = "force-dynamic";
 async function loadInitialBrokers() {
   try {
     const bundle = await getCmsBundle();
+    if (String(bundle?.source || "").startsWith("empty_fallback")) {
+      return { records: [], error: "The public advisor roster could not be loaded. Please try again shortly." };
+    }
     return { records: (bundle?.brokers || []).map((b) => stripPremiumFields(b, "starry")).map(normalizeAirtableBroker).filter(Boolean), error: "" };
   } catch (err) {
     console.error("[/brokers] server CMS load failed:", err?.message);

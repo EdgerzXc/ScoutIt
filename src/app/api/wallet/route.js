@@ -108,6 +108,83 @@ export async function GET(request) {
       .eq("role", role)
       .maybeSingle();
 
+    if (walletErr) {
+      const { data: legacyBalance, error: legacyErr } = await supabaseAdmin
+        .from("connect_balances")
+        .select("total_balance, granted_balance, purchased_balance, earned_balance, last_granted_reset")
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (legacyErr) {
+        return NextResponse.json(
+          { error: "Wallet ledger unavailable" },
+          { status: 503 }
+        );
+      }
+
+      if (legacyBalance) {
+        const hasLegacyBuckets =
+          typeof legacyBalance.granted_balance === "number" ||
+          typeof legacyBalance.purchased_balance === "number" ||
+          typeof legacyBalance.earned_balance === "number";
+        const legacyTotal =
+          typeof legacyBalance.total_balance === "number"
+            ? legacyBalance.total_balance
+            : Number(legacyBalance.granted_balance ?? 0) +
+              Number(legacyBalance.purchased_balance ?? 0) +
+              Number(legacyBalance.earned_balance ?? 0);
+        const legacyGranted = hasLegacyBuckets
+          ? Number(legacyBalance.granted_balance ?? 0)
+          : legacyTotal;
+        const legacyPurchased = hasLegacyBuckets
+          ? Number(legacyBalance.purchased_balance ?? 0)
+          : 0;
+        const legacyEarned = hasLegacyBuckets
+          ? Number(legacyBalance.earned_balance ?? 0)
+          : 0;
+
+        return NextResponse.json({
+          success: true,
+          balance: legacyTotal,
+          granted: legacyGranted,
+          purchased: legacyPurchased,
+          reward: legacyEarned,
+          grantedMonth: legacyBalance.last_granted_reset
+            ? String(legacyBalance.last_granted_reset).slice(0, 7)
+            : currentMonth,
+          role,
+          tier,
+          source: "connect_balances",
+        });
+      }
+
+      const seededLegacy = await ensureConnectBalancesWallet(supabaseAdmin, userId, role, tier);
+      if (seededLegacy) {
+        const legacyTotal =
+          typeof seededLegacy.total_balance === "number"
+            ? seededLegacy.total_balance
+            : Number(seededLegacy.granted_balance ?? allowance) +
+              Number(seededLegacy.purchased_balance ?? 0) +
+              Number(seededLegacy.earned_balance ?? 0);
+        return NextResponse.json({
+          success: true,
+          balance: legacyTotal,
+          granted: Number(seededLegacy.granted_balance ?? allowance),
+          purchased: Number(seededLegacy.purchased_balance ?? 0),
+          reward: Number(seededLegacy.earned_balance ?? 0),
+          grantedMonth: currentMonth,
+          role,
+          tier,
+          source: "connect_balances",
+        });
+      }
+
+      return NextResponse.json(
+        { error: "Wallet ledger unavailable" },
+        { status: 503 }
+      );
+    }
+
     if (!walletErr && !wallet) {
       // First access: idempotent initialization with (user_id, role) conflict recovery (GAP-40)
       const walletsTable = supabaseAdmin.from("user_connect_wallets");

@@ -34,6 +34,7 @@ export default function PropertyUpdateHub({
   const [activeTab, setActiveTab] = useState("auto"); // "auto" | "paste" | "queue"
   const [undoStack, setUndoStack] = useState(null); // { id, type, propertyId, field, previousValue, expiresAt }
   const [savingId, setSavingId] = useState(null);
+  const [editError, setEditError] = useState(null);
   const [editValues, setEditValues] = useState({});
   const [loadedUnitsByProp, setLoadedUnitsByProp] = useState({});
 
@@ -87,7 +88,7 @@ export default function PropertyUpdateHub({
           });
           if (res.ok) {
             fetchedUnitPropIdsRef.current.add(propId);
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
             if (isMounted && Array.isArray(data.units)) {
               setLoadedUnitsByProp(prev => ({ ...prev, [propId]: data.units }));
             }
@@ -242,6 +243,7 @@ export default function PropertyUpdateHub({
   const handleSaveField = async (item) => {
     const rawVal = editValues[item.id] !== undefined ? editValues[item.id] : item.currentValue;
     setSavingId(item.id);
+    setEditError(null);
 
     try {
       let finalVal = rawVal;
@@ -255,11 +257,16 @@ export default function PropertyUpdateHub({
 
       if (item.type === "property") {
         const updatedDetails = { ...(listing.details || {}) };
+        const patch = { details: updatedDetails };
         if (item.field === "price_php") {
           updatedDetails.price = finalVal;
+          patch.price = finalVal;
         } else if (item.field === "parking_slots") {
           updatedDetails.parking_slots = finalVal;
           updatedDetails.parking = finalVal;
+        } else if (item.field === "sqm") {
+          updatedDetails.sqm = finalVal;
+          patch.sqm = finalVal;
         } else if (item.field === "contact_number") {
           updatedDetails.contact_number = finalVal;
         } else if (item.field === "status") {
@@ -267,12 +274,29 @@ export default function PropertyUpdateHub({
         }
 
         if (onUpdateListing) {
-          await onUpdateListing(item.propertyId, { details: updatedDetails });
+          const updated = await onUpdateListing(item.propertyId, patch, { coalesce: true, returnReceipt: true });
+          if (updated === false) {
+            const msg = "Could not save property update. Please try again.";
+            setEditError(msg);
+            addToast?.(msg);
+            return;
+          }
+          if (updated?.ok === false) {
+            const msg = updated.error?.message;
+            if (msg) setEditError(msg);
+            // DashboardContext already surfaced the specific conflict, hold, or refusal toast.
+            return;
+          }
         }
       } else if (item.type === "unit" && onSaveUnits) {
         // Unit update
         const existingUnits = loadedUnitsByProp[item.propertyId] || listing.units || listing.details?.units_inventory || [];
-        const normalizedAvail = finalVal === "pending" ? "coming_soon" : (finalVal === "occupied" ? "occupied" : "available");
+        const normalizedAvail =
+          finalVal === "coming_soon" || finalVal === "pending"
+            ? "coming_soon"
+            : finalVal === "occupied"
+              ? "occupied"
+              : "available";
         
         const updatedUnits = existingUnits.map(u => {
           const isTarget = u.id === item.unitId || (u.name && u.name === item.unitName) || (u.unitNumber && u.unitNumber === item.unitName);
@@ -285,7 +309,10 @@ export default function PropertyUpdateHub({
           return u;
         });
 
-        await onSaveUnits(item.propertyId, updatedUnits);
+        const saved = await onSaveUnits(item.propertyId, updatedUnits);
+        if (saved === false) {
+          throw new Error("Could not save unit update. Please try again.");
+        }
         setLoadedUnitsByProp(prev => ({ ...prev, [item.propertyId]: updatedUnits }));
       }
 
@@ -319,11 +346,23 @@ export default function PropertyUpdateHub({
 
       if (type === "property" && onUpdateListing) {
         const details = { ...(listing.details || {}) };
-        if (field === "price_php") details.price = previousValue;
+        const patch = { details };
+        if (field === "price_php") {
+          details.price = previousValue;
+          if (previousValue !== undefined) patch.price = previousValue;
+        }
+        if (field === "sqm") {
+          details.sqm = previousValue;
+          if (previousValue !== undefined) patch.sqm = previousValue;
+        }
         if (field === "parking_slots") details.parking_slots = previousValue;
         if (field === "contact_number") details.contact_number = previousValue;
         if (field === "status") details.status = previousValue;
-        await onUpdateListing(propertyId, { details });
+        const ok = await onUpdateListing(propertyId, patch, { silent: true, returnReceipt: true });
+        if (ok === false || ok?.ok === false) {
+          addToast?.(ok?.error?.message || "Failed to undo change");
+          return;
+        }
       } else if (type === "unit" && onSaveUnits) {
         const existingUnits = loadedUnitsByProp[propertyId] || listing.units || listing.details?.units_inventory || [];
         const revertedUnits = existingUnits.map(u => {
@@ -335,7 +374,8 @@ export default function PropertyUpdateHub({
           }
           return u;
         });
-        await onSaveUnits(propertyId, revertedUnits);
+        const ok = await onSaveUnits(propertyId, revertedUnits);
+        if (ok === false) throw new Error("Failed to undo change");
         setLoadedUnitsByProp(prev => ({ ...prev, [propertyId]: revertedUnits }));
       }
 
@@ -363,7 +403,7 @@ export default function PropertyUpdateHub({
         })
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to parse notes");
 
       if (data.updates && data.updates.length > 0) {
@@ -419,10 +459,18 @@ export default function PropertyUpdateHub({
         for (const u of propUpdates) {
           if (u.unitIdentifier) {
             // Unit-level update
-            const normAvail = u.newValue === "pending" ? "coming_soon" : (u.newValue === "occupied" ? "occupied" : "available");
+            const targetUnitName = String(u.unitIdentifier).trim().toLowerCase();
+            const normAvail =
+              u.newValue === "coming_soon" || u.newValue === "pending"
+                ? "coming_soon"
+                : u.newValue === "occupied"
+                  ? "occupied"
+                  : "available";
+            let matchedThisUnit = false;
             units = units.map(unit => {
-              const uName = unit.name || unit.unitNumber || "";
-              if (uName.toLowerCase().includes(u.unitIdentifier.toLowerCase())) {
+              const uName = String(unit.name || unit.unitNumber || "").trim().toLowerCase();
+              if (uName && uName === targetUnitName) {
+                matchedThisUnit = true;
                 unitsChanged = true;
                 if (u.field === "status") {
                   return { ...unit, availabilityStatus: normAvail, status: u.newValue };
@@ -431,7 +479,7 @@ export default function PropertyUpdateHub({
               }
               return unit;
             });
-            successCount++;
+            if (matchedThisUnit) successCount++;
           } else {
             // Property-level update
             detailsChanged = true;
@@ -439,15 +487,29 @@ export default function PropertyUpdateHub({
             if (u.field === "status") details.status = u.newValue;
             if (u.field === "parking_slots") details.parking_slots = u.newValue;
             if (u.field === "contact_number") details.contact_number = u.newValue;
+            if (u.field === "sqm") details.sqm = u.newValue;
             successCount++;
           }
         }
 
         if (detailsChanged && onUpdateListing) {
-          await onUpdateListing(propId, { details }, { silent: true });
+          const patch = { details };
+          if (propUpdates.some((u) => !u.unitIdentifier && u.field === "price_php")) {
+            patch.price = details.price;
+          }
+          if (propUpdates.some((u) => !u.unitIdentifier && u.field === "sqm")) {
+            patch.sqm = details.sqm;
+          }
+          const updated = await onUpdateListing(propId, patch, { silent: true });
+          if (updated === false) {
+            throw new Error("Could not apply property updates.");
+          }
         }
         if (unitsChanged && onSaveUnits) {
-          await onSaveUnits(propId, units);
+          const saved = await onSaveUnits(propId, units);
+          if (saved === false) {
+            throw new Error("Could not apply unit updates.");
+          }
           setLoadedUnitsByProp(prev => ({ ...prev, [propId]: units }));
         }
       }
@@ -506,15 +568,15 @@ export default function PropertyUpdateHub({
   };
 
   return (
-    <div className="w-full bg-surface/50 backdrop-blur-xl border border-white/[0.08] hover:border-gold-accent/30 rounded-2xl p-4 sm:p-5 mb-8 transition-all duration-300 shadow-[0_4px_24px_rgba(0,0,0,0.4)]">
+    <div className="w-full bg-surface/50 backdrop-blur-xl border border-surface-variant hover:border-gold-accent/30 rounded-2xl p-4 sm:p-5 mb-8 transition-all duration-300 shadow-[0_4px_24px_rgba(0,0,0,0.4)]">
       
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3 pb-3 border-b border-white/[0.06]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3 pb-3 border-b border-surface-variant">
         <h2 className="text-[12px] font-mono tracking-widest uppercase text-gold-accent font-bold">
           Listing updates
         </h2>
 
         {/* 3 Hybrid Mode Switchers */}
-        <div className="grid grid-cols-3 gap-1 rounded-lg border border-white/[0.05] bg-black/40 p-1 sm:flex">
+        <div className="grid grid-cols-3 gap-1 rounded-lg border border-surface-variant bg-surface p-1 sm:flex">
           <button
             type="button"
             onClick={() => setActiveTab("auto")}
@@ -555,6 +617,18 @@ export default function PropertyUpdateHub({
       </div>
 
       {/* Undo Toast Notification Bar */}
+      {editError && (
+        <div role="alert" className="mb-3 px-4 py-2.5 rounded-xl bg-destructive/15 border border-destructive/40 flex items-center justify-between gap-3">
+          <span className="text-xs text-on-surface">{editError}</span>
+          <button
+            type="button"
+            onClick={() => setEditError(null)}
+            className="min-h-11 px-3 py-1 rounded border border-surface-variant text-xs font-mono uppercase tracking-wider text-text-secondary hover:text-on-surface shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       {undoStack && (
         <div className="mb-3 px-4 py-2.5 rounded-xl bg-gold-accent/15 border border-gold-accent/30 flex items-center justify-between animate-fadeIn">
           <div className="flex items-center gap-2">
@@ -586,7 +660,7 @@ export default function PropertyUpdateHub({
               aria-label="Find a listing or field"
               placeholder='Try "1201 rent 45k" or "parking"'
               style={{ paddingLeft: "2.75rem", paddingRight: "2.5rem" }}
-              className="w-full bg-black/60 border border-white/[0.12] focus:border-gold-accent rounded-xl pl-11 pr-10 py-3.5 text-base md:text-sm text-on-surface placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-gold-accent transition-all min-h-[48px]"
+              className="w-full bg-background border border-surface-variant focus:border-gold-accent rounded-xl pl-11 pr-10 py-3.5 text-base md:text-sm text-on-surface placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-gold-accent transition-all min-h-[48px]"
             />
             {query && (
               <button 
@@ -666,21 +740,24 @@ export default function PropertyUpdateHub({
                     <div className="flex items-center gap-2 shrink-0">
                       {item.inputType === "select" ? (
                         <select
+                          aria-label={`Set ${item.fieldLabel}`}
                           value={currentEditVal}
                           onChange={(e) => setEditValues({ ...editValues, [item.id]: e.target.value })}
-                          className="bg-black/80 border border-surface-variant rounded-lg px-3 py-1.5 text-xs text-on-surface font-mono focus:border-gold-accent focus:outline-none min-h-[40px]"
+                          className="bg-background border border-surface-variant rounded-lg px-3 py-2 text-base md:text-xs text-on-surface font-mono focus:border-gold-accent focus:outline-none min-h-[44px]"
                         >
                           <option value="available">AVAILABLE</option>
                           <option value="occupied">OCCUPIED</option>
+                          <option value="coming_soon">COMING SOON</option>
                           <option value="pending">PENDING</option>
                         </select>
                       ) : (
                         <input
                           type="text"
+                          aria-label={`Edit ${item.fieldLabel}`}
                           value={currentEditVal}
                           onChange={(e) => setEditValues({ ...editValues, [item.id]: e.target.value })}
                           placeholder="e.g. 45k"
-                          className="w-32 bg-black/80 border border-surface-variant rounded-lg px-3 py-1.5 text-xs text-on-surface font-mono focus:border-gold-accent focus:outline-none min-h-[40px]"
+                          className="w-32 bg-background border border-surface-variant rounded-lg px-3 py-2 text-base md:text-xs text-on-surface font-mono focus:border-gold-accent focus:outline-none min-h-[44px]"
                         />
                       )}
 
@@ -688,7 +765,7 @@ export default function PropertyUpdateHub({
                         type="button"
                         disabled={isSaving}
                         onClick={() => handleSaveField(item)}
-                        className="px-4 py-1.5 rounded-lg bg-gold-accent text-background font-mono text-xs uppercase font-bold hover:bg-gold-bright active:scale-95 disabled:opacity-50 transition-all min-h-[40px]"
+                        className="px-4 py-2 rounded-lg bg-gold-accent text-background font-mono text-xs uppercase font-bold hover:bg-gold-bright active:scale-95 disabled:opacity-50 transition-all min-h-[44px]"
                       >
                         {isSaving ? "Saving..." : "Save"}
                       </button>
@@ -700,7 +777,7 @@ export default function PropertyUpdateHub({
           )}
 
           {query.trim() && searchResults.length === 0 && (
-            <div className="p-4 rounded-xl bg-surface-alt/40 border border-white/[0.04] text-center text-xs text-text-muted font-mono">
+            <div className="p-4 rounded-xl bg-surface-alt/40 border border-surface-variant text-center text-xs text-text-muted font-mono">
               No matches. Try &quot;parking&quot; or &quot;rent&quot;.
             </div>
           )}
@@ -716,7 +793,7 @@ export default function PropertyUpdateHub({
             onChange={(e) => setPastedText(e.target.value)}
             aria-label="Listing update"
             placeholder="Example: Unit 1201 is vacant. Rent is 48k."
-            className="w-full bg-black/60 border border-white/[0.12] focus:border-gold-accent rounded-xl p-3.5 text-base md:text-sm text-on-surface placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-gold-accent transition-colors font-mono"
+            className="w-full bg-background border border-surface-variant focus:border-gold-accent rounded-xl p-3.5 text-base md:text-sm text-on-surface placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-gold-accent transition-colors font-mono"
           />
 
           <div className="flex justify-end">
@@ -724,7 +801,7 @@ export default function PropertyUpdateHub({
               type="button"
               disabled={isParsingIntent || !pastedText.trim()}
               onClick={handleParseIntent}
-              className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gold-accent text-background font-mono text-xs uppercase font-bold hover:bg-gold-bright active:scale-95 disabled:opacity-40 transition-all min-h-[44px]"
+              className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[var(--accent-fill)] text-[var(--on-accent)] font-mono text-xs uppercase font-bold hover:bg-[var(--accent-fill-hover)] active:scale-95 disabled:opacity-40 transition-all min-h-[44px]"
             >
               <Sparkles size={14} />
               {isParsingIntent ? "Checking…" : "Review changes"}
@@ -734,7 +811,7 @@ export default function PropertyUpdateHub({
           {/* Diff & Approval Card */}
           {proposedUpdates.length > 0 && (
             <div className="mt-3 p-4 rounded-xl bg-surface-alt/80 border border-gold-accent/40 flex flex-col gap-3 animate-fadeIn">
-              <div className="flex items-center justify-between border-b border-white/[0.06] pb-2">
+              <div className="flex items-center justify-between border-b border-surface-variant pb-2">
                 <span className="text-xs font-mono uppercase tracking-wider text-gold-accent font-bold">
                   Proposed Updates ({proposedUpdates.length}):
                 </span>
@@ -745,7 +822,7 @@ export default function PropertyUpdateHub({
 
               <div className="flex flex-col gap-2 max-h-[220px] overflow-y-auto pr-1">
                 {proposedUpdates.map((u, i) => (
-                  <div key={u.id || i} className="p-2.5 rounded-lg bg-black/50 border border-white/[0.04] flex items-center justify-between text-xs font-mono">
+                  <div key={u.id || i} className="p-2.5 rounded-lg bg-surface border border-surface-variant flex items-center justify-between text-xs font-mono">
                     <div className="flex items-center gap-2">
                       <span className="text-text-secondary truncate max-w-[140px] sm:max-w-xs">
                         {u.propertyTitle} {u.unitIdentifier ? `· Unit ${u.unitIdentifier}` : ""}
@@ -760,11 +837,11 @@ export default function PropertyUpdateHub({
                 ))}
               </div>
 
-              <div className="flex gap-2 justify-end pt-2 border-t border-white/[0.06]">
+              <div className="flex gap-2 justify-end pt-2 border-t border-surface-variant">
                 <button
                   type="button"
                   onClick={() => setProposedUpdates([])}
-                  className="px-4 py-2 rounded-lg border border-white/[0.1] text-text-secondary hover:text-on-surface text-xs font-mono uppercase"
+                  className="px-4 py-2 rounded-lg border border-surface-variant text-text-secondary hover:text-on-surface text-xs font-mono uppercase min-h-[44px]"
                 >
                   Cancel
                 </button>
@@ -772,7 +849,7 @@ export default function PropertyUpdateHub({
                   type="button"
                   disabled={isApplyingUpdates}
                   onClick={handleApproveBatch}
-                  className="px-5 py-2 rounded-lg bg-gold-accent text-background font-mono text-xs uppercase font-bold hover:bg-gold-bright active:scale-95 transition-all min-h-[40px]"
+                  className="px-5 py-2 rounded-lg bg-[var(--accent-fill)] text-[var(--on-accent)] font-mono text-xs uppercase font-bold hover:bg-[var(--accent-fill-hover)] active:scale-95 transition-all min-h-[44px]"
                 >
                   {isApplyingUpdates ? "Applying..." : "Approve All Updates"}
                 </button>
@@ -796,7 +873,7 @@ export default function PropertyUpdateHub({
               event.preventDefault();
               void handleQueueUpload(event.dataTransfer.files[0]);
             }}
-            className="border-2 border-dashed border-white/[0.15] hover:border-gold-accent/50 rounded-2xl p-6 sm:p-8 flex flex-col items-center justify-center text-center gap-3 cursor-pointer bg-black/40 hover:bg-black/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-disabled:cursor-wait"
+            className="border-2 border-dashed border-surface-variant hover:border-gold-accent/50 rounded-2xl p-6 sm:p-8 flex flex-col items-center justify-center text-center gap-3 cursor-pointer bg-surface-alt hover:bg-surface transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-disabled:cursor-wait"
           >
             <UploadCloud aria-hidden="true" className="text-accent" size={24} />
             <span className="text-sm font-mono uppercase tracking-wide text-on-surface font-bold">Upload a PDF brochure</span>

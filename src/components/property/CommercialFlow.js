@@ -125,6 +125,7 @@ import ChapterSubtitle from "@/components/property/ChapterSubtitle";
 import SidebarDetails from "@/components/property/SidebarDetails";
 import PropertyChapterHeader from "@/components/property/PropertyChapterHeader";
 import PropertyVaultSection from "@/components/property/PropertyVaultSection";
+import { chapterPanelProps, usePropertyChapters } from "./usePropertyChapters";
 import PropertyRateSection from "@/components/property/PropertyRateSection";
 
 // ═══════════════════════════════════════════════════
@@ -148,7 +149,11 @@ function DeepIntelWidget({ open, onToggle, fields, values }) {
   // security pass enforces server-side) — real values ship only on demo/seed data.
   const [unlocked, setUnlocked] = useState(false);
   const phase = resolveMonetizationPhase();
-  useEffect(() => { setUnlocked(canSee("deepIntel", getCurrentTier())); }, []);
+  useEffect(() => {
+    const effectiveTier =
+      phase === MONETIZATION_PHASES.PILOT_ZERO_PAYWALL ? "universe" : getCurrentTier();
+    setUnlocked(canSee("deepIntel", effectiveTier));
+  }, [phase]);
   if (!fields || fields.length === 0) return null;
 
   const valueFor = (fieldKey) => {
@@ -202,7 +207,7 @@ function DeepIntelWidget({ open, onToggle, fields, values }) {
             <a
               href="/pricing/seeker"
               onClick={() => logPaywallConversionIntent({ feature: "deep_intel", role: "seeker", tier: "solar", source: "/property/deep-intel", phase })}
-              className="no-underline font-serif text-[13px] text-background bg-gold-accent hover:bg-gold-accent-bright border-none px-6 py-2.5 rounded-sm cursor-pointer tracking-[0.04em] transition-all hover:-translate-y-0.5 hover:shadow-[0_0_15px_rgba(var(--accent-rgb),0.4)] active:scale-[0.98]"
+              className="no-underline font-serif text-[13px] text-background bg-gold-accent hover:bg-gold-bright border-none px-6 py-2.5 rounded-sm cursor-pointer tracking-[0.04em] transition-all hover:-translate-y-0.5 hover:shadow-[0_0_15px_rgba(var(--accent-rgb),0.4)] active:scale-[0.98]"
             >
               Unlock Full Intelligence →
             </a>
@@ -346,18 +351,6 @@ function BackOfHousePanel({ property: d }) {
 // ═══════════════════════════════════════════════════
 // MAIN COMPONENT
 // ═══════════════════════════════════════════════════
-// Chapter state deep-links via ?chapter= (P2 from /impeccable critique: no way to
-// share a link to a specific chapter, and refresh always reset to "The Space").
-// Uses history.replaceState rather than Next.js router push so a chapter click
-// never triggers a navigation/refetch — this is a URL bookmark, not a route change.
-const VALID_CHAPTERS = new Set(["space","location","vault","life","whereto","buildplans","hiddenintel","units","universe","services","yourmove"]);
-
-function initialChapterFromUrl(fallback) {
-  if (typeof window === "undefined") return fallback;
-  const urlChapter = new URLSearchParams(window.location.search).get("chapter");
-  return urlChapter && VALID_CHAPTERS.has(urlChapter) ? urlChapter : fallback;
-}
-
 export default function CommercialFlow({ slug, draftData, isDraftMode, externalActiveTab, initialData = null, articles = [], monetizationPhase }) {
   const router = useRouter();
   const { fields: premiumFields } = usePremiumFields(slug);
@@ -394,45 +387,6 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
   // itself. The state that used to live here was declared, computed on mount,
   // and never read — commercial listings rendered no market panel at all, not
   // even the locked teaser residential got. Removed rather than left dangling.
-  const [activeTab,         setActiveTab]         = useState(externalActiveTab || "space");
-
-  // ── Chapters mount their maps only once the reader has opened them ────────
-  // Chapter panels stay in the DOM at opacity:0 (property-detail.css), so every
-  // reader sitting on chapter 01 was still paying to spin up a MapLibre context
-  // in Location and a Leaflet one in Where To — two live maps for a page they
-  // may never scroll to. Once a chapter has been opened we keep it mounted, so
-  // going back to it is instant.
-  const [openedChapters, setOpenedChapters] = useState(
-    () => new Set([externalActiveTab || "space"])
-  );
-  useEffect(() => {
-    setOpenedChapters((prev) => (prev.has(activeTab) ? prev : new Set(prev).add(activeTab)));
-  }, [activeTab]);
-  // SSR-safe: useState's initializer can&apos;t read window (hydration mismatch —
-  // React reuses the server-rendered value on mount instead of re-running the
-  // initializer). Read the real ?chapter= param client-side, after mount, one
-  // rAF past the initial commit — setting state synchronously in the mount
-  // effect lands inside React StrictMode's dev-only double-hydration check
-  // and logs a false-positive mismatch warning even though the end state is
-  // correct either way; deferring one frame keeps the console clean.
-  useEffect(() => {
-    if (externalActiveTab) return;
-    const raf = requestAnimationFrame(() => {
-      const urlChapter = initialChapterFromUrl(null);
-      if (urlChapter) setActiveTab(urlChapter);
-    });
-    return () => cancelAnimationFrame(raf);
-     
-  }, []);
-
-  useEffect(() => {
-    if (externalActiveTab && externalActiveTab !== activeTab) {
-      setActiveTab(externalActiveTab);
-      const scrollEl = document.querySelector('.zone-story');
-      if (scrollEl) scrollEl.scrollTop = 0;
-    }
-  }, [externalActiveTab]);
-
   // ── Attached Finding from Stratosphere Detour ──
   const [attachedSignalSlug, setAttachedSignalSlug] = useState(null);
   const [attachedFindingKey, setAttachedFindingKey] = useState("resolved");
@@ -454,8 +408,12 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
   // Share state now lives in useCuratedShare (declared below, once `d` exists).
   // The mobile bottom bar's "Inquire" action opens this modal via a global event,
   // so the primary CTA is always reachable from the thumb zone on a long page.
+  const [preferredBrokerId, setPreferredBrokerId] = useState(null);
   useEffect(() => {
-    const open = () => setIsInquiryOpen(true);
+    const open = (e) => {
+      setPreferredBrokerId(e?.detail?.promoter?.id || null);
+      setIsInquiryOpen(true);
+    };
     window.addEventListener("scoutit:property-inquire", open);
     return () => window.removeEventListener("scoutit:property-inquire", open);
   }, []);
@@ -478,9 +436,13 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
     if (isDraftMode || !slug) return undefined;
     let cancelled = false;
     fetch(`/api/property/${encodeURIComponent(slug)}/brokers`, { cache: "no-store" })
-      .then((response) => response.ok ? response.json() : null)
+      .then((r) => {
+        if (!r.ok) throw new Error("Failed");
+        return r.json();
+      })
       .then((data) => {
         if (!cancelled) {
+          setRosterUnavailable(false);
           setPropertyRoster(Array.isArray(data?.brokers) ? data.brokers : []);
           setRosterUploader(typeof data?.uploader === "string" ? data.uploader : null);
         }
@@ -510,7 +472,8 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
   const [widgets,     setWidgets]     = useState({});
 
   // ── Drag-to-scroll refs ───────────────────────
-  const scrollRef    = useRef(null);
+  const { activeTab, openedChapters, scrollRef, handleTabClick, tabProps } =
+    usePropertyChapters(externalActiveTab, !dataLoading && Boolean(propertyData));
   const isDragging   = useRef(false);
   const startX       = useRef(0);
   const scrollStart  = useRef(0);
@@ -615,28 +578,32 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
   // Keyboard navigation for fullscreen photo lightbox
   // Also lock/unlock viewport on mobile when lightbox opens/closes
   useEffect(() => {
-    if (!isLightboxOpen) {
-      // Remove viewport lock when lightbox closes
-      document.documentElement.classList.remove('lightbox-open');
-      document.body.classList.remove('lightbox-open');
-      document.body.style.overflow = '';
-      document.body.style.position = '';
-      document.body.style.width = '';
-      document.body.style.height = '';
-      return;
-    }
-    
+    if (!isLightboxOpen) return;
+
+    const prevOverflow = document.body.style.overflow;
+    const prevPosition = document.body.style.position;
+    const prevWidth = document.body.style.width;
+    const prevHeight = document.body.style.height;
+
     // Lock viewport when lightbox opens
     document.documentElement.classList.add('lightbox-open');
     document.body.classList.add('lightbox-open');
-    
+
     const handleKeyDown = (e) => {
       if (e.key === "Escape") setIsLightboxOpen(false);
       if (e.key === "ArrowLeft") goPrev();
       if (e.key === "ArrowRight") goNext();
     };
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.documentElement.classList.remove('lightbox-open');
+      document.body.classList.remove('lightbox-open');
+      document.body.style.overflow = prevOverflow;
+      document.body.style.position = prevPosition;
+      document.body.style.width = prevWidth;
+      document.body.style.height = prevHeight;
+    };
   }, [isLightboxOpen, propertyData]);
 
   // ── Hook calls that must run before early returns ──
@@ -723,9 +690,11 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
     return "Property Details";
   }, [isRestaurant, isHospitality, isVenue, d?.property_type, cat]);
 
-  // ── Auto-next slideshow timer (pauses on hover/touch or lightbox) ──
+  const anyDialogOpen = isLightboxOpen || isInquiryOpen || isOperatorRequestOpen || isPromoteOpen || Boolean(shareTextOpen);
+
+  // ── Auto-next slideshow timer (pauses on hover/touch or open dialog) ──
   useEffect(() => {
-    if (!isAutoPlaying || isPhotoHovered || isLightboxOpen || !propertyData) return;
+    if (!isAutoPlaying || isPhotoHovered || anyDialogOpen || !propertyData) return;
     const rawP = (Array.isArray(propertyData.photos) ? propertyData.photos : [propertyData.photo || propertyData.image]).filter(p => typeof p === "string" && p.trim().length > 0);
     const count = rawP.length > 0 ? rawP.length : 1;
     if (count <= 1) return;
@@ -733,7 +702,7 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
       setCurrentImageIndex((i) => (i + 1) % count);
     }, 5000);
     return () => clearInterval(timer);
-  }, [isAutoPlaying, isPhotoHovered, isLightboxOpen, propertyData]);
+  }, [isAutoPlaying, isPhotoHovered, anyDialogOpen, propertyData]);
 
   // ── Loading guard ─────────────────────────────
   if (dataLoading || !propertyData) {
@@ -1150,25 +1119,6 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
   // ── Accordion toggle ──────────────────────────
   const tog = (setter, current, key) => setter(current === key ? null : key);
 
-  // Smooth scroll page to chapter content on mobile tab selection
-  const handleTabClick = (tabId) => {
-    setActiveTab(tabId);
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      url.searchParams.set("chapter", tabId);
-      window.history.replaceState(null, "", url);
-    }
-    if (window.innerWidth <= 768) {
-      setTimeout(() => {
-        document.querySelector('.zone-story')
-          ?.scrollIntoView({ 
-            behavior: motionSafeScrollBehavior(), 
-            block: 'start' 
-          });
-      }, 50);
-    }
-  };
-
   // ── Where To renderer ─────────────────────────
   // Extract sidebar location values dynamically from whereTo array
   const nearestMallObj = d.whereTo?.find(p => p.category?.toLowerCase() === "essentials" || p.category?.toLowerCase() === "business" || p.name?.toLowerCase().includes("mall") || p.name?.toLowerCase().includes("shop"));
@@ -1348,12 +1298,22 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
 
 
           {/* Arrows */}
-          <div className="photo-arrow left"  onClick={(e) => { e.stopPropagation(); goPrev(); }}>
-            <svg className="arrow-svg" viewBox="0 0 14 14"><polyline points="9,2 4,7 9,12"/></svg>
-          </div>
-          <div className="photo-arrow right" onClick={(e) => { e.stopPropagation(); goNext(); }}>
-            <svg className="arrow-svg" viewBox="0 0 14 14"><polyline points="5,2 10,7 5,12"/></svg>
-          </div>
+          <button
+            type="button"
+            aria-label="Previous photo"
+            className="photo-arrow left"
+            onClick={(e) => { e.stopPropagation(); goPrev(); }}
+          >
+            <svg className="arrow-svg" viewBox="0 0 14 14" aria-hidden="true"><polyline points="9,2 4,7 9,12"/></svg>
+          </button>
+          <button
+            type="button"
+            aria-label="Next photo"
+            className="photo-arrow right"
+            onClick={(e) => { e.stopPropagation(); goNext(); }}
+          >
+            <svg className="arrow-svg" viewBox="0 0 14 14" aria-hidden="true"><polyline points="5,2 10,7 5,12"/></svg>
+          </button>
 
           {/* Controls */}
           <div className="photo-controls" onClick={(e) => e.stopPropagation()}>
@@ -1408,9 +1368,13 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
               )}
               <div className="photo-dots">
                 {photos.map((_, i) => (
-                  <div
+                  <button
                     key={i}
+                    type="button"
+                    aria-label={`View photo ${i + 1}`}
+                    aria-current={currentImageIndex === i ? "true" : undefined}
                     className={`dot ${currentImageIndex === i ? "active" : ""}`}
+                    style={{ padding: 0, border: "none" }}
                     onClick={() => setCurrentImageIndex(i)}
                   />
                 ))}
@@ -1434,7 +1398,7 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
           <p className="mobile-hero-hook">{d.hook}</p>
           {isOwner && (
             <div style={{ marginTop: '20px' }}>
-              <Link href={`/dashboard?edit=${d.id}`} className="font-working-title text-xs tracking-widest text-background bg-gold-accent px-5 py-3 rounded hover:bg-gold-accent-bright transition-colors uppercase font-bold inline-block border border-gold-accent w-full text-center">
+              <Link href={`/dashboard?edit=${d.id}`} className="font-working-title text-xs tracking-widest text-background bg-gold-accent px-5 py-3 rounded hover:bg-gold-bright transition-colors uppercase font-bold inline-block border border-gold-accent w-full text-center">
                 Edit Property Dossier
               </Link>
             </div>
@@ -1524,10 +1488,8 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
               <span key={tab.id} style={{display:"contents"}}>
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={activeTab === tab.id}
+                  {...tabProps(tab.id)}
                   className={`nav-chapter ${activeTab === tab.id ? "active" : ""}`}
-                  onClick={() => handleTabClick(tab.id)}
                 >
                   {tab.icon}
                   <span className="chapter-label">{tab.label}</span>
@@ -1543,10 +1505,8 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
               <>
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={activeTab === "units"}
+                  {...tabProps("units")}
                   className={`nav-chapter ${activeTab === "units" ? "active" : ""}`}
-                  onClick={() => handleTabClick("units")}
                 >
                   <svg className="chapter-icon" viewBox="0 0 20 20" fill="none">
                     <rect x="3"  y="3"  width="6" height="6" rx="1" stroke="currentColor" strokeWidth="1.3"/>
@@ -1563,10 +1523,8 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
             {/* Universe */}
             <button
               type="button"
-              role="tab"
-              aria-selected={activeTab === "universe"}
+              {...tabProps("universe")}
               className={`nav-chapter ${activeTab === "universe" ? "active" : ""}`}
-              onClick={() => handleTabClick("universe")}
             >
               <svg className="chapter-icon" viewBox="0 0 20 20" fill="none">
                 <rect x="3" y="6" width="14" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.3"/>
@@ -1581,10 +1539,8 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
             {/* Services */}
             <button
               type="button"
-              role="tab"
-              aria-selected={activeTab === "services"}
+              {...tabProps("services")}
               className={`nav-chapter ${activeTab === "services" ? "active" : ""}`}
-              onClick={() => handleTabClick("services")}
             >
               <svg className="chapter-icon" viewBox="0 0 20 20" fill="none">
                 <path d="M10 2.5l1.9 3.9 4.3.6-3.1 3 .7 4.3L10 16.3 6.3 17.3l.7-4.3-3.1-3 4.3-.6z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round"/>
@@ -1597,10 +1553,8 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
             {/* Your Move — CTA */}
             <button
               type="button"
-              role="tab"
-              aria-selected={activeTab === "yourmove"}
+              {...tabProps("yourmove")}
               className={`nav-chapter nav-chapter--cta ${activeTab === "yourmove" ? "active" : ""}`}
-              onClick={() => handleTabClick("yourmove")}
             >
               <svg className="chapter-icon" viewBox="0 0 20 20" fill="none">
                 <path d="M4 10h10M11 7l3 3-3 3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
@@ -1616,7 +1570,7 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
         <div className="zone-story">
 
           {/* ── THE SPACE (Ch. 1) ── */}
-          <div className={`chapter-panel ${activeTab === "space" ? "active" : ""}`} id="panel-space">
+          <div {...chapterPanelProps("space", activeTab)}>
             <div className="panel-content">
 
               <PropertyChapterHeader
@@ -1821,7 +1775,7 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
           />
 
           {/* ── LOCATION (Ch. 2) ── */}
-          <div className={`chapter-panel ${activeTab === "location" ? "active" : ""}`} id="panel-location">
+          <div {...chapterPanelProps("location", activeTab)}>
             <div className="panel-content chapter-frame--map">
 
               <PropertyChapterHeader
@@ -2013,7 +1967,7 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
           </div>
 
            {/* ── LIFE HERE (Ch. 3) — category-specific vibe framing ── */}
-          <div className={`chapter-panel ${activeTab === "life" ? "active" : ""}`} id="panel-life">
+          <div {...chapterPanelProps("life", activeTab)}>
             <div className="panel-content">
 
               <PropertyChapterHeader
@@ -2140,7 +2094,7 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
           </div>
 
           {/* ── WHERE TO? (Ch. 4) — Around the Table / Guest Radius for restaurants/venues ── */}
-          <div className={`chapter-panel ${activeTab === "whereto" ? "active" : ""}`} id="panel-whereto">
+          <div {...chapterPanelProps("whereto", activeTab)}>
             <div className="panel-content">
 
               <PropertyChapterHeader
@@ -2290,7 +2244,7 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
           </div>
 
           {/* ── BUILD PLANS (Ch. 5) — Engine Room for restaurants/venues, default for others ── */}
-          <div className={`chapter-panel ${activeTab === "buildplans" ? "active" : ""}`} id="panel-buildplans">
+          <div {...chapterPanelProps("buildplans", activeTab)}>
             <div className="panel-content">
 
               <PropertyChapterHeader
@@ -2396,7 +2350,7 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
               MarketChapter itself is shared with ResidentialFlow, so commercial,
               STR, hospitality, restaurants and venues cannot quietly miss the
               market intelligence the way they did before. */}
-          <div className={`chapter-panel ${activeTab === "hiddenintel" ? "active" : ""}`} id="panel-hiddenintel">
+          <div {...chapterPanelProps("hiddenintel", activeTab)}>
             <div className="panel-content">
               <FloodRiskBadge floodRiskScore={d.flood_risk_score} floodZoneStatus={d.flood_zone_status} />
 
@@ -2443,7 +2397,7 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
           </div>
 
           {/* ── UNITS (Ch. 7) ── */}
-          <div className={`chapter-panel ${activeTab === "units" ? "active" : ""}`} id="panel-units">
+          <div {...chapterPanelProps("units", activeTab)}>
             <div className="panel-content">
 
               <PropertyChapterHeader
@@ -2569,7 +2523,7 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
           </div>
 
           {/* ── UNIVERSE (Ch. 8) ── */}
-          <div className={`chapter-panel ${activeTab === "universe" ? "active" : ""}`} id="panel-universe">
+          <div {...chapterPanelProps("universe", activeTab)}>
             <div className="panel-content">
 
               <PropertyChapterHeader
@@ -2652,7 +2606,7 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
           </div>
 
           {/* ── SERVICES (Ch. 9) ── */}
-          <div className={`chapter-panel ${activeTab === "services" ? "active" : ""}`} id="panel-services">
+          <div {...chapterPanelProps("services", activeTab)}>
             <div className="panel-content">
 
               <PropertyChapterHeader
@@ -2672,7 +2626,7 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
                 return (
                   <div style={{display:"flex", flexDirection:"column", gap:"10px"}}>
                     {[
-                      { icon:<Building2 size={20} strokeWidth={1.5} style={{color:"var(--accent)"}} />, title:"Verified Advisor", layer:"Layer 04.1", desc:"Connect with an authorized space intelligence advisor.", href:`/brokers${propertyQuery}` },
+                      { icon:<Building2 size={20} strokeWidth={1.5} style={{color:"var(--accent)"}} />, title:"Find an Advisor", layer:"Layer 04.1", desc:"Browse property advisor profiles.", href:`/brokers${propertyQuery}` },
                       { icon:<Camera size={20} strokeWidth={1.5} style={{color:"var(--accent)"}} />, title:"Space Photography & 3D Scan", layer:"Layer 04.2", desc:"Commission high-fidelity architectural imagery and spatial 3D scans.", href:`/photographers${propertyQuery}` },
                       { icon:<Search size={20} strokeWidth={1.5} style={{color:"var(--accent)"}} />, title:"Site & Zoning Research", layer:"Layer 04.3", desc:"Connect with vetted advisors or join the diligence waitlist.", href:`/researchers${propertyQuery}` },
                       { icon:<Palette size={20} strokeWidth={1.5} style={{color:"var(--accent)"}} />, title:"Space & Concept Design", layer:"Layer 04.4", desc:"Explore bespoke architectural concepts and interior space planning.", href:`/event-planners${propertyQuery}` },
@@ -2706,7 +2660,7 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
           </div>
 
           {/* ── YOUR MOVE ── */}
-          <div className={`chapter-panel ${activeTab === "yourmove" ? "active" : ""}`} id="panel-yourmove" data-scoutit-guide="property-your-move-actions">
+          <div {...chapterPanelProps("yourmove", activeTab)} data-scoutit-guide="property-your-move-actions">
             <div className="panel-content">
 
               <PropertyChapterHeader
@@ -2985,6 +2939,7 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
         propertyTitle={d.title}
         propertySlug={slug || d.slug}
         defaultMessage={prefilledInquiryMsg}
+        preferredBrokerId={preferredBrokerId}
       />
 
       <OperatorRequestModal
@@ -3027,6 +2982,8 @@ export default function CommercialFlow({ slug, draftData, isDraftMode, externalA
             <img 
               src={(photoMode === "enhanced" && enhancedPhotos?.[currentImageIndex]) ? enhancedPhotos[currentImageIndex] : photos[currentImageIndex]} 
               alt={`${d.title || "Property"} fullscreen view`} 
+              width={1600}
+              height={1067}
               className={`lightbox-image ${photoMode} ${(photoMode === "enhanced" && enhancedPhotos?.[currentImageIndex]) ? "genuine-enhanced" : ""}`} 
               loading="lazy"
               decoding="async"

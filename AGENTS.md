@@ -8,6 +8,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+## ScoutIt session continuity
+
+- At each new or resumed session, read **Current handoff** in `_SCOUTIT_BRAIN/08_OPERATIONS_AND_BACKLOG/ACTION/REFINEMENT.md` if present. This is shared context for Codex and Gemini. Follow the user's current request.
+- For refinement work, read the whole file and confirm the live task in `00_MASTER_ACTION_PLAN.md` and its queue before editing. Record the current step before work, after each verified change and before stopping. Preserve other sessions' entries.
+- The Brain is private to the workspace. If the file is missing, locate the original vault before resuming. Never infer progress from chat memory or publish the vault.
+
 ---
 
 # 🤖 MASTER AI SYSTEM PROMPT

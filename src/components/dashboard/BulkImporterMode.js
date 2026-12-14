@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import Papa from "papaparse";
 import { Download, Table } from "lucide-react";
 import { useDashboard } from "../../context/DashboardContext";
+import { useModalDialog } from "../ui/useModalDialog";
 import { sanitizeError } from "@/lib/sanitizeError";
 import { mapPropertyCsvRows, MAX_PROPERTY_CSV_ROWS, MAX_PROPERTY_CSV_COLUMNS, MAX_PROPERTY_CSV_BYTES } from "@/lib/propertyCsvImport";
 
@@ -103,27 +105,42 @@ export function buildSixVerticalCsvTemplate() {
 }
 
 export default function BulkImporterMode({ onClose }) {
-  const { addToast, bulkAddListings } = useDashboard();
+  const { bulkAddListings } = useDashboard();
   const [csvData, setCsvData] = useState([]);
   const [columns, setColumns] = useState([]);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const locked = isProcessing || Boolean(notice?.unconfirmed);
+  const dialogRef = useRef(null);
+  const pickerRef = useRef(null);
+  const browseRef = useRef(null);
+  const saveRef = useRef(null);
   const submitting = useRef(false);
   const parseGeneration = useRef(0);
+  const dismiss = useCallback(() => {
+    if (!submitting.current) onClose?.();
+  }, [onClose]);
+  useModalDialog(dialogRef, { active: true, onClose: dismiss, initialFocusRef: browseRef });
+
+  useEffect(() => {
+    if (!isProcessing && notice?.error && csvData.length) saveRef.current?.focus();
+  }, [isProcessing, notice, csvData.length]);
 
   // Robust CSV parsing via Papa.parse — correctly handles quoted fields,
   // commas inside values (e.g. "Makati, Metro Manila"), and newlines in cells.
   const handleFileUpload = (e) => {
     const file = e.target.files[0];
-    if (!file) return;
+    if (!file || locked) return;
+    e.target.value = "";
     const generation = ++parseGeneration.current;
     setCsvData([]);
     setColumns([]);
     if (file.size > MAX_PROPERTY_CSV_BYTES) {
-      addToast("The CSV is too large. Choose a smaller file.", "❌");
+      setNotice({ error: "The CSV is too large. Choose a smaller file." });
       return;
     }
 
-    addToast(`Parsing ${file.name}...`, "⏳");
+    setNotice({ message: `Reading ${file.name}…` });
     Papa.parse(file, {
       header: true,
       skipEmptyLines: true,
@@ -131,7 +148,7 @@ export default function BulkImporterMode({ onClose }) {
         if (generation !== parseGeneration.current) return;
         const headers = (results.meta.fields || []).filter(Boolean);
         if (results.errors.length || Object.keys(results.meta.renamedHeaders || {}).length > 0) {
-          addToast("Check the CSV for duplicate headers or rows with missing or extra cells.", "❌");
+          setNotice({ error: "Check the CSV for duplicate headers or rows with missing or extra cells." });
           return;
         }
         const rows = results.data
@@ -139,27 +156,29 @@ export default function BulkImporterMode({ onClose }) {
           .map((values, id) => ({ id, values }));
 
         if (headers.length === 0 || rows.length === 0) {
-          addToast("CSV must contain headers and at least one row.", "❌");
+          setNotice({ error: "CSV must contain headers and at least one row." });
           return;
         }
         if (rows.length > MAX_PROPERTY_CSV_ROWS || headers.length > MAX_PROPERTY_CSV_COLUMNS) {
-          addToast(`Use a CSV with up to ${MAX_PROPERTY_CSV_ROWS} rows and ${MAX_PROPERTY_CSV_COLUMNS} columns.`, "❌");
+          setNotice({ error: `Use a CSV with up to ${MAX_PROPERTY_CSV_ROWS} rows and ${MAX_PROPERTY_CSV_COLUMNS} columns.` });
           return;
         }
 
         setColumns(headers);
         setCsvData(rows);
-        addToast(`Successfully parsed ${rows.length} records.`, "✅");
+        setNotice(null);
       },
       error: (err) => {
         if (generation !== parseGeneration.current) return;
         console.error("[BulkImporter] CSV parse error:", err);
-        addToast(`Could not parse CSV: ${sanitizeError(err, "the file could not be read.")}`, "❌");
+        setNotice({ error: sanitizeError(err, "The file could not be read.") });
       },
     });
   };
 
   const handleCellChange = (rowId, column, value) => {
+    if (locked) return;
+    setNotice(null);
     setCsvData(prev => prev.map(row => 
       row.id === rowId ? { ...row, values: { ...row.values, [column]: value } } : row
     ));
@@ -172,23 +191,17 @@ export default function BulkImporterMode({ onClose }) {
 
     try {
       const properties = mapPropertyCsvRows(columns, csvData.map(({ values }) => values));
-      if (await bulkAddListings(properties)) onClose?.();
+      const result = await bulkAddListings(properties);
+      if (result.success) onClose?.();
+      else setNotice({
+        error: result.error,
+        unconfirmed: result.unconfirmed || notice?.unconfirmed,
+      });
     } finally {
       submitting.current = false;
       setIsProcessing(false);
     }
   };
-
-  // Keyboard accessibility: dismiss bulk importer via Escape key
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape" && !submitting.current) {
-        onClose?.();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
 
   const handleDownloadTemplate = () => {
     const csv = buildSixVerticalCsvTemplate();
@@ -201,13 +214,14 @@ export default function BulkImporterMode({ onClose }) {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    addToast("Downloaded 6-vertical CSV template.", "✅");
+    if (!notice?.error) setNotice({ message: "CSV template download started." });
   };
 
-  return (
-    <div className="fixed inset-0 z-[1100] bg-background flex flex-col overflow-hidden motion-safe:animate-[fadeIn_0.3s_ease-out]">
+  return createPortal(
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="csv-title"
+      className="fixed inset-0 z-[1100] bg-background flex flex-col overflow-hidden motion-safe:animate-[fadeIn_0.3s_ease-out]">
       {/* HEADER */}
-      <div className="p-4 border-b border-surface-variant bg-surface flex justify-between items-center shrink-0">
+      <div className="px-4 py-2 sm:py-4 border-b border-surface-variant bg-surface flex justify-between items-center shrink-0">
         <button 
           type="button"
           onClick={onClose}
@@ -216,43 +230,54 @@ export default function BulkImporterMode({ onClose }) {
         >
           ← Exit Importer
         </button>
-        <span className="font-label-caps text-xs tracking-widest text-gold-accent uppercase">
+        <span className="hidden sm:block font-label-caps text-xs tracking-widest text-gold-accent uppercase">
           Bulk Portfolio Importer
         </span>
       </div>
 
-      <div className="flex-1 flex flex-col p-6 lg:p-12 overflow-hidden gap-6">
+      <div className="flex-1 min-h-0 flex flex-col p-4 lg:px-12 lg:py-6 overflow-y-auto overscroll-contain gap-4">
         {/* TOP: Upload Zone */}
-        <div className="shrink-0 bg-surface border-2 border-dashed border-surface-variant rounded-lg p-6 lg:p-8 flex flex-col items-center justify-center relative hover:border-gold-accent transition">
-          <h2 className="font-display-md text-2xl text-on-surface mb-2">Upload CSV Portfolio</h2>
+        <div className="shrink-0 bg-surface border-2 border-dashed border-surface-variant rounded-lg p-4 flex flex-col items-center justify-center relative hover:border-gold-accent transition">
+          <h2 id="csv-title" className="font-display-md text-2xl text-on-surface mb-2 text-center">Upload CSV Portfolio</h2>
           <p className="text-sm text-text-secondary mb-3 text-center max-w-2xl leading-relaxed">
-            Include <strong>Title</strong> and <strong>Location</strong>. Add <strong>Category</strong> across all 6 verticals:{" "}
-            <span className="text-on-surface font-mono text-xs">
-              commercial, residential, restaurants, hospitality, str, venues
-            </span>
-            . Your rows will be saved as drafts for you to review.
+            Title and Location are required. Rows save as private drafts.
           </p>
-          <p className="text-xs text-text-secondary mb-5 text-center max-w-3xl leading-relaxed">
-            Canonical vertical headers:{" "}
-            <span className="text-gold-accent font-mono text-xs">
-              Total_GLA, PEZA, Seating_Capacity, Hood_Exhaust, Liquor_License, Room_Count, Star_Rating, Nightly_Rate, Max_Guests, Seated_Capacity, Standing_Capacity
-            </span>
-          </p>
+          <details className="mb-3 text-center max-w-full">
+            <summary className="cursor-pointer font-mono text-xs uppercase tracking-wider text-gold-accent">CSV columns and categories</summary>
+            <p className="text-sm text-text-secondary my-3 text-center max-w-2xl leading-relaxed">
+              Category accepts{" "}
+              <span className="text-on-surface font-mono text-xs">
+                commercial, residential, restaurants, hospitality, str, venues
+              </span>
+              .
+            </p>
+            <p className="text-xs text-text-secondary mb-5 text-center max-w-3xl leading-relaxed">
+              Optional columns include{" "}
+              <span className="text-gold-accent font-mono text-xs">
+                Total_GLA, PEZA, Seating_Capacity, Hood_Exhaust, Liquor_License, Room_Count, Star_Rating, Nightly_Rate, Max_Guests, Seated_Capacity, Standing_Capacity
+              </span>
+            </p>
+          </details>
           <input 
             type="file" 
             accept=".csv" 
+            hidden
             className="hidden" 
             id="csv-upload" 
-            disabled={isProcessing}
+            ref={pickerRef}
+            disabled={locked}
             onChange={handleFileUpload} 
           />
           <div className="flex flex-wrap items-center justify-center gap-3">
-            <label
-              htmlFor="csv-upload"
+            <button
+              type="button"
+              ref={browseRef}
+              disabled={locked}
+              onClick={() => pickerRef.current?.click()}
               className="cursor-pointer min-h-11 inline-flex items-center bg-surface-alt border border-gold-accent text-gold-accent font-working-title text-sm px-6 py-3 rounded hover:bg-gold-accent/10 transition"
             >
               Browse CSV File
-            </label>
+            </button>
             <button
               type="button"
               data-testid="download-csv-template-btn"
@@ -267,13 +292,13 @@ export default function BulkImporterMode({ onClose }) {
         </div>
 
         {/* MIDDLE: Data Grid */}
-        <div className="flex-1 bg-surface/40 backdrop-blur-xl border border-white/[0.04] shadow-[inset_0_1px_1px_rgba(var(--text-primary-rgb),0.05)] rounded-2xl flex flex-col overflow-hidden relative">
+        <div className="shrink-0 lg:flex-1 lg:min-h-56 bg-surface/40 backdrop-blur-xl border border-white/[0.04] shadow-[inset_0_1px_1px_rgba(var(--text-primary-rgb),0.05)] rounded-2xl flex flex-col overflow-hidden relative">
           <div className="p-5 border-b border-white/[0.04] bg-white/[0.02] flex justify-between items-center shrink-0">
             <h3 className="font-working-title text-gold-accent text-sm">Data Grid Preview</h3>
-            <span className="text-xs text-text-secondary">{csvData.length} rows loaded</span>
+            <span role="status" className="text-xs text-text-secondary">{csvData.length} {csvData.length === 1 ? "row" : "rows"} loaded</span>
           </div>
           
-          <div className="flex-1 overflow-hidden flex flex-col">
+          <div className="lg:flex-1 lg:overflow-hidden flex flex-col">
             {csvData.length > 0 ? (
               <>
                 <div className="hidden lg:block flex-1 overflow-auto custom-scrollbar">
@@ -294,10 +319,11 @@ export default function BulkImporterMode({ onClose }) {
                           <td className="p-3 text-xs text-text-muted text-center bg-surface-alt/30">{idx + 1}</td>
                           {columns.map(col => (
                             <td key={col} className="p-0 border-l border-surface-variant/50">
-                              <input 
+                              <input
+                                aria-label={`Row ${idx + 1} ${col}`}
                                 className="w-full h-full bg-transparent p-3 text-xs text-on-surface focus:outline-none focus:bg-gold-accent/5 focus:ring-1 focus:ring-inset focus:ring-gold-accent"
                                 value={row.values[col] || ""}
-                                disabled={isProcessing}
+                                disabled={locked}
                                 onChange={(e) => handleCellChange(row.id, col, e.target.value)}
                               />
                             </td>
@@ -309,24 +335,25 @@ export default function BulkImporterMode({ onClose }) {
                 </div>
 
                 {/* Mobile List View (lg:hidden) */}
-                <div className="lg:hidden flex-1 overflow-auto flex flex-col gap-4 p-4 custom-scrollbar">
+                <div className="lg:hidden flex flex-col gap-4 p-3">
                   {csvData.map((row, idx) => (
                     <div key={row.id} className="bg-surface/40 backdrop-blur-xl border border-white/[0.04] shadow-[inset_0_1px_1px_rgba(var(--text-primary-rgb),0.05)] rounded-2xl p-5 flex flex-col gap-3 relative transition-all duration-300 hover:shadow-[0_8px_32px_rgba(var(--bg-rgb),0.4)]">
-                      <div className="absolute top-5 right-5 bg-gold-accent/10 text-gold-accent text-[12px] font-label-caps px-2 py-0.5 rounded uppercase tracking-widest">
+                      <div className="self-start bg-gold-accent/10 text-gold-accent text-[12px] font-label-caps px-2 py-0.5 rounded uppercase tracking-widest">
                         Row {idx + 1}
                       </div>
                       {columns.map(col => (
-                        <div key={col} className="flex flex-col gap-1 pr-16">
-                          <label className="text-[12px] font-label-caps text-text-secondary uppercase tracking-widest">
+                        <label key={col} className="flex flex-col gap-1">
+                          <span className="text-[12px] font-label-caps text-text-secondary uppercase tracking-widest break-words">
                             {col}
-                          </label>
-                          <input 
+                          </span>
+                          <input
+                            aria-label={`Row ${idx + 1} ${col}`}
                             className="w-full bg-surface-alt/50 border border-white/[0.04] rounded-lg p-2.5 text-sm text-on-surface focus:outline-none focus:border-gold-accent/50 focus:bg-surface-alt transition-all duration-300"
                             value={row.values[col] || ""}
-                            disabled={isProcessing}
+                            disabled={locked}
                             onChange={(e) => handleCellChange(row.id, col, e.target.value)}
                           />
-                        </div>
+                        </label>
                       ))}
                     </div>
                   ))}
@@ -342,32 +369,42 @@ export default function BulkImporterMode({ onClose }) {
 
         </div>
 
-        {/* BOTTOM: Action */}
-        <div className="shrink-0 flex flex-col sm:flex-row gap-3 justify-end items-stretch sm:items-center">
-          {isProcessing && (
-            <p
-              role="status"
-              aria-live="polite"
-              className="text-xs text-text-secondary flex items-center gap-2 justify-center sm:justify-end"
-            >
-              <span
-                className="w-3 h-3 rounded-full border-2 border-gold-accent border-t-transparent animate-spin shrink-0"
-                aria-hidden="true"
-              />
-              Saving drafts to your inventory…
-            </p>
-          )}
-          <button 
-            type="button"
-            onClick={handleSubmit}
-            disabled={csvData.length === 0 || isProcessing}
-            aria-busy={isProcessing}
-            className="bg-gold-accent text-background font-working-title font-bold px-8 py-4 rounded hover:opacity-90 disabled:opacity-50 transition uppercase tracking-widest text-sm shadow-[0_0_15px_rgba(var(--accent-rgb),0.2)]"
-          >
-            {isProcessing ? "Saving drafts…" : "Save drafts"}
-          </button>
-        </div>
       </div>
-    </div>
+      <div className="shrink-0 flex flex-col sm:flex-row gap-3 justify-end items-stretch sm:items-center border-t border-surface-variant bg-surface p-4 lg:px-12">
+        {!isProcessing && notice?.error && (
+          <p role="alert" className="flex-1 text-sm text-on-surface break-words">
+            {notice.error}
+            {notice.unconfirmed && " Select Save drafts again to retry these rows, or exit and check your inventory first."}
+          </p>
+        )}
+        {!isProcessing && notice?.message && (
+          <p role="status" className="flex-1 text-sm text-text-secondary break-all">{notice.message}</p>
+        )}
+        {isProcessing && (
+          <p
+            role="status"
+            aria-live="polite"
+            className="text-xs text-text-secondary flex items-center gap-2 justify-center sm:justify-end"
+          >
+            <span
+              className="w-3 h-3 rounded-full border-2 border-gold-accent border-t-transparent animate-spin shrink-0"
+              aria-hidden="true"
+            />
+            Saving drafts to your inventory…
+          </p>
+        )}
+        <button
+          type="button"
+          ref={saveRef}
+          onClick={handleSubmit}
+          disabled={csvData.length === 0 || isProcessing}
+          aria-busy={isProcessing}
+          className="bg-gold-accent text-background font-working-title font-bold px-8 py-4 rounded hover:opacity-90 disabled:opacity-50 transition uppercase tracking-widest text-sm shadow-[0_0_15px_rgba(var(--accent-rgb),0.2)]"
+        >
+          {isProcessing ? "Saving drafts…" : "Save drafts"}
+        </button>
+      </div>
+    </div>,
+    document.body,
   );
 }

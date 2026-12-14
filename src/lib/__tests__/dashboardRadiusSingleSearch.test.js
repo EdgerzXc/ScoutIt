@@ -2,12 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// A-094 — the dashboard ran its radius search twice per mount (a mount effect
-// fired searchByRadius AND set the centre that the [radarCenter] effect turns
-// into a second identical search), each doing an unbounded full-table read.
-// Render tests are impossible in this repo (JSX in .js), so this contract
-// pins the structure by reading source: the centre-set owns the search, the
-// mount effect only sets the centre, and the query is bounded.
+import { catalogueInRadius } from "@/lib/dashboardListings";
 
 const root = process.cwd();
 const buyer = readFileSync(join(root, "src/components/dashboard/BuyerMode.js"), "utf8");
@@ -21,7 +16,7 @@ function mountBlock(src) {
   return m[1];
 }
 
-describe("dashboard radius search fires once per mount (A-094)", () => {
+describe("dashboard radius filtering stays within the open map", () => {
   it.each([
     ["BuyerMode", buyer],
     ["BrokerMode", broker],
@@ -32,17 +27,25 @@ describe("dashboard radius search fires once per mount (A-094)", () => {
   it.each([
     ["BuyerMode", buyer],
     ["BrokerMode", broker],
-  ])("%s [radarCenter] effect still owns the search", (_name, src) => {
-    expect(src).toMatch(/useEffect\(\(\) => \{\s*if \(radarCenter\) \{\s*searchByRadius\(radius, radarCenter\[0\], radarCenter\[1\]\);/);
+  ])("%s filters only while the map is open", (_name, src) => {
+    expect(src).toMatch(/if \(!showMap \|\| !radarCenter\) return;\s*searchByRadius\(radius, radarCenter\[0\], radarCenter\[1\]\);\s*return \(\) => searchByRadius\("any"\);/);
+    expect(src).not.toContain("searchByRadius(val, radarCenter");
   });
 
-  it("radius change handler still searches directly", () => {
-    for (const src of [buyer, broker]) {
-      expect(src).toContain("searchByRadius(val, radarCenter");
-    }
+  it("does not query or replace the owner's inventory when the radius changes", () => {
+    const radiusSearch = ctx.slice(ctx.indexOf("const searchByRadius = useCallback("), ctx.indexOf("// Provider export: getCurrentTier:"));
+    expect(radiusSearch).toContain("setRadarRadius(");
+    expect(radiusSearch).not.toMatch(/supabase|fetch\(|setPrivateListings\(/);
+    const visibleListings = ctx.slice(ctx.indexOf("const listings = useMemo"), ctx.indexOf("const [pitches"));
+    expect(visibleListings).toMatch(/\.\.\.catalogue,\s*\.\.\.privateListings\.filter\(/);
   });
 
-  it("Supabase properties read in searchByRadius is owner-scoped and bounded", () => {
-    expect(ctx).toMatch(/from\('properties'\)\.select\('\*'\)\.eq\('owner_id', currentUser\.id\)[^;]*\.limit\(\d+\)/);
+  it("filters the public catalogue by coordinates without changing its source records", () => {
+    const near = { id: "near", coordinates: "POINT(121.0215 14.5547)" };
+    const far = { id: "far", coordinates: "POINT(123.8854 10.3157)" };
+    const unlocated = { id: "unlocated", coordinates: null };
+    const source = [near, far, unlocated];
+    expect(catalogueInRadius(source, { radiusKm: 5, centerLng: 121.0215, centerLat: 14.5547 })).toEqual([near]);
+    expect(source).toEqual([near, far, unlocated]);
   });
 });

@@ -8,7 +8,7 @@ const POINTS = [
     icon: Handshake,
     title: "What a Connect does",
     body:
-      "A Connect is spent on a meaningful action: reaching a broker or pitching an owner (1), or commissioning a photographer, researcher, or event planner (2). Browsing, saving, and reading intel are always free.",
+      "Each standard outreach action spends 1 Connect: contacting a broker, pitching an owner, or reaching a listed specialist. Browsing, saving, and reading intel are always free.",
   },
   {
     icon: Sparkles,
@@ -38,7 +38,7 @@ export default function ConnectsExplainer() {
           Connects are how you make contact.
         </h2>
         <p className="text-sm text-text-secondary leading-relaxed max-w-2xl mb-8">
-          ScoutIt monetizes direct outreach, not discovery. You never pay to look. Connects are only spent when you reach out to someone or commission a specialist.
+          ScoutIt never charges to browse spaces or read intelligence. Connects apply only when sending direct outreach during active outreach stages.
         </p>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

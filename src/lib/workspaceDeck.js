@@ -31,7 +31,7 @@ export const DECK_PANELS = Object.freeze({
 });
 
 // Roles whose workspace owns a pipeline (and therefore a CRM panel).
-const PIPELINE_ROLES = new Set(["owner", "broker", "salesperson", "all", "admin", "staff"]);
+const PIPELINE_ROLES = new Set(["owner", "broker", "salesperson", "all", "mc_enterprise", "admin", "staff"]);
 
 // True when the account holds a pipeline lens. Accepts the raw
 // `active_roles` array (any casing); unknown or missing roles fail closed
@@ -53,7 +53,12 @@ export function deckOrderForRole(mode) {
 export function deckNeighbors(panelId, mode) {
   const order = deckOrderForRole(mode);
   const at = order.indexOf(panelId);
-  if (at === -1) return { leftHref: null, rightHref: null };
+  if (at === -1) {
+    if (panelId === "calendar") {
+      return { leftHref: null, rightHref: DECK_PANELS.inbox.href };
+    }
+    return { leftHref: null, rightHref: null };
+  }
   const left = at + 1 < order.length ? DECK_PANELS[order[at + 1]].href : null;
   const right = at - 1 >= 0 ? DECK_PANELS[order[at - 1]].href : null;
   return { leftHref: left, rightHref: right };

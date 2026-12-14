@@ -25,7 +25,15 @@ export default function BrokerDossierEditor() {
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [storageUnavailable, setStorageUnavailable] = useState(false);
+  const [signedOut, setSignedOut] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [message, setMessage] = useState("Loading private draft…");
+  const [listText, setListText] = useState({
+    markets: "",
+    categories: "",
+    languages: "",
+    serviceAreas: "",
+  });
   const tokenRef = useRef(null);
   const draftRef = useRef(EMPTY_DRAFT);
 
@@ -35,13 +43,16 @@ export default function BrokerDossierEditor() {
     setDirty(true);
   }, []);
 
-  useEffect(() => {
-    let alive = true;
-    (async () => {
+  const loadDossier = useCallback(async () => {
+    setLoadFailed(false);
+    setSignedOut(false);
+    setMessage("Loading private draft…");
+    try {
       const { data: { session } } = await getSession();
       const token = session?.access_token;
       if (!token) {
-        if (alive) setMessage("Sign in with the broker account linked to this dossier.");
+        setSignedOut(true);
+        setMessage("Sign in with the broker account linked to this dossier.");
         return;
       }
       tokenRef.current = token;
@@ -49,13 +60,13 @@ export default function BrokerDossierEditor() {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
-      const body = await response.json();
-      if (!alive) return;
+      const body = await response.json().catch(() => ({}));
       if (body.identity) setIdentity(body.identity);
       if (body.record !== undefined || body.scoutItRecord) setScoutItRecord(body.scoutItRecord ?? null);
       if (body.credential !== undefined) setCredential(body.credential ?? null);
       if (!response.ok) {
         setStorageUnavailable(body.reason === "schema_unavailable");
+        setLoadFailed(body.reason !== "schema_unavailable");
         setMessage(body.reason === "schema_unavailable"
           ? "Private draft storage awaits the owner-approved W-003 migration. Nothing can be saved or published yet."
           : body.error || "The broker editor is unavailable.");
@@ -64,12 +75,24 @@ export default function BrokerDossierEditor() {
       const loadedDraft = body.record?.draft || EMPTY_DRAFT;
       draftRef.current = loadedDraft;
       setDraftState(loadedDraft);
+      setListText({
+        markets: listValue(loadedDraft.markets),
+        categories: listValue(loadedDraft.categories),
+        languages: listValue(loadedDraft.languages),
+        serviceAreas: listValue(loadedDraft.serviceAreas),
+      });
       setRecord(body.record);
       setDirty(false);
       setMessage(body.record?.revision ? "Draft loaded." : "Private draft ready.");
-    })().catch(() => alive && setMessage("The broker editor could not load."));
-    return () => { alive = false; };
+    } catch {
+      setLoadFailed(true);
+      setMessage("The broker editor could not load.");
+    }
   }, []);
+
+  useEffect(() => {
+    void loadDossier();
+  }, [loadDossier]);
 
   const saveDraft = useCallback(async () => {
     if (!tokenRef.current || !record || saving || storageUnavailable) return null;
@@ -82,7 +105,7 @@ export default function BrokerDossierEditor() {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenRef.current}` },
         body: JSON.stringify({ expectedRevision: record.revision, draft: payloadDraft }),
       });
-      const body = await response.json();
+      const body = await response.json().catch(() => ({}));
       if (!response.ok) {
         setMessage(response.status === 409 ? "This draft changed elsewhere. Reload before continuing." : body.error || "Draft save failed.");
         return null;
@@ -92,6 +115,9 @@ export default function BrokerDossierEditor() {
       setDirty(stillDirty);
       setMessage(stillDirty ? "Saved; newer edits are waiting." : "All changes saved privately.");
       return body.record;
+    } catch {
+      setMessage("Could not save draft right now. Your changes stay on screen.");
+      return null;
     } finally {
       setSaving(false);
     }
@@ -123,7 +149,7 @@ export default function BrokerDossierEditor() {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenRef.current}` },
         body: JSON.stringify({ expectedRevision: record.revision }),
       });
-      const body = await response.json();
+      const body = await response.json().catch(() => ({}));
       if (!response.ok) {
         setMessage(body.fields?.length
           ? `Publish blocked until CMS targets exist for: ${body.fields.join(", ")}. Your private draft is safe.`
@@ -134,6 +160,8 @@ export default function BrokerDossierEditor() {
       setMessage(body.publicCachePending
         ? "Published, but the public refresh is unconfirmed. Check your dossier before sharing."
         : "Published. The public dossier cache was refreshed.");
+    } catch {
+      setMessage("Network error while publishing. Your saved draft is intact.");
     } finally {
       setPublishing(false);
     }
@@ -146,6 +174,10 @@ export default function BrokerDossierEditor() {
   } : null, [draft.biography, draft.portraitUrl, identity]);
 
   const field = (key, value) => setDraft({ ...draftRef.current, [key]: value });
+  const fieldList = (key, rawValue) => {
+    setListText((prev) => ({ ...prev, [key]: rawValue }));
+    setDraft({ ...draftRef.current, [key]: parseList(rawValue) });
+  };
   const disabled = !record || storageUnavailable;
 
   return (
@@ -163,9 +195,21 @@ export default function BrokerDossierEditor() {
           <span className={styles.breadcrumbCurrent}>Private Dossier</span>
         </nav>
         <span className={styles.eyebrow}>Broker dossier · private draft</span>
-        <h2 id="broker-editor-title">Shape the facts. ScoutIt keeps the composition.</h2>
+        <h1 id="broker-editor-title">Shape the facts. ScoutIt keeps the composition.</h1>
         <p className={styles.intro}>Narrative fields are broker-declared. Credentials, properties, recommendations, metrics, badges, typography, and layout remain read-only.</p>
-        <p className={styles.status} aria-live="polite">{message}</p>
+        <p className={styles.status} role={loadFailed ? "alert" : undefined} aria-live="polite">{message}</p>
+        {signedOut && (
+          <div className={styles.actions}>
+            <Link href="/login?next=/brokers/portal" className={styles.publish}>
+              Sign in as Broker
+            </Link>
+          </div>
+        )}
+        {loadFailed && (
+          <div className={styles.actions}>
+            <button type="button" onClick={loadDossier}>Retry</button>
+          </div>
+        )}
 
         <p className={styles.groupLabel}>Publishes to your public dossier</p>
         <label>Portrait URL<input disabled={disabled} value={draft.portraitUrl} onChange={(event) => field("portraitUrl", event.target.value)} placeholder="https://…" /></label>
@@ -178,10 +222,10 @@ export default function BrokerDossierEditor() {
           </span>
         </p>
         <label>Firm<input disabled={disabled} maxLength={120} value={draft.firm} onChange={(event) => field("firm", event.target.value)} /></label>
-        <label>Markets<input disabled={disabled} value={listValue(draft.markets)} onChange={(event) => field("markets", parseList(event.target.value))} placeholder="Metro Manila, Cebu" /></label>
-        <label>Categories<input disabled={disabled} value={listValue(draft.categories)} onChange={(event) => field("categories", parseList(event.target.value))} placeholder="Office, Retail" /></label>
-        <label>Languages<input disabled={disabled} value={listValue(draft.languages)} onChange={(event) => field("languages", parseList(event.target.value))} /></label>
-        <label>Service areas<input disabled={disabled} value={listValue(draft.serviceAreas)} onChange={(event) => field("serviceAreas", parseList(event.target.value))} /></label>
+        <label>Markets<input disabled={disabled} value={listText.markets} onChange={(event) => fieldList("markets", event.target.value)} placeholder="Metro Manila, Cebu" /></label>
+        <label>Categories<input disabled={disabled} value={listText.categories} onChange={(event) => fieldList("categories", event.target.value)} placeholder="Office, Retail" /></label>
+        <label>Languages<input disabled={disabled} value={listText.languages} onChange={(event) => fieldList("languages", event.target.value)} /></label>
+        <label>Service areas<input disabled={disabled} value={listText.serviceAreas} onChange={(event) => fieldList("serviceAreas", event.target.value)} /></label>
         <label>Working style<textarea disabled={disabled} maxLength={600} value={draft.workingStyle} onChange={(event) => field("workingStyle", event.target.value)} /></label>
         <label>Availability<select disabled={disabled} value={draft.availability} onChange={(event) => field("availability", event.target.value)}><option value="not_set">Not stated</option><option value="available">Available</option><option value="limited">Limited availability</option><option value="unavailable">Unavailable</option></select></label>
         <label>Intro media URL<input disabled={disabled} value={draft.introMediaUrl} onChange={(event) => field("introMediaUrl", event.target.value)} placeholder="https://…" /></label>
@@ -195,7 +239,7 @@ export default function BrokerDossierEditor() {
 
       <section className={styles.preview} aria-label="Exact public dossier preview">
         <span className={styles.eyebrow}>Exact public composition</span>
-        {previewIdentity ? <BrokerDossierIdentity identity={previewIdentity} record={scoutItRecord} credential={credential} /> : <p className={styles.previewEmpty}>Public identity preview is unavailable.</p>}
+        {previewIdentity ? <BrokerDossierIdentity headingAs="h2" identity={previewIdentity} record={scoutItRecord} credential={credential} /> : <p className={styles.previewEmpty}>Public identity preview is unavailable.</p>}
       </section>
     </main>
   );

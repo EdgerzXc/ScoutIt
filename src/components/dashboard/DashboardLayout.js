@@ -19,6 +19,7 @@ const LENS_SHORT_LABELS = {
   designer: "Designer Lens",
   researcher: "Researcher Lens",
   provider: "Creator Lens",
+  mc_enterprise: "Enterprise Preview",
 };
 
 export default function DashboardLayout({ children, variant = "dashboard", className = "" }) {
@@ -68,10 +69,10 @@ export default function DashboardLayout({ children, variant = "dashboard", class
         <div className="hidden sm:flex items-center gap-2 sm:gap-3 shrink-0">
           <Link
             href="/dashboard"
-            className="font-mono text-xs uppercase tracking-wider text-gold-accent bg-gold-accent/10 hover:bg-gold-accent/20 border border-gold-accent/30 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-full transition-all active:scale-95 min-h-[36px] flex items-center gap-1.5 shadow-[0_0_12px_rgba(var(--accent-rgb),0.1)]"
+            className="font-mono text-xs uppercase tracking-wider text-gold-accent bg-gold-accent/10 hover:bg-gold-accent/20 border border-gold-accent/30 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-full transition-all active:scale-95 min-h-11 flex items-center gap-1.5 shadow-[0_0_12px_rgba(var(--accent-rgb),0.1)]"
             title="Return to Workspace Command Center"
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-gold-accent animate-pulse shrink-0" />
+            <span className="w-1.5 h-1.5 rounded-full bg-gold-accent shrink-0" />
             <span className="font-semibold">{activeLensLabel}</span>
           </Link>
         </div>

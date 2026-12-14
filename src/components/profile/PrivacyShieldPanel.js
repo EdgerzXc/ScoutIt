@@ -106,23 +106,29 @@ export default function PrivacyShieldPanel({ role, tier, activeRoles = [] }) {
 
   const [blocks, setBlocks] = useState([]);
   const [loadingBlocks, setLoadingBlocks] = useState(false);
+  const [blocksError, setBlocksError] = useState("");
   const [blockInput, setBlockInput] = useState("");
   const [blockActionBusy, setBlockActionBusy] = useState(false);
 
   const loadBlocks = useCallback(async () => {
     try {
       setLoadingBlocks(true);
+      setBlocksError("");
       const { data: { session } } = await getSession();
       if (!session?.access_token) return;
       const res = await fetch("/api/user/blocks", {
         headers: { Authorization: `Bearer ${session.access_token}` },
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && Array.isArray(data.blocks)) {
+      if (!res.ok) {
+        setBlocksError(data.error || "Could not load blocked accounts.");
+        return;
+      }
+      if (Array.isArray(data.blocks)) {
         setBlocks(data.blocks);
       }
-    } catch {
-      // Non-fatal
+    } catch (e) {
+      setBlocksError(sanitizeError(e, "Could not load blocked accounts."));
     } finally {
       setLoadingBlocks(false);
     }
@@ -133,17 +139,21 @@ export default function PrivacyShieldPanel({ role, tier, activeRoles = [] }) {
   const handleUnblock = async (blockedId) => {
     if (!blockedId || blockActionBusy) return;
     setBlockActionBusy(true);
+    setError(null);
     try {
       const { data: { session } } = await getSession();
       const res = await fetch(`/api/user/blocks?blockedId=${encodeURIComponent(blockedId)}`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${session?.access_token || ""}` },
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setBlocks((prev) => prev.filter((b) => b.blocked_id !== blockedId));
+      } else {
+        setError(data.error || "Could not unblock this account.");
       }
-    } catch {
-      // Non-fatal
+    } catch (e) {
+      setError(sanitizeError(e, "Could not unblock this account."));
     } finally {
       setBlockActionBusy(false);
     }
@@ -293,29 +303,44 @@ export default function PrivacyShieldPanel({ role, tier, activeRoles = [] }) {
         }
         /* 44px minimum, and the whole control is the hit area. */
         .ps-toggle {
+          position: relative;
           flex: 0 0 auto;
           display: inline-flex;
           align-items: center;
           justify-content: flex-start;
           width: 52px;
-          height: 30px;
-          margin-top: 2px;
+          min-height: 44px;
+          height: 44px;
+          margin-top: -5px;
           padding: 3px;
+          border-radius: 999px;
+          border: none;
+          background: transparent;
+          cursor: pointer;
+        }
+        .ps-toggle::before {
+          content: "";
+          position: absolute;
+          left: 0;
+          top: 7px;
+          width: 52px;
+          height: 30px;
           border-radius: 999px;
           border: 0.5px solid var(--border-solid);
           background: var(--bg);
-          cursor: pointer;
           transition: background-color 180ms ease-out, border-color 180ms ease-out;
         }
         .ps-toggle::after {
           content: "";
+          position: relative;
+          z-index: 1;
           width: 22px;
           height: 22px;
           border-radius: 50%;
           background: var(--text-muted);
           transition: transform 180ms ease-out, background-color 180ms ease-out;
         }
-        .ps-toggle[aria-checked="true"] {
+        .ps-toggle[aria-checked="true"]::before {
           background: rgba(var(--accent-rgb), 0.16);
           border-color: var(--accent-muted);
         }
@@ -640,11 +665,24 @@ export default function PrivacyShieldPanel({ role, tier, activeRoles = [] }) {
 
             {loadingBlocks && <div className="ps-blocks-loading">Loading blocked accounts...</div>}
 
-            {!loadingBlocks && blocks.length === 0 && (
+            {!loadingBlocks && blocksError && (
+              <p className="ps-err" role="alert">
+                {blocksError}{" "}
+                <button
+                  type="button"
+                  onClick={loadBlocks}
+                  style={{ background: "none", border: "none", color: "var(--accent)", textDecoration: "underline", cursor: "pointer", minHeight: 44, padding: "0 6px" }}
+                >
+                  Retry
+                </button>
+              </p>
+            )}
+
+            {!loadingBlocks && !blocksError && blocks.length === 0 && (
               <div className="ps-blocks-empty">No accounts blocked.</div>
             )}
 
-            {!loadingBlocks && blocks.length > 0 && (
+            {!loadingBlocks && !blocksError && blocks.length > 0 && (
               <div className="ps-blocks-list">
                 {blocks.map((b) => (
                   <div className="ps-block-item" key={b.blocked_id}>

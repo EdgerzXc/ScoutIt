@@ -12,6 +12,7 @@ const signalPlayerOrigin = signalMediaPilot && /^[a-z\d]+$/i.test(signalStreamCu
 const cspHeader = `
     default-src 'self';
     script-src 'self' 'unsafe-eval' 'unsafe-inline' https://www.googletagmanager.com https://accounts.google.com https://challenges.cloudflare.com https://va.vercel-scripts.com${__impeccableLiveDev};
+    script-src-attr 'none';
     style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style;
     img-src 'self' blob: data: https://*.supabase.co https://*.airtableusercontent.com https://*.mapbox.com https://events.mapbox.com https://*.cartocdn.com https://*.tile.openstreetmap.org https://services.arcgisonline.com https://browser.dataspace.copernicus.eu https://lh3.googleusercontent.com https://avatars.githubusercontent.com https://images.unsplash.com https://randomuser.me;
     font-src 'self' data:;
@@ -20,7 +21,7 @@ const cspHeader = `
     frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://drive.google.com https://my.matterport.com https://*.matterport.com https://lumalabs.ai https://accounts.google.com https://challenges.cloudflare.com${signalPlayerOrigin};
     connect-src 'self' https://*.supabase.co https://*.mapbox.com https://events.mapbox.com https://api.open-meteo.com https://air-quality-api.open-meteo.com https://*.cartocdn.com https://services.arcgisonline.com https://huggingface.co https://*.hf.co https://www.google-analytics.com https://www.googletagmanager.com https://www.google.com https://*.google.com https://earthquake.usgs.gov https://*.ingest.us.sentry.io https://*.ingest.sentry.io https://va.vercel-scripts.com${__impeccableLiveDev}${signalMediaPilot ? " https://upload.videodelivery.net" : ""};
     object-src 'none';
-    base-uri 'self';
+    base-uri 'none';
     form-action 'self';
     frame-ancestors 'none';
     upgrade-insecure-requests;
@@ -162,12 +163,27 @@ const nextConfig = {
         ],
       },
       {
+        source: '/reset-password',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+        ],
+      },
+      {
+        source: '/claim/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+        ],
+      },
+      {
         source: '/api/admin/:path*',
         headers: [{ key: 'Cache-Control', value: 'private, no-store' }],
       },
       ...[
         '/admin',
         '/admin/:path*',
+        '/api/cron/:path*',
         '/api/wallet/:path*',
         '/api/deals/:path*',
         '/api/dashboard/:path*',

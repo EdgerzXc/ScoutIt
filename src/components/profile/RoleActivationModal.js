@@ -1,7 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { supabase } from "@/lib/supabaseClient";
+import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import { getSession } from "@/lib/authClient";
+import { useModalDialog } from "@/components/ui/useModalDialog";
 import { X, CheckCircle2, ShieldCheck, AlertCircle } from "lucide-react";
 
 const ROLE_CONFIGS = {
@@ -212,13 +214,15 @@ const ROLE_CONFIGS = {
 
 export default function RoleActivationModal({ role, isOpen, onClose, onSuccess }) {
   const config = ROLE_CONFIGS[role];
+  const cardRef = useRef(null);
+  const closeTimerRef = useRef(null);
   const [formData, setFormData] = useState({});
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
   useEffect(() => {
-    if (role && config) {
+    if (isOpen && role && config) {
       const initial = {};
       config.fields.forEach((f) => {
         initial[f.key] = f.type === "select" ? f.options[0]?.value : "";
@@ -226,24 +230,26 @@ export default function RoleActivationModal({ role, isOpen, onClose, onSuccess }
       setFormData(initial);
       setErrorMsg("");
       setSuccessMsg("");
+      setLoading(false);
     }
-  }, [role, config]);
+  }, [isOpen, role, config]);
 
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape" && isOpen) onClose();
-    };
-    if (isOpen) {
-      window.addEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = "hidden";
+  useEffect(() => () => {
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+  }, []);
+
+  const handleClose = () => {
+    if (loading) return;
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
     }
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = "";
-    };
-  }, [isOpen, onClose]);
+    onClose?.();
+  };
 
-  if (!isOpen || !config) return null;
+  useModalDialog(cardRef, { active: isOpen && Boolean(config), onClose: handleClose });
+
+  if (!isOpen || !config || typeof document === "undefined") return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -251,7 +257,7 @@ export default function RoleActivationModal({ role, isOpen, onClose, onSuccess }
     setLoading(true);
 
     try {
-      const { data: { session } } = await supabase.auth.getSession();
+      const { data: { session } } = await getSession();
       if (!session?.access_token) {
         throw new Error("Please sign in to activate workspaces.");
       }
@@ -278,7 +284,7 @@ export default function RoleActivationModal({ role, isOpen, onClose, onSuccess }
       // Dispatch profile update so headers and bottom nav update dynamically
       window.dispatchEvent(new CustomEvent("scoutit:profile-updated"));
       
-      setTimeout(() => {
+      closeTimerRef.current = window.setTimeout(() => {
         if (onSuccess) onSuccess(role);
         onClose();
       }, 1200);
@@ -289,20 +295,18 @@ export default function RoleActivationModal({ role, isOpen, onClose, onSuccess }
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-[fadeIn_0.2s_ease-out]"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="role-modal-title"
+      className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-background/80 backdrop-blur-md animate-[fadeIn_0.2s_ease-out]"
+      onClick={handleClose}
     >
       <div
-        className="relative w-full max-w-lg bg-[#121212] border border-[#2b2b2b] rounded-xl shadow-2xl p-6 md:p-8 overflow-hidden max-h-[90vh] flex flex-col"
+        ref={cardRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="role-modal-title"
+        className="relative w-full max-w-lg bg-surface border border-surface-variant rounded-xl shadow-2xl p-6 md:p-8 overflow-hidden max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
-        style={{
-          boxShadow: "0 20px 40px -15px rgba(0, 0, 0, 0.8), 0 0 30px -10px rgba(232, 174, 60, 0.15)",
-        }}
       >
         {/* Top Header */}
         <div className="flex items-start justify-between gap-3 pb-4 border-b border-surface-variant">
@@ -321,8 +325,9 @@ export default function RoleActivationModal({ role, isOpen, onClose, onSuccess }
           </div>
           <button
             type="button"
-            onClick={onClose}
-            className="w-11 h-11 rounded-lg flex items-center justify-center text-text-secondary hover:text-on-surface hover:bg-surface transition shrink-0"
+            disabled={loading}
+            onClick={handleClose}
+            className="w-11 h-11 rounded-lg flex items-center justify-center text-text-secondary hover:text-on-surface hover:bg-surface-alt transition shrink-0 disabled:opacity-40"
             aria-label="Close modal"
           >
             <X size={20} />
@@ -345,29 +350,32 @@ export default function RoleActivationModal({ role, isOpen, onClose, onSuccess }
           </div>
 
           {errorMsg && (
-            <div className="p-3 rounded bg-red-950/40 border border-red-500/40 text-red-200 text-xs flex items-center gap-2 mb-4">
-              <AlertCircle size={16} className="shrink-0 text-red-400" />
+            <div role="alert" className="p-3 rounded bg-error/10 border border-error/40 text-error text-xs flex items-center gap-2 mb-4">
+              <AlertCircle size={16} className="shrink-0" aria-hidden="true" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {successMsg && (
-            <div className="p-4 rounded bg-emerald-950/40 border border-emerald-500/40 text-emerald-200 text-sm flex items-center gap-2 mb-4">
-              <CheckCircle2 size={18} className="shrink-0 text-emerald-400" />
+            <div role="status" className="p-4 rounded bg-success/10 border border-success/40 text-success text-sm flex items-center gap-2 mb-4">
+              <CheckCircle2 size={18} className="shrink-0" aria-hidden="true" />
               <span className="font-semibold">{successMsg}</span>
             </div>
           )}
 
           <form id="role-activation-form" onSubmit={handleSubmit} className="flex flex-col gap-4">
-            {config.fields.map((field) => (
+            {config.fields.map((field) => {
+              const fieldId = `role-field-${field.key}`;
+              return (
               <div key={field.key} className="flex flex-col gap-1.5">
-                <label className="text-xs font-mono uppercase tracking-wider text-text-secondary flex items-center justify-between">
+                <label htmlFor={fieldId} className="text-xs font-mono uppercase tracking-wider text-text-secondary flex items-center justify-between">
                   <span>{field.label}</span>
                   {field.required && <span className="text-gold-accent">*</span>}
                 </label>
                 {field.type === "select" ? (
                   <select
-                    className="w-full bg-[#181818] border border-surface-variant rounded px-3.5 py-3 text-sm text-on-surface focus:outline-none focus:border-gold-accent transition"
+                    id={fieldId}
+                    className="w-full min-h-11 bg-surface-alt border border-surface-variant rounded px-3.5 py-2.5 text-base md:text-sm text-on-surface focus:outline-none focus:border-gold-accent transition"
                     value={formData[field.key] || ""}
                     onChange={(e) => setFormData({ ...formData, [field.key]: e.target.value })}
                   >
@@ -379,16 +387,18 @@ export default function RoleActivationModal({ role, isOpen, onClose, onSuccess }
                   </select>
                 ) : (
                   <input
+                    id={fieldId}
                     type={field.type}
                     required={field.required}
                     placeholder={field.placeholder}
-                    className="w-full bg-[#181818] border border-surface-variant rounded px-3.5 py-3 text-sm text-on-surface placeholder:text-text-muted focus:outline-none focus:border-gold-accent transition"
+                    className="w-full min-h-11 bg-surface-alt border border-surface-variant rounded px-3.5 py-2.5 text-base md:text-sm text-on-surface placeholder:text-text-muted focus:outline-none focus:border-gold-accent transition"
                     value={formData[field.key] || ""}
                     onChange={(e) => setFormData({ ...formData, [field.key]: e.target.value })}
                   />
                 )}
               </div>
-            ))}
+              );
+            })}
           </form>
         </div>
 
@@ -396,7 +406,7 @@ export default function RoleActivationModal({ role, isOpen, onClose, onSuccess }
         <div className="pt-4 border-t border-surface-variant flex items-center justify-end gap-3 shrink-0">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="min-h-[44px] px-4 rounded text-xs font-mono uppercase tracking-wider text-text-secondary hover:text-on-surface hover:bg-surface transition"
             disabled={loading}
           >
@@ -406,12 +416,13 @@ export default function RoleActivationModal({ role, isOpen, onClose, onSuccess }
             type="submit"
             form="role-activation-form"
             disabled={loading || !!successMsg}
-            className="min-h-[44px] px-6 rounded bg-gold-accent hover:bg-gold-bright text-black font-working-title font-bold text-sm uppercase tracking-wider transition disabled:opacity-50 flex items-center gap-2"
+            className="min-h-[44px] px-6 rounded bg-gold-accent hover:bg-gold-bright text-background font-working-title font-bold text-sm uppercase tracking-wider transition disabled:opacity-50 flex items-center gap-2"
           >
             {loading ? "Activating…" : successMsg ? "Activated" : `Activate ${config.title} →`}
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

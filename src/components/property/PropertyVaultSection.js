@@ -1,4 +1,5 @@
 import dynamic from "next/dynamic";
+import { chapterPanelProps } from "./usePropertyChapters";
 
 const SpatialVaultWidget = dynamic(() => import("@/components/property/SpatialVaultWidget"), { ssr: false });
 
@@ -8,7 +9,7 @@ export default function PropertyVaultSection({
   intelSourceLabel,
 }) {
   return (
-    <div className={`chapter-panel ${activeTab === "vault" ? "active" : ""}`} id="panel-vault">
+    <div {...chapterPanelProps("vault", activeTab)}>
       <div className="panel-content" style={{ maxWidth: "100%" }} tabIndex={0} aria-label="Scrollable Spatial Vault content">
         <div style={{ marginBottom: "32px" }}>
           <div style={{ fontFamily: "var(--font-mono)", fontSize: "12px", color: "var(--accent)", letterSpacing: "0.12em", textTransform: "uppercase", marginBottom: "6px" }}>

@@ -42,6 +42,19 @@ describe("public nested property route resolution", () => {
     await expect(loadPublicProperty("one-ecom-center")).resolves.toBe(property);
   });
 
+  it.each(["directory-home-fixture", "directory-unit-fixture"])("keeps %s behind both E2E flags", (slug) => {
+    for (const [e2eFlag, publicE2eFlag] of [["0", "0"], ["0", "1"], ["1", "0"]]) {
+      expect(resolveE2ePublicProperty(slug, { e2eFlag, publicE2eFlag })).toBeNull();
+    }
+    const fixture = resolveE2ePublicProperty(slug, { e2eFlag: "1", publicE2eFlag: "1" });
+    if (slug === "directory-home-fixture") {
+      expect(fixture).toMatchObject({ spaceCategory: "Residential", units_inventory: [] });
+    } else {
+      expect(resolvePublicChildSpace(fixture, "west")).toMatchObject({ name: "West Wing" });
+    }
+    expect(resolvePublicChildSpace(fixture, "missing")).toBeNull();
+  });
+
   it("exposes LR-02 route fixtures only when both explicit E2E flags are enabled", () => {
     expect(resolveE2ePublicProperty("lr02-property", {
       e2eFlag: "1",

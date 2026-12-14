@@ -1,7 +1,8 @@
 import UnitMasterPage from "@/components/property/UnitMasterPage";
 import { notFound } from "next/navigation";
 
-import { loadPublicProperty, resolvePublicChildSpace } from "@/lib/publicPropertyRouteData";
+import { loadPublicProperty, PublicCmsUnavailableError, resolvePublicChildSpace } from "@/lib/publicPropertyRouteData";
+import PublicRegistryUnavailable from "@/components/property/PublicRegistryUnavailable";
 import { stripPremiumFields } from "@/lib/premiumFields";
 import { siteUrl } from "@/lib/siteUrl";
 import { childSpaceDisplayName, getPropertyHierarchy } from "@/lib/propertyHierarchy";
@@ -26,7 +27,18 @@ import { childSpaceDisplayName, getPropertyHierarchy } from "@/lib/propertyHiera
 // ═══════════════════════════════════════════════════════════════
 export async function generateMetadata({ params }) {
   const resolvedParams = await params;
-  const match = await loadPublicProperty(resolvedParams.id);
+  let match;
+  try {
+    match = await loadPublicProperty(resolvedParams.id);
+  } catch (err) {
+    if (err instanceof PublicCmsUnavailableError) {
+      return {
+        title: `Space Registry Refreshing · ${resolvedParams.id} | ScoutIt`,
+        robots: { index: false, follow: false },
+      };
+    }
+    throw err;
+  }
   if (!match) notFound();
   const unit = resolvePublicChildSpace(match, resolvedParams.unitId);
   if (!unit) notFound();
@@ -98,7 +110,21 @@ export async function generateMetadata({ params }) {
 // reaches the client — same guard as /property and /hubs/[slug] (§45).
 export default async function UnitRoute({ params }) {
   const resolvedParams = await params;
-  const match = await loadPublicProperty(resolvedParams.id);
+  let match;
+  try {
+    match = await loadPublicProperty(resolvedParams.id);
+  } catch (err) {
+    if (err instanceof PublicCmsUnavailableError) {
+      return (
+        <PublicRegistryUnavailable
+          retryHref={`/property/${encodeURIComponent(resolvedParams.id)}/unit/${encodeURIComponent(resolvedParams.unitId)}`}
+          description="Our connection to the public property registry is temporarily updating. Please refresh to load this space."
+          ctaLabel="Reload Space"
+        />
+      );
+    }
+    throw err;
+  }
   if (!match || !resolvePublicChildSpace(match, resolvedParams.unitId)) notFound();
   const initialProperty = stripPremiumFields(match, "starry");
 

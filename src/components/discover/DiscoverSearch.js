@@ -4,9 +4,19 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Search, X, MapPin, ArrowRight } from "lucide-react";
+import dynamic from "next/dynamic";
 
-import SpatialIntelMap from "@/components/intel/SpatialIntelMap";
+import InViewport from "@/components/ui/InViewport";
 import SampleIntelDisclosure from "@/components/intel/SampleIntelDisclosure";
+
+const SpatialIntelMap = dynamic(() => import("@/components/intel/SpatialIntelMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="dsc-map-loading" style={{ minHeight: 430 }} role="status">
+      Loading interactive map...
+    </div>
+  ),
+});
 import { distanceKm, formatDistance } from "@/lib/geo";
 import {
   ARTICLES,
@@ -15,7 +25,7 @@ import {
   getTerritories,
 } from "@/data/mock/mockArticles";
 import "./discover-search.css";
-import { loadPublicCatalog } from "@/lib/cms/publicCatalog";
+import { formatCatalogErrorMessage, loadPublicCatalog } from "@/lib/cms/publicCatalog";
 
 /*
  * DISCOVER — the search engine.
@@ -57,7 +67,11 @@ function normalizeArticle(raw) {
   };
 }
 
-export default function DiscoverSearch({ spacesHref = "/property" }) {
+export default function DiscoverSearch({
+  spacesHref = "/property",
+  suppressCatalogAlert = false,
+  externalRetryCount = 0,
+}) {
   const searchParams = useSearchParams();
   const initialQuery = searchParams ? (searchParams.get("search") || searchParams.get("q") || "") : "";
   const [query, setQuery] = useState(initialQuery);
@@ -74,6 +88,8 @@ export default function DiscoverSearch({ spacesHref = "/property" }) {
   const [selectedCity, setSelectedCity] = useState(null);
   const [radar, setRadar] = useState(null);
   const [liveArticles, setLiveArticles] = useState([]);
+  const [liveCatalogError, setLiveCatalogError] = useState("");
+  const [catalogRetryCount, setCatalogRetryCount] = useState(0);
   const [showFilters, setShowFilters] = useState(false);
 
   /* Merge the tagged local set with anything live, de-duped by slug.
@@ -85,15 +101,21 @@ export default function DiscoverSearch({ spacesHref = "/property" }) {
       try {
         const data = await loadPublicCatalog();
         const rows = (data.intel || []).map(normalizeArticle).filter(Boolean);
-        if (!cancelled) setLiveArticles(rows);
-      } catch {
-        // Offline or no credentials: the tagged local set stands alone.
+        if (!cancelled) {
+          setLiveArticles(rows);
+          setLiveCatalogError("");
+        }
+      } catch (err) {
+        // Offline or rate-limited: keep sample set and surface truthful retry state.
+        if (!cancelled) {
+          setLiveCatalogError(formatCatalogErrorMessage(err));
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [catalogRetryCount, externalRetryCount]);
 
   const articles = useMemo(() => {
     const bySlug = new Map();
@@ -199,6 +221,22 @@ export default function DiscoverSearch({ spacesHref = "/property" }) {
         </button>
       </div>
 
+      {!suppressCatalogAlert && liveCatalogError ? (
+        <div className="dsc-catalog-alert" role="alert">
+          <span>{liveCatalogError} Sample briefings remain searchable below.</span>
+          <button
+            type="button"
+            className="dsc-catalog-retry"
+            onClick={() => {
+              setLiveCatalogError("");
+              setCatalogRetryCount((c) => c + 1);
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
+
       {/* ── Refinements. Deliberately collapsed by default: filters are
              refinements, never a gate you must pass through. ── */}
       {showFilters ? (
@@ -259,21 +297,31 @@ export default function DiscoverSearch({ spacesHref = "/property" }) {
       {/* ── Map + results, side by side on desktop ── */}
       <div className="dsc-body">
         <div className="dsc-map">
-          <SpatialIntelMap
-            articles={articles}
-            mode="search"
-            selectedCity={selectedCity}
-            onSelectCity={setSelectedCity}
-            radiusKm={radar ? radar.radiusKm : null}
-            center={radar}
-            onRadarChange={(next) =>
-              setRadar((r) => ({
-                radiusKm: r ? r.radiusKm : DEFAULT_RADIUS,
-                ...next,
-              }))
+          <InViewport
+            style={{ minHeight: 430 }}
+            rootMargin="250px"
+            fallback={
+              <div className="dsc-map-loading" style={{ minHeight: 430 }} role="status">
+                Loading interactive map...
+              </div>
             }
-            height={430}
-          />
+          >
+            <SpatialIntelMap
+              articles={articles}
+              mode="search"
+              selectedCity={selectedCity}
+              onSelectCity={setSelectedCity}
+              radiusKm={radar ? radar.radiusKm : null}
+              center={radar}
+              onRadarChange={(next) =>
+                setRadar((r) => ({
+                  radiusKm: r ? r.radiusKm : DEFAULT_RADIUS,
+                  ...next,
+                }))
+              }
+              height={430}
+            />
+          </InViewport>
 
           {radar ? (
             <div className="dsc-radar">

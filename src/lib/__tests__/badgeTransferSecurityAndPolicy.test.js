@@ -420,8 +420,8 @@ describe("Badge Transfer Security & Statutory Terms Integrity", () => {
         .update(termsContent + privacyContent)
         .digest("hex");
 
-      expect(CURRENT_TERMS_VERSION).toBe("pilot-2026-11-09");
-      expect(CURRENT_TERMS_EFFECTIVE_DATE).toBe("November 9, 2026");
+      expect(CURRENT_TERMS_VERSION).toBe("pilot-2026-12-14");
+      expect(CURRENT_TERMS_EFFECTIVE_DATE).toBe("December 14, 2026");
       expect(CURRENT_TERMS_SNAPSHOT_HASH).toBe(computedHash);
     });
   });

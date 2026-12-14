@@ -22,8 +22,11 @@ export const metadata = {
 
 export default async function ContactPage({ searchParams }) {
   const params = await searchParams;
-  const initialTopic = params?.topic || params?.type || "general";
-  const initialVertical = typeof params?.vertical === "string" ? params.vertical : "";
+  const rawTopic = Array.isArray(params?.topic) ? params.topic[0] : params?.topic;
+  const rawType = Array.isArray(params?.type) ? params.type[0] : params?.type;
+  const initialTopic = rawTopic || rawType || "general";
+  const rawVertical = Array.isArray(params?.vertical) ? params.vertical[0] : params?.vertical;
+  const initialVertical = typeof rawVertical === "string" ? rawVertical : "";
 
   const isSupport = initialTopic === "support" || initialTopic === "vip_support";
   const isEnterprise = initialTopic === "enterprise";

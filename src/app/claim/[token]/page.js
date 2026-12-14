@@ -3,6 +3,11 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
 
+export const metadata = {
+  title: "Claim Invitation | ScoutIt",
+  robots: { index: false, follow: false },
+};
+
 async function resolveClaimDraftByToken(token) {
   if (!token || !supabaseAdmin) return null;
   try {
@@ -83,11 +88,11 @@ export default async function ClaimPropertyTokenPage({ params }) {
                 return (
                   <Link
                     href={claimHref}
-                    className="px-5 py-3 rounded-lg text-xs uppercase tracking-widest font-semibold"
+                    className="inline-flex min-h-[44px] items-center px-5 py-3 rounded-lg text-xs uppercase tracking-widest font-semibold"
                     style={{
                       fontFamily: "var(--font-mono)",
-                      background: "var(--accent-bright)",
-                      color: "var(--bg)",
+                      background: "var(--accent-fill)",
+                      color: "var(--on-accent)",
                     }}
                   >
                     Verify &amp; Claim Property
@@ -96,7 +101,7 @@ export default async function ClaimPropertyTokenPage({ params }) {
               })()}
               <Link
                 href="/property"
-                className="px-5 py-3 rounded-lg text-xs uppercase tracking-widest"
+                className="inline-flex min-h-[44px] items-center px-5 py-3 rounded-lg text-xs uppercase tracking-widest"
                 style={{
                   fontFamily: "var(--font-mono)",
                   border: "1px solid var(--accent-muted)",
@@ -122,18 +127,18 @@ export default async function ClaimPropertyTokenPage({ params }) {
             <div className="flex flex-wrap gap-3">
               <Link
                 href="/dashboard"
-                className="px-5 py-3 rounded-lg text-xs uppercase tracking-widest font-semibold"
+                className="inline-flex min-h-[44px] items-center px-5 py-3 rounded-lg text-xs uppercase tracking-widest font-semibold"
                 style={{
                   fontFamily: "var(--font-mono)",
-                  background: "var(--accent-bright)",
-                  color: "var(--bg)",
+                  background: "var(--accent-fill)",
+                  color: "var(--on-accent)",
                 }}
               >
                 Open Owner Dashboard
               </Link>
               <Link
                 href="/property"
-                className="px-5 py-3 rounded-lg text-xs uppercase tracking-widest"
+                className="inline-flex min-h-[44px] items-center px-5 py-3 rounded-lg text-xs uppercase tracking-widest"
                 style={{
                   fontFamily: "var(--font-mono)",
                   border: "1px solid var(--accent-muted)",

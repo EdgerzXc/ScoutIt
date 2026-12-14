@@ -137,7 +137,7 @@ export default function TrustBadge({
         transformOrigin: `${coords.originX}% ${coords.top != null ? "top" : "bottom"}`,
         zIndex: 99999,
       }}
-      className="fixed block p-3 bg-surface/95 backdrop-blur-xl border border-white/10 rounded-lg shadow-2xl text-left pointer-events-auto motion-safe:animate-[badgePopIn_150ms_cubic-bezier(0.23,1,0.32,1)] trust-lens"
+      className="fixed block p-3 bg-surface/95 backdrop-blur-xl border border-surface-variant rounded-lg shadow-2xl text-left pointer-events-auto motion-safe:animate-[badgePopIn_150ms_cubic-bezier(0.23,1,0.32,1)] trust-lens"
       onPointerEnter={cancelHide}
       onPointerLeave={(e) => {
         if (e.pointerType === "mouse" && !isPinnedRef.current) {
@@ -159,7 +159,7 @@ export default function TrustBadge({
       <span className="block font-sans text-[12px] text-text-secondary leading-relaxed mb-2">
         {badge.description}
       </span>
-      <span className="block bg-black/30 p-1.5 rounded border border-white/[0.04]">
+      <span className="block bg-surface-alt p-1.5 rounded border border-surface-variant">
         <span className="block font-mono text-[12px] uppercase tracking-widest text-muted mb-0.5">
           Verification Proof
         </span>

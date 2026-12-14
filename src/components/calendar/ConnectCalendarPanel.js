@@ -47,8 +47,8 @@ export default function ConnectCalendarPanel({ userId, addToast }) {
     const connected = params.get("calendar_connected");
     const error = params.get("calendar_error");
     if (!connected && !error) return;
-    if (connected) addToast?.("Google Calendar connected", "✅");
-    if (error) addToast?.(ERROR_COPY[error] || "Calendar connection failed.", "❌");
+    if (connected) addToast?.("Google Calendar connected", "✓");
+    if (error) addToast?.(ERROR_COPY[error] || "Calendar connection failed.", "!");
     params.delete("calendar_connected");
     params.delete("calendar_error");
     const qs = params.toString();
@@ -64,13 +64,13 @@ export default function ConnectCalendarPanel({ userId, addToast }) {
         return;
       }
       // 200 but no url — surface it instead of hanging on "Connecting…".
-      addToast?.("Couldn't start Google connect (no redirect returned). Try again.", "❌");
+      addToast?.("Couldn't start Google connect (no redirect returned). Try again.", "!");
     } catch (e) {
       // Most likely an expired sign-in session (401) — tell the user plainly.
       const msg = /unauthor/i.test(e?.message || "")
         ? "Your sign-in expired: please refresh and log in again, then reconnect."
         : sanitizeError(e, "Couldn't start Google connect.");
-      addToast?.(msg, "❌");
+      addToast?.(msg, "!");
     } finally {
       setBusy(false);
     }
@@ -85,11 +85,11 @@ export default function ConnectCalendarPanel({ userId, addToast }) {
         changed > 0
           ? `Synced: ${res.created || 0} new, ${res.updated || 0} updated, ${res.deleted || 0} removed`
           : "Already up to date",
-        "🔄"
+        "✓"
       );
       window.dispatchEvent(new Event("calendar:refresh"));
     } catch (e) {
-      addToast?.(sanitizeError(e, "Sync failed."), "❌");
+      addToast?.(sanitizeError(e, "Sync failed."), "!");
     } finally {
       setBusy(false);
     }
@@ -100,9 +100,9 @@ export default function ConnectCalendarPanel({ userId, addToast }) {
     try {
       await crmFetch("/api/oauth/google/disconnect", { method: "POST", mockUserId: userId });
       setGoogle(null);
-      addToast?.("Google Calendar disconnected", "🔌");
+      addToast?.("Google Calendar disconnected", "✓");
     } catch {
-      addToast?.("Couldn't disconnect.", "❌");
+      addToast?.("Couldn't disconnect.", "!");
     } finally {
       setBusy(false);
     }
@@ -119,12 +119,12 @@ export default function ConnectCalendarPanel({ userId, addToast }) {
 
       <div className="flex flex-col md:flex-row gap-3">
         {/* Google — real connect / sync / disconnect */}
-        <div className="flex-1 bg-black/40 border border-white/5 rounded p-3 flex items-center justify-between gap-3">
+        <div className="flex-1 bg-surface-alt/70 border border-surface-variant rounded p-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded bg-white text-black flex items-center justify-center font-bold text-xs shrink-0">G</div>
+            <div className="w-8 h-8 rounded bg-surface border border-surface-variant text-on-surface flex items-center justify-center font-bold text-xs shrink-0">G</div>
             <div className="min-w-0">
               <div className="text-sm text-on-surface font-medium">Google Calendar</div>
-              <div className={`text-[12px] truncate ${google ? "text-emerald-400" : "text-text-muted"}`}>
+              <div className={`text-[12px] truncate ${google ? "text-success" : "text-text-muted"}`}>
                 {loading
                   ? "Checking…"
                   : google
@@ -166,15 +166,15 @@ export default function ConnectCalendarPanel({ userId, addToast }) {
         </div>
 
         {/* Calendly — visible but not yet available (API needs a paid plan) */}
-        <div className="flex-1 bg-black/40 border border-white/5 rounded p-3 flex items-center justify-between gap-3">
+        <div className="flex-1 bg-surface-alt/70 border border-surface-variant rounded p-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded bg-blue-600 text-white flex items-center justify-center font-bold text-[12px] shrink-0">Cal</div>
+            <div className="w-8 h-8 rounded bg-gold-accent/15 border border-gold-accent/35 text-gold-accent flex items-center justify-center font-bold text-[12px] shrink-0">Cal</div>
             <div className="min-w-0">
               <div className="text-sm text-on-surface font-medium">Calendly</div>
               <div className="text-[12px] text-text-muted truncate">Coming soon · needs a Calendly paid plan</div>
             </div>
           </div>
-          <span className="text-[12px] uppercase tracking-widest font-mono text-text-muted border border-white/10 rounded px-2 py-1 shrink-0">
+          <span className="text-[12px] uppercase tracking-widest font-mono text-text-muted border border-surface-variant rounded px-2 py-1 shrink-0">
             Soon
           </span>
         </div>

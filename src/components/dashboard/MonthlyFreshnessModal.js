@@ -77,12 +77,24 @@ export default function MonthlyFreshnessModal({ expectedOwnerId, onOpenEditor })
     }
   }, [expectedOwnerId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    setItems([]);
+    setOpen(false);
+    setBusy(false);
+    setError(null);
+    setSelected(new Set());
+    setDone(null);
+    setReviewRequired(false);
+    load();
+  }, [expectedOwnerId, load]);
 
   const dismiss = useCallback(() => {
-    try { window.localStorage.setItem(dismissKey(expectedOwnerId), "1"); } catch { /* private mode */ }
+    if (busy) return;
+    if (!done) {
+      try { window.localStorage.setItem(dismissKey(expectedOwnerId), "1"); } catch { /* private mode */ }
+    }
     setOpen(false);
-  }, [expectedOwnerId]);
+  }, [busy, done, expectedOwnerId]);
 
   const toggle = (id) => {
     setSelected((prev) => {
@@ -337,7 +349,7 @@ export default function MonthlyFreshnessModal({ expectedOwnerId, onOpenEditor })
             {done.warnings.map(warning => <div key={warning} className="mf-warn" role="status">{warning}</div>)}
             {done.reservationPending && <div className="mf-warn">Staff review is required before another listing change.</div>}
             <div className="mf-actions">
-              <button ref={doneButtonRef} className="mf-btn mf-btn--gold" onClick={() => setOpen(false)}>Done</button>
+              <button type="button" ref={doneButtonRef} className="mf-btn mf-btn--gold" onClick={() => setOpen(false)}>Done</button>
             </div>
           </>
         ) : (

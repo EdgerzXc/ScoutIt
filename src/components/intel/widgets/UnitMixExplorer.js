@@ -39,7 +39,7 @@ export default function UnitMixExplorer({
         </div>
 
         {totalUnits ? (
-          <span className="font-mono text-[12px] text-text-secondary bg-black/40 border border-surface-variant px-2.5 py-1 rounded shrink-0">
+          <span className="font-mono text-[12px] text-text-secondary bg-surface border border-surface-variant px-2.5 py-1 rounded shrink-0">
             TOTAL UNITS: <strong className="text-text-primary">{totalUnits}</strong>
           </span>
         ) : null}
@@ -67,7 +67,7 @@ export default function UnitMixExplorer({
       </div>
 
       {/* Selected Unit Details Card */}
-      <div className="rounded-lg bg-black/40 border border-surface-variant p-4 sm:p-5" role="tabpanel" aria-label="Selected Unit Spec">
+      <div className="rounded-lg bg-surface border border-surface-variant p-4 sm:p-5" role="tabpanel" aria-label="Selected Unit Spec">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-surface-variant/60 pb-4 mb-4">
           <div>
             <span className="font-mono text-[12px] text-gold-accent uppercase tracking-widest block mb-0.5">

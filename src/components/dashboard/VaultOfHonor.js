@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
+import { useModalDialog } from "@/components/ui/useModalDialog";
 import { Lock, ArrowRightLeft, ShieldCheck, Sparkles, X, AlertCircle, CheckCircle2 } from "lucide-react";
 import { BADGE_REGISTRY } from "@/lib/badges";
 import { formatCharterSeatLabel, PIONEER_PERKS } from "@/lib/BadgeEngine";
@@ -28,6 +30,11 @@ export default function VaultOfHonor() {
   const [statement, setStatement] = useState("");
   const [applySubmitting, setApplySubmitting] = useState(false);
   const [applyFeedback, setApplyFeedback] = useState(null);
+  const [mounted, setMounted] = useState(false);
+  const transferModalRef = useRef(null);
+  const applyModalRef = useRef(null);
+
+  useEffect(() => { setMounted(true); }, []);
 
   const loadBadges = useCallback(async () => {
     setIsLoading(true);
@@ -74,12 +81,13 @@ export default function VaultOfHonor() {
     setTransferFeedback(null);
   };
 
-  const handleCloseTransfer = () => {
+  const handleCloseTransfer = useCallback(() => {
+    if (transferSubmitting) return;
     setTransferTarget(null);
     setRecipientInput("");
     setTransferConfirmed(false);
     setTransferFeedback(null);
-  };
+  }, [transferSubmitting]);
 
   const handleExecuteTransfer = async (e) => {
     e.preventDefault();
@@ -145,14 +153,18 @@ export default function VaultOfHonor() {
     setApplyFeedback(null);
   };
 
-  const handleCloseApply = () => {
+  const handleCloseApply = useCallback(() => {
+    if (applySubmitting) return;
     setApplyModalBadge(null);
     setApplicantName("");
     setApplicantOrg("");
     setProofReference("");
     setStatement("");
     setApplyFeedback(null);
-  };
+  }, [applySubmitting]);
+
+  useModalDialog(transferModalRef, { active: Boolean(transferTarget), onClose: handleCloseTransfer });
+  useModalDialog(applyModalRef, { active: Boolean(applyModalBadge), onClose: handleCloseApply });
 
   const handleExecuteApply = async (e) => {
     e.preventDefault();
@@ -419,13 +431,24 @@ export default function VaultOfHonor() {
       )}
 
       {/* TRANSFER CHARTER MODAL */}
-      {transferTarget && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]">
-          <div className="relative w-full max-w-lg bg-surface border border-accent-muted rounded-2xl p-6 shadow-2xl text-left">
+      {transferTarget && mounted && createPortal(
+        <div
+          className="fixed inset-0 z-[1100] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]"
+          style={{ backgroundColor: "var(--modal-scrim)" }}
+          onClick={(e) => { if (e.target === e.currentTarget) handleCloseTransfer(); }}
+        >
+          <div
+            ref={transferModalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="vault-transfer-title"
+            className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-surface border border-accent-muted rounded-2xl p-6 shadow-2xl text-left"
+          >
             <button
               type="button"
               onClick={handleCloseTransfer}
-              className="absolute top-4 right-4 p-2 text-text-muted hover:text-text-primary rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+              disabled={transferSubmitting}
+              className="absolute top-4 right-4 p-2 text-text-muted hover:text-text-primary rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center disabled:opacity-40"
               aria-label="Close transfer modal"
             >
               <X size={18} />
@@ -436,7 +459,7 @@ export default function VaultOfHonor() {
               <span>Permanent Charter Transfer</span>
             </div>
 
-            <h3 className="font-headline-editorial text-xl text-text-primary mb-2">
+            <h3 id="vault-transfer-title" className="font-headline-editorial text-xl text-text-primary mb-2">
               Transfer {transferTarget.badge.name}
             </h3>
 
@@ -455,10 +478,11 @@ export default function VaultOfHonor() {
 
             {transferFeedback && (
               <div
+                role={transferFeedback.type === "error" ? "alert" : "status"}
                 className={`p-3 rounded-lg text-xs font-mono mb-4 flex items-center gap-2 ${
                   transferFeedback.type === "success"
-                    ? "border border-green-500/40 bg-green-950/20 text-green-300"
-                    : "border border-red-500/40 bg-red-950/20 text-red-300"
+                    ? "border border-success/40 bg-success/10 text-success"
+                    : "border border-error/40 bg-error/10 text-error"
                 }`}
               >
                 {transferFeedback.type === "success" ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
@@ -513,17 +537,29 @@ export default function VaultOfHonor() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* APPLY FOR CHARTER DOSSIER MODAL */}
-      {applyModalBadge && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]">
-          <div className="relative w-full max-w-lg bg-surface border border-accent-muted rounded-2xl p-6 shadow-2xl text-left">
+      {applyModalBadge && mounted && createPortal(
+        <div
+          className="fixed inset-0 z-[1100] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]"
+          style={{ backgroundColor: "var(--modal-scrim)" }}
+          onClick={(e) => { if (e.target === e.currentTarget) handleCloseApply(); }}
+        >
+          <div
+            ref={applyModalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="vault-apply-title"
+            className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-surface border border-accent-muted rounded-2xl p-6 shadow-2xl text-left"
+          >
             <button
               type="button"
               onClick={handleCloseApply}
-              className="absolute top-4 right-4 p-2 text-text-muted hover:text-text-primary rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+              disabled={applySubmitting}
+              className="absolute top-4 right-4 p-2 text-text-muted hover:text-text-primary rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center disabled:opacity-40"
               aria-label="Close application modal"
             >
               <X size={18} />
@@ -534,7 +570,7 @@ export default function VaultOfHonor() {
               <span>Charter Candidate Dossier</span>
             </div>
 
-            <h3 className="font-headline-editorial text-xl text-text-primary mb-1">
+            <h3 id="vault-apply-title" className="font-headline-editorial text-xl text-text-primary mb-1">
               Apply for {applyModalBadge.name}
             </h3>
 
@@ -545,10 +581,11 @@ export default function VaultOfHonor() {
 
             {applyFeedback && (
               <div
+                role={applyFeedback.type === "error" ? "alert" : "status"}
                 className={`p-3 rounded-lg text-xs font-mono mb-4 flex items-center gap-2 ${
                   applyFeedback.type === "success"
-                    ? "border border-green-500/40 bg-green-950/20 text-green-300"
-                    : "border border-red-500/40 bg-red-950/20 text-red-300"
+                    ? "border border-success/40 bg-success/10 text-success"
+                    : "border border-error/40 bg-error/10 text-error"
                 }`}
               >
                 {applyFeedback.type === "success" ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
@@ -630,7 +667,8 @@ export default function VaultOfHonor() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

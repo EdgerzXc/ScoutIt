@@ -149,14 +149,14 @@ export default function ProjectManagementPanel({ properties = [] }) {
     return (
       <div className="flex flex-col gap-6 animate-slide-up-fade pb-12">
         <div>
-          <h2 className="text-2xl font-light tracking-wide text-white mb-1">Project Tracker & Feed</h2>
+          <h2 className="text-2xl font-light tracking-wide text-on-surface mb-1">Project Tracker & Feed</h2>
           <p className="text-sm text-text-secondary max-w-xl">
             Monitor construction milestones and daily on-the-ground updates from your team.
           </p>
         </div>
         <GlassPanel className="p-8 md:p-12 flex flex-col items-center justify-center text-center gap-3 break-words">
           <Building2 size={36} className="text-gold-accent/60 mb-1" />
-          <h3 className="text-white font-medium">No projects yet</h3>
+          <h3 className="text-on-surface font-medium">No projects yet</h3>
           <p className="text-sm text-text-secondary max-w-sm">
             Add a property to your portfolio and it becomes a project you can track here: milestones, team updates, and briefings in one feed.
           </p>
@@ -170,7 +170,7 @@ export default function ProjectManagementPanel({ properties = [] }) {
       {/* Header & Estate Selector */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-light tracking-wide text-white mb-1">Project Tracker & Feed</h2>
+          <h2 className="text-2xl font-light tracking-wide text-on-surface mb-1">Project Tracker & Feed</h2>
           <p className="text-sm text-text-secondary max-w-xl">
             Monitor construction milestones and track daily on-the-ground updates from your team.
           </p>
@@ -180,7 +180,7 @@ export default function ProjectManagementPanel({ properties = [] }) {
           <select
             value={activeEstate || ""}
             onChange={(e) => setActiveEstate(e.target.value)}
-            className="w-full min-h-11 bg-surface-alt border border-white/10 rounded-lg px-4 py-2 text-white outline-none focus:border-gold-accent transition truncate"
+            className="w-full min-h-11 bg-surface-alt border border-surface-variant rounded-lg px-4 py-2 text-base md:text-sm text-on-surface outline-none focus:border-gold-accent transition truncate"
           >
             {estates.map(est => (
               <option key={est.id} value={est.id}>{est.title}</option>
@@ -191,9 +191,9 @@ export default function ProjectManagementPanel({ properties = [] }) {
 
       {/* Milestone Tracker — illustrative until real milestone data exists */}
       <GlassPanel className="p-6">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between mb-6 border-b border-white/10 pb-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between mb-6 border-b border-surface-variant pb-4">
           <div>
-            <h3 className="text-lg font-medium text-white flex flex-wrap items-center gap-2">
+            <h3 className="text-lg font-medium text-on-surface flex flex-wrap items-center gap-2">
               Project Milestones
               <span className="text-[12px] font-mono uppercase tracking-widest text-gold-accent border border-gold-accent/30 bg-gold-accent/10 rounded px-1.5 py-0.5">
                 {savedCustomMilestones && !overridePresetId ? "Saved dossier" : "Preset template"}
@@ -201,7 +201,7 @@ export default function ProjectManagementPanel({ properties = [] }) {
             </h3>
             <span className="text-xs text-text-secondary font-mono mt-1 block">
               {savedCustomMilestones && !overridePresetId
-                ? "Showing saved milestones for this estate — select a vertical preset to reset"
+                ? "Showing saved milestones for this estate. Select a vertical preset to reset."
                 : "Milestone tracking connects to your project data at launch"}
             </span>
           </div>
@@ -214,7 +214,7 @@ export default function ProjectManagementPanel({ properties = [] }) {
               id="project-vertical-preset"
               value={selectedPresetId}
               onChange={(e) => handlePresetChange(e.target.value)}
-              className="min-h-11 bg-surface-alt border border-white/10 rounded-lg px-3 py-2 text-xs font-mono text-white outline-none focus:border-gold-accent transition"
+              className="min-h-11 bg-surface-alt border border-surface-variant rounded-lg px-3 py-2 text-base md:text-sm font-mono text-on-surface outline-none focus:border-gold-accent transition"
             >
               {VERTICAL_PRESETS.map((preset) => (
                 <option key={preset.id} value={preset.id}>
@@ -240,7 +240,7 @@ export default function ProjectManagementPanel({ properties = [] }) {
         <div className="-mx-6 px-6 overflow-x-auto scrollbar-none md:mx-0 md:px-0 md:overflow-x-visible" style={{ scrollbarWidth: "none" }}>
           <div className="relative pt-4 pb-8 min-w-[560px] md:min-w-0">
             {/* Progress Bar Background */}
-            <div className="absolute top-8 left-0 w-full h-1 bg-white/10 rounded-full"></div>
+            <div className="absolute top-8 left-0 w-full h-1 bg-surface-variant rounded-full"></div>
             {/* Active Progress Bar */}
             <div
               className="absolute top-8 left-0 h-1 bg-gold-accent rounded-full shadow-[0_0_10px_rgba(var(--accent-rgb),0.5)] transition-all duration-300"
@@ -249,14 +249,14 @@ export default function ProjectManagementPanel({ properties = [] }) {
 
             <div className="relative flex justify-between">
               {activeMilestones.map((milestone) => (
-              <div key={milestone.id} className="flex flex-col items-center gap-3 w-24 relative -ml-12 first:ml-0 last:-mr-12">
+              <div key={milestone.id} className="flex flex-col items-center gap-3 flex-1 min-w-0 px-1 relative">
                 <div className={`w-4 h-4 rounded-full z-10 border-2 ${
                   milestone.status === 'completed' ? 'bg-gold-accent border-gold-accent shadow-[0_0_8px_rgba(var(--accent-rgb),0.8)]' : 
-                  milestone.status === 'in-progress' ? 'bg-black border-gold-accent shadow-[0_0_8px_rgba(var(--accent-rgb),0.8)]' :
-                  'bg-black border-white/20'
+                  milestone.status === 'in-progress' ? 'bg-surface border-gold-accent shadow-[0_0_8px_rgba(var(--accent-rgb),0.8)]' :
+                  'bg-surface border-surface-variant'
                 }`}></div>
                 <div className="text-center">
-                  <div className={`text-xs font-medium ${milestone.status === 'pending' ? 'text-text-secondary' : 'text-white'}`}>
+                  <div className={`text-xs font-medium ${milestone.status === 'pending' ? 'text-text-secondary' : 'text-on-surface'}`}>
                     {milestone.label}
                   </div>
                   {milestone.status === 'in-progress' && (
@@ -275,22 +275,22 @@ export default function ProjectManagementPanel({ properties = [] }) {
         {/* Left Col: The Daily Feed */}
         <div className="lg:col-span-2 flex flex-col gap-6">
           <GlassPanel className="p-0 overflow-hidden">
-            <div className="p-6 border-b border-white/10 flex items-center justify-between">
-              <h3 className="text-lg font-medium text-white">Daily Team Updates</h3>
+            <div className="p-6 border-b border-surface-variant flex items-center justify-between">
+              <h3 className="text-lg font-medium text-on-surface">Daily Team Updates</h3>
               <button
                 type="button"
                 disabled
-                title="Daily team updates open in Phase 2"
+                title="Daily team updates open at enterprise launch"
                 className="min-h-11 border border-gold-accent/40 bg-gold-accent/10 text-gold-accent px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-60 disabled:cursor-not-allowed transition"
               >
-                + Post Update · Phase 2
+                + Post Update · Coming Soon
               </button>
             </div>
             <div className="flex flex-col items-center justify-center text-center py-14 px-6 gap-3">
-              <div className="w-12 h-12 rounded-full border border-white/10 bg-white/[0.02] flex items-center justify-center text-gold-accent">
+              <div className="w-12 h-12 rounded-full border border-surface-variant bg-surface-alt flex items-center justify-center text-gold-accent">
                 <ClipboardList size={22} />
               </div>
-              <p className="text-sm text-white font-medium">No updates posted yet</p>
+              <p className="text-sm text-on-surface font-medium">No updates posted yet</p>
               <p className="text-xs text-text-secondary max-w-sm leading-relaxed">
                 When your site managers, marketing, and legal team post daily updates for {currentEstate?.title || "this project"}, they land here as a running feed.
               </p>
@@ -302,7 +302,7 @@ export default function ProjectManagementPanel({ properties = [] }) {
         <div className="flex flex-col gap-6">
           <GlassPanel className="p-0 border border-gold-accent/20 overflow-hidden relative">
             <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-gold-accent to-transparent"></div>
-            <div className="p-6 border-b border-white/10">
+            <div className="p-6 border-b border-surface-variant">
               <div className="flex items-center gap-2 mb-1">
                 <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
                 <h3 className="text-sm font-medium tracking-widest text-gold-accent uppercase">Executive Briefing</h3>
@@ -311,9 +311,9 @@ export default function ProjectManagementPanel({ properties = [] }) {
             </div>
             <div className="p-6 space-y-4">
               <p className="text-sm text-text-secondary leading-relaxed">
-                Once your team posts daily updates for <span className="text-white font-medium">{currentEstate?.title || "this project"}</span>, this console synthesizes them into an executive morning briefing: progress, risks, and momentum in three structured lines.
+                Once your team posts daily updates for <span className="text-on-surface font-medium">{currentEstate?.title || "this project"}</span>, this console synthesizes them into an executive morning briefing: progress, risks, and momentum in three structured lines.
               </p>
-              <div className="text-[12px] font-mono uppercase tracking-widest text-text-secondary border border-white/10 bg-white/[0.02] rounded px-2 py-1.5 inline-block">
+              <div className="text-[12px] font-mono uppercase tracking-widest text-text-secondary border border-surface-variant bg-surface-alt rounded px-2 py-1.5 inline-block">
                 Waiting for first updates
               </div>
             </div>

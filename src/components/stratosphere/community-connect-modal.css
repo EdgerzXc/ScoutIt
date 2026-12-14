@@ -5,13 +5,14 @@
 .ccm-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.78);
+  background: var(--modal-scrim);
   backdrop-filter: blur(8px);
-  z-index: 10000;
+  z-index: 1100;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
   animation: ccmFade 0.15s ease-out;
 }
 
@@ -23,11 +24,12 @@
 .ccm-panel {
   width: 100%;
   max-width: 500px;
-  background: #141414;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  max-height: 90dvh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border-solid);
   border-radius: 6px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.8), 0 0 24px rgba(232, 174, 60, 0.1);
-  overflow: hidden;
+  box-shadow: var(--shadow-xl, 0 16px 40px rgba(var(--bg-rgb), 0.75));
 }
 
 .ccm-header {
@@ -35,8 +37,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 14px 18px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(20, 20, 20, 0.9);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface2);
 }
 
 .ccm-title-wrap {
@@ -54,14 +56,14 @@
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.12em;
-  color: #ffffff;
+  color: var(--text-primary);
   margin: 0;
 }
 
 .ccm-close-btn {
   background: transparent;
   border: none;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--text-secondary);
   cursor: pointer;
   padding: 4px;
   min-height: 44px;
@@ -74,7 +76,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .ccm-close-btn:hover {
-    color: #ffffff;
+    color: var(--text-primary);
   }
 }
 
@@ -90,8 +92,8 @@
 }
 
 .ccm-signal-summary {
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--surface2);
+  border: 1px solid var(--border);
   border-radius: 4px;
   padding: 10px 12px;
 }
@@ -108,7 +110,7 @@
 .ccm-target-title {
   font-size: 12px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--text-primary);
   margin: 0 0 6px 0;
   line-height: 1.4;
 }
@@ -152,12 +154,12 @@
   align-items: flex-start;
   gap: 8px;
   padding: 8px 10px;
-  background: rgba(232, 174, 60, 0.06);
-  border: 1px solid rgba(232, 174, 60, 0.2);
+  background: var(--accent-dim);
+  border: 1px solid var(--accent-border);
   border-radius: 4px;
   font-family: var(--font-mono, monospace);
   font-size: 12px;
-  color: #e5e5e5;
+  color: var(--text-primary);
   line-height: 1.4;
 }
 
@@ -190,16 +192,16 @@
 .ccm-char-count {
   font-family: var(--font-mono, monospace);
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.4);
+  color: var(--text-muted);
 }
 
 /* 16px minimum: iOS zooms the page on focus for anything smaller */
 .ccm-textarea {
   width: 100%;
-  background: rgba(0, 0, 0, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--surface2);
+  border: 1px solid var(--border-solid);
   border-radius: 4px;
-  color: #ffffff;
+  color: var(--text-primary);
   padding: 10px;
   font-size: 16px;
   line-height: 1.5;
@@ -213,9 +215,9 @@
 }
 
 .ccm-error-banner {
-  background: rgba(239, 68, 68, 0.12);
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  color: #f87171;
+  background: var(--red-dim);
+  border: 1px solid color-mix(in srgb, var(--red) 35%, transparent);
+  color: var(--red);
   padding: 8px 12px;
   border-radius: 4px;
   font-size: 12px;
@@ -264,9 +266,10 @@
 }
 
 .ccm-cancel-btn {
+  min-height: 44px;
   background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.6);
+  border: 1px solid var(--border-solid);
+  color: var(--text-secondary);
   padding: 8px 14px;
   border-radius: 4px;
   font-family: var(--font-mono, monospace);
@@ -277,8 +280,8 @@
 
 @media (hover: hover) and (pointer: fine) {
   .ccm-cancel-btn:hover {
-    color: #ffffff;
-    border-color: rgba(255, 255, 255, 0.25);
+    color: var(--text-primary);
+    border-color: var(--accent);
   }
 }
 
@@ -287,12 +290,13 @@
 }
 
 .ccm-primary-btn {
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: var(--accent);
-  border: 1px solid var(--accent-bright);
-  color: #0d0d0d;
+  background: var(--accent-fill);
+  border: 1px solid var(--accent-border);
+  color: var(--on-accent);
   padding: 8px 16px;
   border-radius: 4px;
   font-family: var(--font-mono, monospace);
@@ -305,8 +309,8 @@
 
 @media (hover: hover) and (pointer: fine) {
   .ccm-primary-btn:hover:not(:disabled) {
-    background: var(--accent-bright);
-    box-shadow: 0 0 12px rgba(247, 198, 78, 0.4);
+    background: var(--accent-fill-hover);
+    box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.25);
   }
 }
 
@@ -363,13 +367,13 @@
 }
 
 .ccm-success-icon {
-  color: #10b981;
+  color: var(--green);
 }
 
 .ccm-success-title {
   font-size: 15px;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--text-primary);
   margin: 0;
 }
 

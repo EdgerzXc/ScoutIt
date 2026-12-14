@@ -33,3 +33,14 @@ export function getPublicEditTarget(row) {
   }
   return {binding: {slug: row.canonical_slug, recordId: row.publication_external_record_id}};
 }
+
+export function timestampsMatch(expected, actual) {
+  if (expected == null || actual == null) return false;
+  const left = String(expected).trim();
+  const right = String(actual).trim();
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const leftMs = Date.parse(left);
+  const rightMs = Date.parse(right);
+  return Number.isFinite(leftMs) && Number.isFinite(rightMs) && leftMs === rightMs;
+}

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { isPipelineRole, deckOrderForRole } from "../workspaceDeck";
+import { getHeldRoles, resolveActiveWorkspaceSelection } from "../dashboardModes";
 
 const read = (relPath) => readFileSync(path.resolve(process.cwd(), relPath), "utf8");
 
@@ -44,7 +45,7 @@ describe("A-295 — Buyer/Seeker Workspace Simplification & No-CRM Enforcement",
     expect(dashboardCode).not.toContain("Active Workspace:");
     expect(dashboardCode).not.toContain("Role:</span>");
     // Command bar and drawer must receive mode
-    expect(dashboardCode).toContain("<WorkspaceDeckDrawer active=\"workspace\" badges={{ inbox: unreadInboxCount }} isWizardActive={isWizardActive} mode={mode} />");
+    expect(dashboardCode).toMatch(/<WorkspaceDeckDrawer\s+active="workspace"\s+badges=\{\{ inbox: unreadInboxCount \}\}\s+isWizardActive=\{isWizardActive\}\s+mode=\{mode\}/);
     expect(dashboardCode).toContain("<WorkspaceCommandBar active=\"workspace\" badges={{ inbox: unreadInboxCount }} mode={mode} />");
   });
 
@@ -61,17 +62,33 @@ describe("A-295 — Buyer/Seeker Workspace Simplification & No-CRM Enforcement",
     const crmCode = read("src/app/dashboard/crm/page.js");
     const calendarCode = read("src/app/dashboard/calendar/page.js");
 
-    expect(inboxCode).toContain('mode={isPipelineRole(currentUser?.active_roles) ? "owner" : "buyer"}');
-    expect(crmCode).toContain('mode={viewingAs || "owner"}');
+    expect(inboxCode).toContain('const deckMode = isPipelineRole(getHeldRoles(currentUser)) ? "owner" : "buyer"');
+    expect(inboxCode).toMatch(/<WorkspaceCommandBar active="inbox".*mode=\{deckMode\}/);
+    expect(crmCode).toContain('<WorkspaceCommandBar active="crm" mode={shellMode} heldRoles={heldRoles}');
     expect(calendarCode).toContain("mode={activeMode}");
-    expect(calendarCode).toContain('const activeMode = isPipeline ? "owner" : "buyer";');
+    expect(calendarCode).toContain("resolveActiveWorkspaceSelection");
+    expect(calendarCode).toContain('const activeMode = resolvedMode === "all" && !isPipeline ? "buyer" : resolvedMode;');
   });
 
   it("strictly gates /dashboard/crm doorway preventing buyers from opening pipeline by URL", () => {
     const crmCode = read("src/app/dashboard/crm/page.js");
-    expect(crmCode).toContain("const isPipeline = isPipelineRole(currentUser?.active_roles);");
+    expect(crmCode).toContain("const heldRoles = getHeldRoles(currentUser)");
+    expect(crmCode).toContain("const isPipeline = isPipelineRole(heldRoles);");
     expect(crmCode).toContain("if (!isPipeline)");
     expect(crmCode).toContain("Pipeline Workspace Unavailable");
     expect(crmCode).toContain("href=\"/dashboard\"");
+  });
+
+  it.each([["buyer"], [null]])("ignores a previous broker lens when the profile no longer grants it (%s)", (role) => {
+    const user = { active_roles: role ? [role] : [], tags: ["broker"], primaryMode: "broker", primary_mode: "broker" };
+    expect(isPipelineRole(getHeldRoles(user))).toBe(false);
+    expect(resolveActiveWorkspaceSelection({ user, requestedRole: "broker", persistedRole: "broker" }))
+      .toMatchObject({ mode: "buyer", isAuthorizedRequest: false });
+  });
+
+  it("retains a held broker role even when a multi-role user is viewing the buyer workspace", () => {
+    const user = { active_roles: ["buyer", "Broker"], primaryMode: "buyer" };
+    expect(isPipelineRole(getHeldRoles(user))).toBe(true);
+    expect(resolveActiveWorkspaceSelection({ user, requestedRole: "broker" }).isAuthorizedRequest).toBe(true);
   });
 });

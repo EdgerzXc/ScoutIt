@@ -625,7 +625,7 @@ export default function ManilaTransitMap({ propertyLat, propertyLng, propertyTit
           font-size: 12px;
           letter-spacing: 0.1em;
           text-transform: uppercase;
-          color: var(--accent, #e8ae3c);
+          color: var(--accent);
           margin-bottom: 2px;
         }
         .transit-map-toggle {
@@ -639,19 +639,19 @@ export default function ManilaTransitMap({ propertyLat, propertyLng, propertyTit
           -webkit-appearance: none;
           width: 14px;
           height: 14px;
-          border: 1.5px solid #555;
+          border: 1.5px solid var(--border-solid);
           border-radius: 3px;
-          background: #1a1a1a;
+          background: var(--surface-alt);
           cursor: pointer;
           transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease, filter 0.2s ease;
           flex-shrink: 0;
         }
         .transit-map-toggle input[type="checkbox"]:checked {
-          background: #E8AE3C;
-          border-color: #E8AE3C;
+          background: var(--accent);
+          border-color: var(--accent);
         }
         .transit-map-toggle input[type="checkbox"]:hover {
-          border-color: #E8AE3C;
+          border-color: var(--accent);
         }
         .transit-map-swatch {
           width: 9px;
@@ -662,34 +662,34 @@ export default function ManilaTransitMap({ propertyLat, propertyLng, propertyTit
         .transit-map-toggle-label {
           font-family: var(--font-mono, 'Courier New', monospace);
           font-size: 13px;
-          color: #f0ede8;
+          color: var(--text-primary);
         }
         .transit-map-status {
           position: absolute;
           top: 16px;
           right: 56px;
           z-index: 5;
-          background: rgba(13, 13, 13, 0.85);
+          background: var(--surface);
           backdrop-filter: blur(8px);
-          border: 0.5px solid #262626;
+          border: 0.5px solid var(--border-solid);
           border-radius: 4px;
           padding: 6px 12px;
           font-family: var(--font-mono);
           font-size: 12px;
           letter-spacing: 0.08em;
           text-transform: uppercase;
-          color: #c8c8c8;
+          color: var(--text-secondary);
         }
-        .transit-map-status-error { color: #eb5757; }
+        .transit-map-status-error { color: var(--red); }
 
         .transit-map-nearest {
           position: absolute;
           bottom: 16px;
           left: 16px;
           z-index: 5;
-          background: rgba(13, 13, 13, 0.85);
+          background: var(--surface);
           backdrop-filter: blur(10px);
-          border: 0.5px solid rgba(232, 174, 60, 0.4);
+          border: 0.5px solid var(--accent-muted);
           border-radius: 6px;
           padding: 14px 16px;
           min-width: 200px;
@@ -703,19 +703,19 @@ export default function ManilaTransitMap({ propertyLat, propertyLng, propertyTit
         .transit-map-nearest-name {
           font-family: var(--font-mono, 'Courier New', monospace);
           font-size: 15px;
-          color: #f0ede8;
+          color: var(--text-primary);
         }
         .transit-map-nearest-sub {
           font-family: var(--font-mono);
           font-size: 12px;
           letter-spacing: 0.04em;
-          color: #c8c8c8;
+          color: var(--text-secondary);
           margin-top: 4px;
         }
         .transit-map-nearest-distance {
           font-family: var(--font-mono);
           font-size: 18px;
-          color: var(--accent-bright, #f7c64e);
+          color: var(--accent-bright);
           font-weight: 600;
           margin-top: 8px;
         }
@@ -724,7 +724,7 @@ export default function ManilaTransitMap({ propertyLat, propertyLng, propertyTit
           font-size: 12px;
           letter-spacing: 0.06em;
           text-transform: uppercase;
-          color: #888;
+          color: var(--text-muted);
           margin-top: 3px;
         }
 
@@ -764,6 +764,7 @@ export default function ManilaTransitMap({ propertyLat, propertyLng, propertyTit
           }
           /* The line-toggle row spans the full width up top on mobile, so drop
              the zoom/compass controls below it instead of letting them collide. */
+          .transit-map-wrapper .maplibregl-ctrl-top-right,
           .transit-map-wrapper .mapboxgl-ctrl-top-right {
             top: 58px;
           }
@@ -791,10 +792,10 @@ export default function ManilaTransitMap({ propertyLat, propertyLng, propertyTit
             flex: 0 0 auto;
             gap: 6px;
             padding: 6px 10px;
-            border: 0.5px solid #262626;
+            border: 0.5px solid var(--border-solid);
             border-radius: 999px;
-            background: rgba(0, 0, 0, 0.4);
-            min-height: 36px;
+            background: var(--surface);
+            min-height: 44px;
           }
           .transit-map-toggle input {
             width: 13px;

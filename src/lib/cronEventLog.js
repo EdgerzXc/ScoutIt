@@ -44,7 +44,12 @@ export function withCronEventLog(job, handler) {
     }
 
     // Unauthorized or unconfigured — the job never ran.
-    if (response.status === 401 || response.status === 503) return response;
+    // Runtime 503s from an authorized job DO indicate an outage and must be logged.
+    const authDenied =
+      response.status === 401 ||
+      response.headers?.get?.("x-scoutit-cron-auth-denied") === "1" ||
+      (response.status === 503 && !process.env.CRON_SECRET);
+    if (authDenied) return response;
 
     let result = null;
     try {

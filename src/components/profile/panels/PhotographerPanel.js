@@ -10,6 +10,7 @@ import { supabase } from "@/lib/supabaseClient";
 export default function PhotographerPanel({ projects = [], userId, isAvailable, isOwnView = false }) {
   const [available, setAvailable] = useState(isAvailable ?? true);
   const [saving, setSaving] = useState(false);
+  const [toggleError, setToggleError] = useState("");
 
   const isEmpty = !projects || projects.length === 0;
 
@@ -18,6 +19,7 @@ export default function PhotographerPanel({ projects = [], userId, isAvailable, 
   const toggleAvailability = async () => {
     if (!isOwnView) return;
     const next = !available;
+    setToggleError("");
     setAvailable(next);
     setSaving(true);
     const { error } = await supabase
@@ -25,6 +27,7 @@ export default function PhotographerPanel({ projects = [], userId, isAvailable, 
       .update({ provider_availability: next, updated_at: new Date().toISOString() })
       .eq("id", userId);
     if (error) setAvailable(available);
+    if (error) setToggleError("Could not update availability. Please try again.");
     setSaving(false);
   };
 
@@ -37,9 +40,10 @@ export default function PhotographerPanel({ projects = [], userId, isAvailable, 
         </div>
         {isOwnView && (
           <button
+            type="button"
             onClick={toggleAvailability}
             disabled={saving}
-            style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", background: "none", border: "none", padding: 0 }}
+            style={{ display: "flex", alignItems: "center", gap: 6, minHeight: 44, cursor: "pointer", background: "none", border: "none", padding: "0 4px" }}
             aria-label={available ? "Mark as unavailable" : "Mark as available"}
           >
             {available ? (
@@ -69,6 +73,11 @@ export default function PhotographerPanel({ projects = [], userId, isAvailable, 
           </span>
         )}
       </div>
+      {toggleError && (
+        <p role="alert" style={{ fontFamily: "var(--font-body)", fontSize: 12, color: "var(--red)", marginBottom: 12 }}>
+          {toggleError}
+        </p>
+      )}
 
       {isEmpty ? (
         <div style={emptyState}>
@@ -91,6 +100,10 @@ export default function PhotographerPanel({ projects = [], userId, isAvailable, 
                   <img
                     src={p.cover_image}
                     alt={p.title || "Portfolio project cover"}
+                    width={320}
+                    height={240}
+                    loading="lazy"
+                    decoding="async"
                     style={{ width: "100%", height: "100%", objectFit: "cover" }}
                   />
                 ) : (

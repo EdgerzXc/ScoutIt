@@ -48,7 +48,10 @@ export default function ProfessionalCard({ record, actionLabel, forSlug, forTitl
           <img
             src={record.image}
             alt={record.name ? `Portrait of ${record.name}${record.location ? `, ${record.location}` : ""}` : "Professional portrait"}
+            width={360}
+            height={440}
             loading="lazy"
+            decoding="async"
           />
         ) : (
           <span aria-hidden="true">{CATEGORY_MARKS[record.category] || "PR"}</span>

@@ -202,7 +202,7 @@ export async function POST(request) {
           .from("crm_contacts")
           .select(CONTACT_COLUMNS)
           .eq("owner_user_id", userId)
-          .eq("email", step.merged.email)
+          .ilike("email", step.merged.email)
           .maybeSingle();
 
         if (winner) {

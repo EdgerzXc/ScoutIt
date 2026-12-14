@@ -77,7 +77,8 @@ describe("A-333: Unified Workspace Lens Persistence & Non-Cluttered Domain Filte
     };
 
     expect(normalizeDashboardMode("all")).toBe("all");
-    expect(canAccessDashboardWorkspace("all", ["buyer", "owner"])).toBe(false);
+    expect(canAccessDashboardWorkspace("all", ["buyer"])).toBe(false);
+    expect(canAccessDashboardWorkspace("all", ["buyer", "owner"])).toBe(true);
     expect(canAccessDashboardWorkspace("all", ["buyer", "owner", "broker"])).toBe(true);
     expect(isPipelineRole(["all"])).toBe(true);
     expect(isPipelineRole(["admin"])).toBe(true);

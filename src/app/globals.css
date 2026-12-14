@@ -975,10 +975,10 @@ body.light-mode .ledger-ghost-row::after {
   border-color: var(--border-mid);
 }
 /* /descent fixed brand bar (inline styles, no classes to hook). */
-body.light-mode .descent-root > div a[href="/"] {
+body.light-mode .descent-root > header a[href="/"] {
   color: var(--text-primary) !important;
 }
-body.light-mode .descent-root > div a[href="/"] span {
+body.light-mode .descent-root > header a[href="/"] span {
   color: var(--text-secondary) !important;
 }
 /* /descent inline light-ink safety net. The route's copy uses hardcoded
@@ -3954,6 +3954,16 @@ body.high-contrast :focus-visible {
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 100%;
+  }
+
+  @media (max-width: 359px) {
+    .bottom-nav-mobile-container .bottom-nav-item {
+      padding-inline: 0;
+    }
+
+    .bottom-nav-mobile-container .bottom-nav-label {
+      letter-spacing: 0;
+    }
   }
 
   .bottom-nav-dot {

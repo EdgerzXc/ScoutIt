@@ -1,9 +1,12 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   Upload, Trash2, X, Plus, Copy, ChevronDown, ChevronRight, Search, Layers, Lock, Split, SlidersHorizontal,
 } from "lucide-react";
+import { useModalDialog } from "../ui/useModalDialog";
+import { shouldSubmitOnEnter } from "@/lib/imeKeyGuard";
 import PhotoUploader from "./PhotoUploader";
 import UnitDetailsDrawer from "./UnitDetailsDrawer";
 import { uploadPropertyPhoto } from "../../lib/storage";
@@ -58,6 +61,25 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
   const [collapsedFloors, setCollapsedFloors] = useState(() => new Set());
   const [bulkQty, setBulkQty] = useState(5);
   const [bulkFloor, setBulkFloor] = useState("");
+
+  const unitsRef = useRef(units);
+  useEffect(() => {
+    unitsRef.current = units;
+  }, [units]);
+  const dropTimersRef = useRef([]);
+  useEffect(() => {
+    const timers = dropTimersRef.current;
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+    };
+  }, []);
+
+  const photoDialogRef = useRef(null);
+  const subdivideDialogRef = useRef(null);
+  const closePhotoDialog = useCallback(() => setActivePhotoUnit(null), []);
+  const closeSubdivideDialog = useCallback(() => setSubdivideUnitId(null), []);
+  useModalDialog(photoDialogRef, { active: Boolean(activePhotoUnit), onClose: closePhotoDialog });
+  useModalDialog(subdivideDialogRef, { active: Boolean(subdivideUnitId), onClose: closeSubdivideDialog });
 
   const maxPhotos = isPro ? 5 : 1;
 
@@ -191,8 +213,9 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
       const url = await uploadPropertyPhoto(file);
       clearInterval(progressInterval);
       setUploadProgress(100);
-      setTimeout(() => {
-        const unit = units.find((u) => u.id === id);
+      const timer = setTimeout(() => {
+        const latestUnits = unitsRef.current || [];
+        const unit = latestUnits.find((u) => u.id === id);
         const existing = unit?.photos || [];
         const allowed = existing.filter(Boolean).slice(0, maxPhotos);
         if (allowed.length >= maxPhotos) {
@@ -201,12 +224,13 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
         }
         const newPhotos = [...existing, url];
         commit(
-          units.map((u) =>
+          latestUnits.map((u) =>
             u.id === id ? { ...u, photos: newPhotos, image: newPhotos.find(Boolean) || "" } : u
           )
         );
         setUploadingUnitId(null);
       }, 400);
+      dropTimersRef.current.push(timer);
     } catch (err) {
       clearInterval(progressInterval);
       console.error("Direct upload failed:", err);
@@ -475,7 +499,7 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
                                     type="text"
                                     maxLength={50}
                                     onKeyDown={(e) => {
-                                      if (e.key === "Enter") {
+                                      if (shouldSubmitOnEnter(e)) {
                                         e.preventDefault();
                                         handleFeatureAdd(unit.id, e.target.value);
                                         e.target.value = "";
@@ -540,28 +564,9 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
                             </td>
                             {/* Operator Delegation */}
                             <td className="p-2.5 align-top">
-                              <select
-                                value={unit.operatorId || ""}
-                                onChange={(e) => {
-                                  const opId = e.target.value || null;
-                                  const nameMap = {
-                                    "op_1": "Jules (Operator)",
-                                    "op_2": "Jerzel (Operator)"
-                                  };
-                                  const next = units.map((u) => 
-                                    u.id === unit.id 
-                                      ? { ...u, operatorId: opId, operatorDisplayName: nameMap[opId] || null } 
-                                      : u
-                                  );
-                                  commit(next);
-                                }}
-                                disabled={isOperatorMode}
-                                className="w-full bg-surface-alt border border-surface-variant rounded px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:border-gold-accent transition disabled:opacity-50"
-                              >
-                                <option value="">None (Owner)</option>
-                                <option value="op_1">Jules (Operator)</option>
-                                <option value="op_2">Jerzel (Operator)</option>
-                              </select>
+                              <span className="inline-flex min-h-9 items-center text-xs text-text-secondary">
+                                {unit.operatorDisplayName || (unit.operatorId ? "Delegated operator" : "Owner-managed")}
+                              </span>
                             </td>
                             {/* Row actions */}
                             <td className="p-2.5 align-top text-center whitespace-nowrap">
@@ -569,25 +574,31 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
                                 <div className="inline-flex items-center gap-1">
                                   {/* Always visible to the active party — the drill-in Unit Master Page editor */}
                                   <button
+                                    type="button"
                                     onClick={() => setDetailsUnitId(unit.id)}
                                     className="p-2 rounded border border-surface-variant text-text-secondary hover:bg-gold-accent/10 hover:text-gold-accent hover:border-gold-accent transition"
+                                    aria-label="Edit Unit Master Page"
                                     title="Edit Unit Master Page (details & subdivision options)"
                                   >
                                     <SlidersHorizontal size={15} />
                                   </button>
                                   
                                   {!isOperatorMode && !lockedForOwner && (
-                                    <span className="inline-flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <span className="inline-flex gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity">
                                       <button
+                                        type="button"
                                         onClick={() => duplicateUnit(unit.id)}
                                         className="p-2 rounded hover:bg-gold-accent/10 text-text-muted hover:text-gold-accent transition"
+                                        aria-label="Duplicate unit"
                                         title="Duplicate unit"
                                       >
                                         <Copy size={15} />
                                       </button>
                                       <button
+                                        type="button"
                                         onClick={() => setSubdivideUnitId(unit.id)}
                                         className="p-2 rounded hover:bg-gold-accent/10 text-text-muted hover:text-gold-accent transition"
+                                        aria-label="Subdivide unit"
                                         title="Subdivide unit"
                                       >
                                         <Split size={15} />
@@ -614,6 +625,7 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
                                           type="button"
                                           onClick={() => setConfirmDeleteUnitId(unit.id)}
                                           className="p-2 rounded hover:bg-error/10 text-text-muted hover:text-error transition"
+                                          aria-label="Delete unit"
                                           title="Delete unit"
                                         >
                                           <Trash2 size={15} />
@@ -668,7 +680,9 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
                           {(isOperatorMode || !lockedForOwner) && (
                             <div className="flex items-center gap-1 shrink-0">
                                 <button
+                                  type="button"
                                   onClick={() => setDetailsUnitId(unit.id)}
+                                  aria-label="Edit Unit Master Page"
                                   className="min-h-11 min-w-11 inline-flex items-center justify-center rounded border border-surface-variant text-text-secondary hover:bg-gold-accent/10 hover:text-gold-accent hover:border-gold-accent transition"
                                   title="Edit Unit Master Page"
                                 >
@@ -785,16 +799,32 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
                                   <input
                                     type="text"
                                     maxLength={50}
+                                    aria-label="Add feature"
                                     onKeyDown={(e) => {
-                                      if (e.key === "Enter") {
+                                      if (shouldSubmitOnEnter(e)) {
                                         e.preventDefault();
                                         handleFeatureAdd(unit.id, e.target.value);
                                         e.target.value = "";
                                       }
                                     }}
                                     placeholder="Type a feature & press Enter…"
-                                    className="bg-transparent text-sm text-text-secondary focus:outline-none placeholder-text-muted/50 border-b border-surface-variant focus:border-gold-accent transition flex-1"
+                                    className="min-h-11 bg-transparent text-base md:text-sm text-text-secondary focus:outline-none placeholder-text-muted/50 border-b border-surface-variant focus:border-gold-accent transition flex-1"
                                   />
+                                  <button
+                                    type="button"
+                                    aria-label="Add feature"
+                                    onClick={(e) => {
+                                      const input = e.currentTarget.previousElementSibling;
+                                      if (input && input.value.trim() !== "") {
+                                        handleFeatureAdd(unit.id, input.value);
+                                        input.value = "";
+                                      }
+                                    }}
+                                    className="min-h-11 min-w-11 inline-flex items-center justify-center rounded text-text-muted hover:text-gold-accent transition"
+                                    title="Add feature"
+                                  >
+                                    <Plus size={16} />
+                                  </button>
                                 </div>
                             )}
                         </div>
@@ -815,20 +845,9 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
                             </div>
                             <div>
                                 <span className="font-label-caps text-[12px] text-text-secondary uppercase tracking-widest block mb-1">Operator</span>
-                                <select
-                                    value={unit.operatorId || ""}
-                                    onChange={(e) => {
-                                    const opId = e.target.value || null;
-                                    const nameMap = { "op_1": "Jules (Operator)", "op_2": "Jerzel (Operator)" };
-                                    commit(units.map((u) => u.id === unit.id ? { ...u, operatorId: opId, operatorDisplayName: nameMap[opId] || null } : u));
-                                    }}
-                                    disabled={isOperatorMode}
-                                    className="w-full bg-surface-alt border border-surface-variant rounded px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:border-gold-accent transition disabled:opacity-50"
-                                >
-                                    <option value="">None (Owner)</option>
-                                    <option value="op_1">Jules (Operator)</option>
-                                    <option value="op_2">Jerzel (Operator)</option>
-                                </select>
+                                <span className="inline-flex min-h-10 items-center text-sm text-text-secondary">
+                                  {unit.operatorDisplayName || (unit.operatorId ? "Delegated operator" : "Owner-managed")}
+                                </span>
                             </div>
                         </div>
                         <div className="mt-2">
@@ -876,16 +895,25 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
       )}
 
       {/* Photo Uploader Modal */}
-      {activePhotoUnit && (
+      {activePhotoUnit && (() => {
+        const photoModal = (
         <div
-          className="fixed inset-0 z-[3000] bg-background/90 backdrop-blur-md flex items-center justify-center p-4 motion-safe:animate-[fadeIn_0.2s_ease]"
+          className="fixed inset-0 z-[1100] bg-background/90 backdrop-blur-md flex items-center justify-center p-4 motion-safe:animate-[fadeIn_0.2s_ease]"
+          onClick={(e) => { if (e.target === e.currentTarget) setActivePhotoUnit(null); }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => e.preventDefault()}
         >
-          <div className="bg-surface border border-gold-accent/30 rounded-lg p-6 max-w-2xl w-full shadow-2xl">
+          <div
+            ref={photoDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="unit-media-modal-title"
+            className="bg-surface border border-gold-accent/30 rounded-lg p-6 max-w-2xl w-full shadow-2xl"
+          >
             <div className="flex justify-between items-center mb-6">
-              <h3 className="font-display-md text-2xl text-gold-accent">Unit Media</h3>
+              <h3 id="unit-media-modal-title" className="font-display-md text-2xl text-gold-accent">Unit Media</h3>
               <button
+                type="button"
                 onClick={() => setActivePhotoUnit(null)}
                 aria-label="Close"
                 className="min-h-11 min-w-11 inline-flex items-center justify-center text-text-secondary hover:text-on-surface bg-surface-variant hover:bg-surface rounded transition"
@@ -898,7 +926,7 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
               const u = units.find((unit) => unit.id === activePhotoUnit);
               if (!u) return null;
 
-              const photosArray = u.photos || (u.image ? [u.image] : Array(maxPhotos).fill(""));
+              const photosArray = [...(u.photos || (u.image ? [u.image] : Array(maxPhotos).fill("")))];
               while (photosArray.length < maxPhotos) photosArray.push("");
               if (photosArray.length > maxPhotos) photosArray.length = maxPhotos;
 
@@ -930,6 +958,7 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
                   )}
                   <div className="mt-6 flex justify-end">
                     <button
+                      type="button"
                       onClick={() => setActivePhotoUnit(null)}
                       className="min-h-11 bg-gold-accent text-background font-working-title font-bold px-6 py-2 rounded uppercase tracking-wider text-sm hover:bg-surface-tint transition"
                     >
@@ -941,7 +970,9 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
             })()}
           </div>
         </div>
-      )}
+        );
+        return typeof document !== "undefined" ? createPortal(photoModal, document.body) : photoModal;
+      })()}
 
       {/* Unit Master Page drill-in editor */}
       {detailsUnitId && (() => {
@@ -950,6 +981,7 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
         return (
           <UnitDetailsDrawer
             unit={du}
+            mode={mode}
             isPro={isPro}
             propertyId={propertyId}
             property={property}
@@ -965,40 +997,54 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
       })()}
 
       {/* Subdivide Modal */}
-      {subdivideUnitId && (
-        <div className="fixed inset-0 z-[3000] bg-background/90 backdrop-blur-md flex items-center justify-center p-4 motion-safe:animate-[fadeIn_0.2s_ease]">
-          <div className="bg-surface border border-gold-accent/30 rounded-lg p-6 max-w-sm w-full shadow-2xl">
-            <h3 className="font-display-md text-xl text-gold-accent mb-4">Subdivide Space</h3>
+      {subdivideUnitId && (() => {
+        const subdivideModal = (
+        <div
+          className="fixed inset-0 z-[1100] bg-background/90 backdrop-blur-md flex items-center justify-center p-4 motion-safe:animate-[fadeIn_0.2s_ease]"
+          onClick={(e) => { if (e.target === e.currentTarget) setSubdivideUnitId(null); }}
+        >
+          <div
+            ref={subdivideDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="subdivide-modal-title"
+            className="bg-surface border border-gold-accent/30 rounded-lg p-6 max-w-sm w-full shadow-2xl"
+          >
+            <h3 id="subdivide-modal-title" className="font-display-md text-xl text-gold-accent mb-4">Subdivide Space</h3>
             <div className="mb-4">
-              <label className="block text-[12px] text-text-secondary uppercase tracking-widest font-label-caps mb-1">How many spaces are you dividing this into?</label>
+              <label htmlFor="subdivide-qty-input" className="block text-[12px] text-text-secondary uppercase tracking-widest font-label-caps mb-1">How many spaces are you dividing this into?</label>
               <input
+                id="subdivide-qty-input"
                 type="number"
                 min={2}
                 max={20}
                 value={subdivideQty}
                 onChange={(e) => setSubdivideQty(e.target.value)}
-                className="w-full bg-surface-alt border border-surface-variant rounded px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-gold-accent transition"
+                className="w-full min-h-11 bg-surface-alt border border-surface-variant rounded px-3 py-2 text-base md:text-sm text-text-primary focus:outline-none focus:border-gold-accent transition"
               />
             </div>
             <div className="mb-6">
-              <label className="block text-[12px] text-text-secondary uppercase tracking-widest font-label-caps mb-1">Average Sqm per space?</label>
+              <label htmlFor="subdivide-sqm-input" className="block text-[12px] text-text-secondary uppercase tracking-widest font-label-caps mb-1">Average Sqm per space?</label>
               <input
+                id="subdivide-sqm-input"
                 type="text"
                 maxLength={50}
                 placeholder="e.g. 50"
                 value={subdivideSqm}
                 onChange={(e) => setSubdivideSqm(e.target.value)}
-                className="w-full bg-surface-alt border border-surface-variant rounded px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-gold-accent transition"
+                className="w-full min-h-11 bg-surface-alt border border-surface-variant rounded px-3 py-2 text-base md:text-sm text-text-primary focus:outline-none focus:border-gold-accent transition"
               />
             </div>
             <div className="flex flex-wrap justify-end gap-3">
               <button
+                type="button"
                 onClick={() => setSubdivideUnitId(null)}
                 className="min-h-11 px-4 py-2 text-sm text-text-muted hover:text-text-primary transition"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={executeSubdivide}
                 className="min-h-11 bg-gold-accent text-background font-working-title font-bold px-4 py-2 rounded text-sm hover:bg-gold-accent-hover transition"
               >
@@ -1007,7 +1053,9 @@ export default function InventoryGridManager({ units = [], onChange, isPro, onAu
             </div>
           </div>
         </div>
-      )}
+        );
+        return typeof document !== "undefined" ? createPortal(subdivideModal, document.body) : subdivideModal;
+      })()}
     </div>
   );
 }

@@ -66,6 +66,16 @@ export function isToday(date) {
   return isSameDay(date, new Date());
 }
 
+export function eventsInRange(events, from, to) {
+  const first = from.getTime();
+  const limit = to.getTime();
+  return events.filter(event => {
+    const start = Date.parse(event.startsAt);
+    const end = Date.parse(event.endsAt || event.startsAt);
+    return start < limit && (end > first || start === first);
+  });
+}
+
 /**
  * A stable 6-row month grid (42 days) starting on the Sunday on/before the 1st.
  * Six rows means the grid never changes height month to month.

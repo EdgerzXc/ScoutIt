@@ -19,7 +19,7 @@ import { isRoutedDealRecipient } from "@/lib/dealParty";
 
 /** Statuses in which a deal can still accept a new viewing. */
 const BOOKABLE_DEAL_STATUSES = new Set([
-  "connected", "pitching", "accepted", "active",
+  "connected", "pitching", "accepted", "active", "viewing_scheduled",
 ]);
 
 export function isBookableDealStatus(status) {

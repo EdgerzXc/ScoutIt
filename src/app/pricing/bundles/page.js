@@ -222,7 +222,7 @@ export default function BundlesPricingPage() {
           <p className="text-xs text-text-muted font-mono leading-relaxed">
             All bundles are modeled at <span className="text-gold-accent">Cluster tier</span> for every included role with a shared Connects pool. Planned launch terms are paused during the pilot.
           </p>
-          <Link href="/pricing" className="inline-block mt-4 text-xs font-mono text-text-muted uppercase tracking-widest hover:text-gold-accent transition-colors">
+          <Link href="/pricing" className="inline-flex min-h-11 items-center mt-4 text-xs font-mono text-text-muted uppercase tracking-widest hover:text-gold-accent transition-colors">
             ← View single-role pricing
           </Link>
         </div>

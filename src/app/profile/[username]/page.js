@@ -27,7 +27,15 @@ import {
 
 export default function PublicProfilePage() {
   const { username } = useParams();
-  const displayName = username ? decodeURIComponent(username) : null;
+  const displayName = username
+    ? (() => {
+        try {
+          return decodeURIComponent(username);
+        } catch {
+          return null;
+        }
+      })()
+    : null;
 
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState(null);

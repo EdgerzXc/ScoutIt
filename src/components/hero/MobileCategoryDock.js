@@ -49,6 +49,8 @@ export default function MobileCategoryDock() {
                   <img
                     src={getBubbleImg(space.diorama)}
                     alt=""
+                    width={72}
+                    height={72}
                     className={styles.orbImage}
                     loading="lazy"
                     decoding="async"

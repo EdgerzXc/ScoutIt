@@ -141,7 +141,15 @@ export default function PhotoUploader({ photos, onChange, onSetImage, isPro = fa
                 ) : hasPhoto ? (
                   <>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={photoUrl} alt={index === 0 ? "Primary listing photo preview" : `Listing photo ${index + 1} preview`} className="object-cover w-full h-full" />
+                    <img
+                      src={photoUrl}
+                      alt={index === 0 ? "Primary listing photo preview" : `Listing photo ${index + 1} preview`}
+                      width={320}
+                      height={240}
+                      loading="lazy"
+                      decoding="async"
+                      className="object-cover w-full h-full"
+                    />
                   </>
                 ) : (
                   <div className="flex flex-col items-center justify-center w-full h-full p-2 group-hover:text-gold-accent transition">
@@ -162,10 +170,10 @@ export default function PhotoUploader({ photos, onChange, onSetImage, isPro = fa
               {uploadingIndex !== index && hasPhoto && (
                 <>
                   <div className="pointer-events-none absolute inset-0 bg-background/80 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2">
-                    <span className="text-white text-[12px] font-mono bg-black/50 px-2 py-1 rounded backdrop-blur border border-white/20">CLICK TO REPLACE</span>
+                    <span className="text-on-surface text-[12px] font-mono bg-surface/90 px-2 py-1 rounded backdrop-blur border border-surface-variant">CLICK TO REPLACE</span>
                     <button
                       type="button"
-                      className="pointer-events-auto min-h-11 text-white text-[12px] font-mono bg-error/80 hover:bg-error px-2 py-1 rounded backdrop-blur border border-white/20 transition"
+                      className="pointer-events-auto min-h-11 text-on-surface text-[12px] font-mono bg-error/85 hover:bg-error px-2 py-1 rounded backdrop-blur border border-error/40 transition"
                       onClick={(e) => {
                         e.stopPropagation();
                         const newPhotos = [...currentPhotos];
@@ -180,7 +188,7 @@ export default function PhotoUploader({ photos, onChange, onSetImage, isPro = fa
                   {currentPhotos.length > 5 && (
                     <button
                       type="button"
-                      className="absolute top-2 right-2 bg-error text-white rounded-full min-h-11 min-w-11 flex items-center justify-center shadow hover:scale-110 transition-transform z-10 text-xs"
+                      className="absolute top-2 right-2 bg-error text-background rounded-full min-h-11 min-w-11 flex items-center justify-center shadow hover:scale-110 transition-transform z-10 text-xs"
                       onClick={(e) => { e.stopPropagation(); handleRemove(index); }}
                       aria-label="Remove photo"
                       title="Remove Photo Slot"

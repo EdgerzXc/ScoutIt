@@ -1,14 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { getSession } from "../../lib/authClient";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { parseRetryAfterSeconds } from "@/lib/cms/publicCatalog";
 import { X, Check } from "lucide-react";
 import GlassPanel from "../ui/GlassPanel";
 import PrivacyNotice from "@/components/ui/PrivacyNotice";
 import { ImpeccableTextArea } from "../ui/ImpeccableInput";
 import { ImpeccableButton } from "../ui/ImpeccableButton";
-import { stillBackdropVariants, stillPanelVariants, instantDialogTransition } from "@/components/ui/reducedDialogMotion";
+import entrance from "@/components/ui/OverlayEntrance.module.css";
 import useModalDialog from "@/components/ui/useModalDialog";
 
 // Operator-initiated handshake to a building owner (SCOUTIT_MASTER_BUILD_SPEC.md
@@ -17,42 +18,24 @@ import useModalDialog from "@/components/ui/useModalDialog";
 // here: the building owner) — real auth via getSession(), real error
 // handling (no swallowed errors, unlike InquiryModal's current mock).
 
-const backdropVariants = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1 }
-};
-
-const modalVariants = {
-  hidden: { y: 30, scale: 0.95, opacity: 0 },
-  visible: { y: 0, scale: 1, opacity: 1 },
-  exit: { y: 20, scale: 0.95, opacity: 0 }
-};
-
-const modalTransition = { type: "spring", stiffness: 300, damping: 30 };
-const backdropTransition = { duration: 0.2, ease: "easeOut" };
-
-const successVariants = {
-  hidden: { opacity: 0, scale: 0.9 },
-  visible: { opacity: 1, scale: 1 },
-  exit: { opacity: 0, scale: 0.9 }
-};
-
-const formVariants = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1 },
-  exit: { opacity: 0 }
-};
-
 export default function OperatorRequestModal({ isOpen, onClose, propertyTitle, propertySlug, unitId = null, unitName = null }) {
-  const reduceMotion = useReducedMotion();
+  const [mounted, setMounted] = useState(false);
   const [status, setStatus] = useState("composing"); // composing, submitting, success, error
   const [errorMsg, setErrorMsg] = useState("");
 
   // Synchronous in-flight latch for a paid action. Deliberately a ref and
   // not state -- see the guard inside handleSubmit.
   const submitInFlightRef = useRef(false);
+  const closeTimerRef = useRef(null);
   const dialogRef = useRef(null);
   useModalDialog(dialogRef, { active: isOpen, onClose });
+
+  useEffect(() => {
+    setMounted(true);
+    return () => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    };
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -88,16 +71,22 @@ export default function OperatorRequestModal({ isOpen, onClose, propertyTitle, p
           unitId: unitId || undefined,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
         setStatus("error");
-        setErrorMsg(data.error || "Couldn't send the request.");
+        if (res.status === 429) {
+          const wait = parseRetryAfterSeconds(res.headers?.get?.("retry-after"));
+          setErrorMsg(wait ? `Too many requests right now. Wait ${wait}s and try again.` : "Too many requests right now. Wait a moment and try again.");
+        } else {
+          setErrorMsg(data.error || "Couldn't send the request.");
+        }
         return;
       }
 
       setStatus("success");
-      setTimeout(() => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = setTimeout(() => {
         onClose();
         setStatus("composing");
       }, 3000);
@@ -110,138 +99,106 @@ export default function OperatorRequestModal({ isOpen, onClose, propertyTitle, p
     }
   };
 
-  return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div 
-          className="fixed inset-0 z-[9999] flex items-center justify-center p-5 backdrop-blur-sm"
-          style={{ background: "var(--modal-scrim)" }}
-          variants={reduceMotion ? stillBackdropVariants : backdropVariants}
-          initial="hidden"
-          animate="visible"
-          exit="hidden"
-          transition={reduceMotion ? instantDialogTransition : backdropTransition}
-          onClick={onClose}
-        >
-          <motion.div 
-            ref={dialogRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Operator request"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[500px]"
-            variants={reduceMotion ? stillPanelVariants : modalVariants}
-            initial="hidden"
-            animate="visible"
-            exit="exit"
-            transition={reduceMotion ? instantDialogTransition : modalTransition}
+  if (!isOpen || !mounted) return null;
+
+  return createPortal(
+    <div
+      className={`fixed inset-0 z-[1100] flex items-center justify-center p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop-blur-sm ${entrance.backdrop}`}
+      style={{ background: "var(--modal-scrim)" }}
+      onClick={onClose}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Operator request"
+        onClick={(e) => e.stopPropagation()}
+        className={`w-full max-w-[500px] max-h-[calc(100dvh-2.5rem)] overflow-y-auto rounded-xl ${entrance.panel}`}
+      >
+        <GlassPanel className="relative p-8 rounded-xl contact-lens-modal" style={{ boxShadow: "var(--shadow-lg)" }}>
+          <button
+            type="button"
+            className="absolute top-3 right-3 min-h-11 min-w-11 inline-flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors"
+            onClick={onClose}
+            aria-label="Close"
           >
-            <GlassPanel className="relative p-8 rounded-xl contact-lens-modal" style={{ boxShadow: "var(--shadow-lg)" }}>
-              <button 
-                type="button"
-                className="absolute top-5 right-5 text-text-secondary hover:text-text-primary transition-colors"
-                onClick={onClose} 
-                aria-label="Close"
-              >
-                <X size={20} />
-              </button>
+            <X size={20} />
+          </button>
 
-              <AnimatePresence mode="wait">
-                {status === "success" ? (
-                  <motion.div 
-                    key="success"
-                    className="text-center py-10 flex flex-col items-center gap-4"
-                    variants={reduceMotion ? stillPanelVariants : successVariants}
-                    initial="hidden"
-                    animate="visible"
-                    exit="exit"
-                  >
-                    <div className="w-16 h-16 rounded-full bg-success/10 border border-success/30 text-success flex items-center justify-center mb-2">
-                      <motion.div
-                        initial={reduceMotion ? false : { scale: 0.8, opacity: 0 }}
-                        animate={{ scale: 1, opacity: 1 }}
-                        transition={reduceMotion ? instantDialogTransition : { type: "spring", stiffness: 300, delay: 0.2 }}
-                      >
-                        <Check size={32} />
-                      </motion.div>
-                    </div>
-                    <h3 className="font-serif text-2xl text-white font-normal">Request Sent</h3>
-                    <p className="text-sm text-text-secondary leading-relaxed max-w-sm">
-                      {unitName ? (
-                        <>
-                          The management of <strong className="text-white font-medium">{propertyTitle}</strong> can now review your application to operate <strong className="text-white font-medium">{unitName}</strong>.
-                        </>
-                      ) : (
-                        <>
-                          The owner of <strong className="text-white font-medium">{propertyTitle}</strong> can now review your request and choose which
-                          units to hand over for you to operate.
-                        </>
-                      )}
-                    </p>
-                  </motion.div>
+          {status === "success" ? (
+            <div className="text-center py-10 flex flex-col items-center gap-4">
+              <div className="w-16 h-16 rounded-full bg-success/10 border border-success/30 text-success flex items-center justify-center mb-2">
+                <Check size={32} />
+              </div>
+              <h3 className="font-serif text-2xl text-text-primary font-normal">Request Sent</h3>
+              <p className="text-sm text-text-secondary leading-relaxed max-w-sm">
+                {unitName ? (
+                  <>
+                    The management of <strong className="text-text-primary font-medium">{propertyTitle}</strong> can now review your application to operate <strong className="text-text-primary font-medium">{unitName}</strong>.
+                  </>
                 ) : (
-                  <motion.div 
-                    key="form"
-                    variants={reduceMotion ? stillPanelVariants : formVariants}
-                    initial="hidden"
-                    animate="visible"
-                    exit="exit"
-                  >
-                    <div className="mb-6">
-                      <span className="font-mono text-[12px] text-gold-accent tracking-[0.12em] uppercase block mb-2">
-                        1 Connect Required
-                      </span>
-                      <h2 className="font-serif text-[28px] text-text-primary font-normal mb-1.5">
-                        {unitName ? `Operate ${unitName}` : "Request to Operate This Building"}
-                      </h2>
-                      <p className="text-sm text-text-secondary leading-relaxed">
-                        {unitName ? (
-                          <>
-                            Apply to the owner or management of <strong className="text-white font-medium">{propertyTitle}</strong> to operate{" "}
-                            <strong className="text-white font-medium">{unitName}</strong> (commercial, restaurant, retail, or flex space).
-                            They will review your credentials and delegate this space to your operations team.
-                          </>
-                        ) : (
-                          <>
-                            Ask the owner of <strong className="text-white font-medium">{propertyTitle}</strong> about operating specific units here.
-                            They will review your request and pick which units, if any, to delegate to you.
-                          </>
-                        )}
-                      </p>
-                    </div>
-
-                    <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
-                      <ImpeccableTextArea
-                        label="First Message"
-                        name="message"
-                        required
-                        placeholder={
-                          unitName
-                            ? `Hi, we operate businesses in this category and would like to manage/operate ${unitName} in ${propertyTitle}. Here are our operational details...`
-                            : "Hi, we operate commercial/retail/food spaces and would like to discuss managing units in this building."
-                        }
-                      />
-
-                      {status === "error" && (
-                        <p className="text-xs text-error">{errorMsg}</p>
-                      )}
-
-                      <ImpeccableButton
-                        type="submit"
-                        className="mt-2"
-                        isLoading={status === "submitting"}
-                      >
-                        Spend 1 Connect →
-                      </ImpeccableButton>
-                      <PrivacyNotice />
-                    </form>
-                  </motion.div>
+                  <>
+                    The owner of <strong className="text-text-primary font-medium">{propertyTitle}</strong> can now review your request and choose which
+                    units to hand over for you to operate.
+                  </>
                 )}
-              </AnimatePresence>
-            </GlassPanel>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+              </p>
+            </div>
+          ) : (
+            <div>
+              <div className="mb-6">
+                <span className="font-mono text-[12px] text-gold-accent tracking-[0.12em] uppercase block mb-2">
+                  1 Connect Required
+                </span>
+                <h2 className="font-serif text-[28px] text-text-primary font-normal mb-1.5">
+                  {unitName ? `Operate ${unitName}` : "Request to Operate This Building"}
+                </h2>
+                <p className="text-sm text-text-secondary leading-relaxed">
+                  {unitName ? (
+                    <>
+                      Apply to the owner or management of <strong className="text-text-primary font-medium">{propertyTitle}</strong> to operate{" "}
+                      <strong className="text-text-primary font-medium">{unitName}</strong> (commercial, restaurant, retail, or flex space).
+                      They will review your credentials and delegate this space to your operations team.
+                    </>
+                  ) : (
+                    <>
+                      Ask the owner of <strong className="text-text-primary font-medium">{propertyTitle}</strong> about operating specific units here.
+                      They will review your request and pick which units, if any, to delegate to you.
+                    </>
+                  )}
+                </p>
+              </div>
+
+              <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+                <ImpeccableTextArea
+                  label="First Message"
+                  name="message"
+                  required
+                  placeholder={
+                    unitName
+                      ? `Hi, we operate businesses in this category and would like to manage/operate ${unitName} in ${propertyTitle}. Here are our operational details...`
+                      : "Hi, we operate commercial/retail/food spaces and would like to discuss managing units in this building."
+                  }
+                />
+
+                {status === "error" && (
+                  <p role="alert" className="text-xs text-error">{errorMsg}</p>
+                )}
+
+                <ImpeccableButton
+                  type="submit"
+                  className="mt-2"
+                  isLoading={status === "submitting"}
+                >
+                  Spend 1 Connect →
+                </ImpeccableButton>
+                <PrivacyNotice />
+              </form>
+            </div>
+          )}
+        </GlassPanel>
+      </div>
+    </div>,
+    document.body
   );
 }

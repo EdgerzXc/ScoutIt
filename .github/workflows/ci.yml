@@ -21,7 +21,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -88,6 +88,8 @@ jobs:
           NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: "pk.placeholder"
           NEXT_PUBLIC_SITE_URL: "https://scout-it.vercel.app"
           NEXT_PUBLIC_GA_ID: "G-TEST000000"
+          NEXT_PUBLIC_SCOUTIT_E2E: "1"
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
           AIRTABLE_API_KEY: "placeholder"
           AIRTABLE_BASE_ID: "appPlaceholder"
         run: npm run build
@@ -103,9 +105,25 @@ jobs:
           NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: "pk.placeholder"
           NEXT_PUBLIC_SITE_URL: "https://scout-it.vercel.app"
           NEXT_PUBLIC_GA_ID: "G-TEST000000"
+          NEXT_PUBLIC_SCOUTIT_E2E: "1"
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
           AIRTABLE_API_KEY: "placeholder"
           AIRTABLE_BASE_ID: "appPlaceholder"
         run: npm run verify:public-appearance
+
+      - name: Core customer journey regressions
+        env:
+          SCOUTIT_E2E_USE_BUILD: "1"
+          NEXT_PUBLIC_SUPABASE_URL: "https://placeholder.supabase.co"
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: "placeholder-anon-key"
+          NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: "pk.placeholder"
+          NEXT_PUBLIC_SITE_URL: "https://scout-it.vercel.app"
+          NEXT_PUBLIC_GA_ID: "G-TEST000000"
+          NEXT_PUBLIC_SCOUTIT_E2E: "1"
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+          AIRTABLE_API_KEY: "placeholder"
+          AIRTABLE_BASE_ID: "appPlaceholder"
+        run: npm run verify:core-journeys
 
   required-ci-result:
     name: Required CI result

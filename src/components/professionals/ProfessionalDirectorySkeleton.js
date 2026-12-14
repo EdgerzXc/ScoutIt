@@ -41,7 +41,7 @@ export default function ProfessionalDirectorySkeleton({ category = "broker" }) {
           </div>
 
           <div className={styles.resultMeta}>
-            <span>Scanning verified directory roster…</span>
+            <span>Loading profiles…</span>
             <span>Private saves never create a public count</span>
           </div>
 

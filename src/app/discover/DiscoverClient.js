@@ -13,7 +13,7 @@ import DiscoverSearch from "@/components/discover/DiscoverSearch";
 import { useSimpleMode } from "@/hooks/useSimpleMode";
 import { chapterSubtitleVisible } from "@/lib/simpleModeSurfaces";
 import "./discover.css";
-import { loadPublicCatalog } from "../../lib/cms/publicCatalog";
+import { formatCatalogErrorMessage, loadPublicCatalog } from "../../lib/cms/publicCatalog";
 
 const CATEGORIES = ["Residential", "Commercial", "STR", "Hospitality", "Restaurants", "Venues/Events"];
 function getDBCategory(cat) {
@@ -105,10 +105,14 @@ export default function DiscoverClient({ initialProperties = [], initialIntel = 
   const [allProperties, setAllProperties] = useState(() => initialDatasets.properties);
   const [allIntel, setAllIntel] = useState(() => initialDatasets.intel);
   const [cmsUnavailable, setCmsUnavailable] = useState(initialUnavailable);
+  const [cmsUnavailableMessage, setCmsUnavailableMessage] = useState(() =>
+    initialUnavailable ? formatCatalogErrorMessage({ status: 503 }) : ""
+  );
   const [retryCount, setRetryCount] = useState(0);
 
-  const [properties, setProperties] = useState([]);
-  const [intel, setIntel] = useState([]);
+  const initialDbCategory = getDBCategory(matchedCategory);
+  const [properties, setProperties] = useState(() => initialDatasets.properties[initialDbCategory] || []);
+  const [intel, setIntel] = useState(() => initialDatasets.intel[initialDbCategory] || []);
   const [activeSpotlightId, setActiveSpotlightId] = useState(null);
 
   // Authoritative region selection state: string | null (null = All Regions)
@@ -124,13 +128,20 @@ export default function DiscoverClient({ initialProperties = [], initialIntel = 
     async function fetchCMS() {
       try {
         const data = await loadPublicCatalog();
+        if (String(data?.source || "").startsWith("empty_fallback")) {
+          setCmsUnavailable(true);
+          setCmsUnavailableMessage(formatCatalogErrorMessage({ status: 503 }));
+          return;
+        }
         const formatted = formatDiscoverDatasets(data.properties || [], data.intel || []);
         setAllProperties(formatted.properties);
         setAllIntel(formatted.intel);
         setCmsUnavailable(false);
+        setCmsUnavailableMessage("");
       } catch (err) {
         console.error("Discover page CMS load error:", err);
         setCmsUnavailable(true);
+        setCmsUnavailableMessage(formatCatalogErrorMessage(err));
       }
     }
 
@@ -141,16 +152,20 @@ export default function DiscoverClient({ initialProperties = [], initialIntel = 
   // Region search filter within the regions navigation bar
   const [regionQuery, setRegionQuery] = useState("");
 
-  // Update category listings on matchedCategory or CMS data load
+  // Reset selection state only when the category or ?region= URL param changes
+  useEffect(() => {
+    setActiveSpotlightId(null);
+    setActiveRegion(initialRegionParam ? cityToRegion(initialRegionParam) : null);
+    setRegionQuery("");
+  }, [matchedCategory, initialRegionParam]);
+
+  // Refresh category listings when category or CMS data loads (preserve user region/query)
   useEffect(() => {
     const dbCategory = getDBCategory(matchedCategory);
     const list = allProperties[dbCategory] || [];
     setProperties(list);
     setIntel(allIntel[dbCategory] || []);
-    setActiveSpotlightId(null);
-    setActiveRegion(initialRegionParam ? cityToRegion(initialRegionParam) : null);
-    setRegionQuery("");
-  }, [matchedCategory, allProperties, allIntel, initialRegionParam]);
+  }, [matchedCategory, allProperties, allIntel]);
 
   // Regions available in the current category (derived from BOTH properties and intel)
   const regions = useMemo(() => {
@@ -262,8 +277,8 @@ export default function DiscoverClient({ initialProperties = [], initialIntel = 
       </aside>
 
       {/* 2. Main Content Frame */}
-      <main className="engineContainer">
-        <div className="engineFrame">
+      <div className="engineContainer">
+        <main className="engineFrame">
 
           {/* Title + cross-link to News & Intelligence */}
           <div className="discoverTopBar">
@@ -286,9 +301,16 @@ export default function DiscoverClient({ initialProperties = [], initialIntel = 
           </div>
 
           {cmsUnavailable && (
-            <div className="cmsOutageNotice" role="status">
-              <p>Live catalogue connection is temporarily unavailable. Sample entries may still appear below.</p>
-              <button className="spacesRetry" type="button" onClick={() => setRetryCount((count) => count + 1)}>
+            <div className="cmsOutageNotice" role="alert">
+              <p>{cmsUnavailableMessage || "Live catalogue connection is temporarily unavailable. Sample entries may still appear below."}</p>
+              <button
+                className="spacesRetry"
+                type="button"
+                onClick={() => {
+                  setCmsUnavailableMessage("");
+                  setRetryCount((count) => count + 1);
+                }}
+              >
                 Retry Connection
               </button>
             </div>
@@ -296,7 +318,11 @@ export default function DiscoverClient({ initialProperties = [], initialIntel = 
 
           {/* ── PRIMARY SEARCH ENGINE ── */}
           <div data-scoutit-guide="scoutit-discover-search">
-            <DiscoverSearch spacesHref={`/property?type=${encodeURIComponent(matchedCategory)}`} />
+            <DiscoverSearch
+              spacesHref={`/property?type=${encodeURIComponent(matchedCategory)}`}
+              suppressCatalogAlert={true}
+              externalRetryCount={retryCount}
+            />
           </div>
 
           {/* ── 1. REGIONAL NEWS FEED (APPROVED PRODUCT ORDER: STEP 1) ── */}
@@ -459,45 +485,51 @@ export default function DiscoverClient({ initialProperties = [], initialIntel = 
                     <article
                       key={property.id}
                       className={`spotlightCard ${isSpotlight ? "spotlight" : ""}`}
-                      onClick={() => { if (!movedRef.current) selectSpotlight(property); }}
-                      style={{ cursor: "pointer" }}
                     >
                       <div className="cardVisual">
                         <div
                           className="visualBg"
                           style={{
                             background: property.image
-                              ? `linear-gradient(to top, rgba(var(--bg-rgb), 0.9), transparent), url('${property.image}')`
+                              ? `linear-gradient(to top, rgba(var(--bg-rgb), 0.9), transparent), url("${property.image}")`
                               : "linear-gradient(135deg, rgba(var(--accent-rgb), 0.10), var(--bg))",
                             backgroundSize: "cover",
                             backgroundPosition: "center",
                           }}
                         />
                         <div className="visualContent">
-                          <div className="cardHeader">
-                            <span className="cityBadge">{property.city || property.region}</span>
-                          </div>
-                          <div className="cardBody">
-                            <h3 className="cardTitleText">
-                              {property.title}
-                              <ProvenanceBadge record={property} />
-                            </h3>
-                            <div className="cardSpecTags">
-                              <span className="specBadge">{property.density}</span>
+                          <button
+                            type="button"
+                            onClick={() => { if (!movedRef.current) selectSpotlight(property); }}
+                            aria-expanded={isSpotlight}
+                            aria-label={`Inspect ${property.title} details`}
+                            className="flex flex-1 flex-col justify-between text-left bg-transparent border-0 p-0 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-bright focus-visible:outline-offset-2"
+                          >
+                            <div className="cardHeader">
+                              <span className="cityBadge">{property.city || property.region}</span>
                             </div>
-                            <div className="mobile-briefing-cta" onClick={(e) => e.stopPropagation()}>
-                              <Link href={`/property/${property.slug || property.id}`}>
-                                VIEW FULL BRIEFING →
-                              </Link>
+                            <div className="cardBody">
+                              <span className="cardTitleText" style={{ display: "block" }}>
+                                {property.title}
+                                <ProvenanceBadge record={property} />
+                              </span>
+                              <div className="cardSpecTags">
+                                <span className="specBadge">{property.density}</span>
+                              </div>
                             </div>
+                          </button>
+                          <div className="mobile-briefing-cta">
+                            <Link href={`/property/${property.slug || property.id}`} className="inline-flex min-h-11 items-center">
+                              VIEW FULL BRIEFING →
+                            </Link>
                           </div>
                         </div>
                       </div>
 
-                      <div className="expandedIntel">
+                      <div className="expandedIntel" inert={!isSpotlight ? true : undefined}>
                         <div>
                           <div className="intelHeader">
-                            <h4 className="intelTitle">Asset Specifications</h4>
+                            <h3 className="intelTitle">Asset Specifications</h3>
                           </div>
                           <div className="affinityParams">
                             <div className="affinityRow">
@@ -557,9 +589,9 @@ export default function DiscoverClient({ initialProperties = [], initialIntel = 
               </div>
             )}
           </section>
-        </div>
+        </main>
         <Footer />
-      </main>
+      </div>
     </div>
   );
 }

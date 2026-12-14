@@ -1,27 +1,28 @@
 .contact-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(10, 9, 8, 0.85);
+  background: var(--modal-scrim);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  z-index: 9999;
+  z-index: 1100;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
   animation: fadeIn 0.3s ease;
 }
 
 .contact-modal {
   background: var(--surface);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--border-solid);
   border-radius: 8px;
   width: 100%;
   max-width: 800px;
-  max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
   position: relative;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--shadow-xl, 0 24px 60px rgba(0, 0, 0, 0.6));
   transform: translateY(0);
 }
 

@@ -237,6 +237,10 @@ export default function SpatialVaultWidget({
             <img
               src={realHeatmap}
               alt={isSample ? "Sample aerial reference photograph" : "Owner-supplied aerial heatmap"}
+              width={800}
+              height={450}
+              loading="lazy"
+              decoding="async"
               className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
               onError={() => setFailedImages((current) => new Set(current).add(realHeatmap))}
             />
@@ -277,7 +281,10 @@ export default function SpatialVaultWidget({
                       <img
                         src={plan.url}
                         alt={plan.name ? `${plan.name} preview` : (isSample ? "Sample architectural reference" : "Property floor plan")}
+                        width={480}
+                        height={320}
                         loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                       />
                       <span className="absolute top-2 right-2 rounded bg-background/90 px-2 py-0.5 font-mono text-[12px] uppercase tracking-wider text-text-secondary border border-border">

@@ -1,5 +1,5 @@
 .page { min-height: 100dvh; color: var(--text-primary); background: var(--bg); }
-.page main { position: relative; }
+.page main { position: relative; overflow-x: clip; }
 
 .page main::before { content: ""; position: absolute; width: 780px; height: 780px; top: -420px; left: 42%; border-radius: 50%; background: radial-gradient(circle, rgba(232,174,60,.13), rgba(232,174,60,.025) 42%, transparent 70%); filter: blur(18px); pointer-events: none; }
 .hero { position: relative; max-width: 1420px; margin: 0 auto; padding: 96px 48px 24px; overflow: hidden; }

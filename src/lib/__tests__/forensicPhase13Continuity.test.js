@@ -33,12 +33,12 @@ describe("A-222 Platform Logic Atomicity, Navigation Escape-Hatches & Layer 04 C
       expect(src).toContain('href="/property"');
     });
 
-    it("binds keyboard Escape event listener on ComparisonMatrix modal", () => {
+    it("opens a named comparison dialog with native Escape handling", () => {
       const src = read("src/components/property/ComparisonMatrix.js");
-      expect(src).toContain('e.key === "Escape"');
-      expect(src).toContain('window.addEventListener("keydown", handleKeyDown)');
-      expect(src).toContain('role="dialog"');
-      expect(src).toContain('aria-modal="true"');
+      expect(src).toContain("<dialog");
+      expect(src).toContain("dialog.showModal()");
+      expect(src).toContain("aria-labelledby={titleId}");
+      expect(src).toMatch(/onCancel=\{\(event\) => \{ event\.preventDefault\(\); dismiss\(\); \}\}/);
     });
 
     it("binds keyboard Escape and arrow listeners on UnitMasterPage photo lightbox", () => {

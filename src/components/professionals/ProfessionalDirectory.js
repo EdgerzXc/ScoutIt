@@ -3,7 +3,7 @@
 import { Search, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import InfoTip from "@/components/ui/InfoTip";
@@ -13,7 +13,7 @@ import { getUser } from "@/lib/authClient";
 import { supabase } from "@/lib/supabaseClient";
 import { normalizeDashboardModes } from "@/lib/dashboardModes";
 import { readDevelopmentMockUser } from "@/lib/developmentMock";
-import { directoryFacets, filterAndSortProfessionals, PROFESSIONAL_CATEGORIES } from "@/lib/professionalDirectory";
+import { advisorDirectoryDescription, directoryFacets, filterAndSortProfessionals, PROFESSIONAL_CATEGORIES } from "@/lib/professionalDirectory";
 import ProfessionalCard from "./ProfessionalCard";
 import styles from "./professionalDirectory.module.css";
 
@@ -68,6 +68,7 @@ function hasCategoryRole(category, modes, providerType) {
 }
 
 export default function ProfessionalDirectory({ category, initialRecords = [], initialError = "" }) {
+  const router = useRouter();
   const config = PROFESSIONAL_CATEGORIES[category] || PROFESSIONAL_CATEGORIES.broker;
   const ctaConfig = ROLE_CTA_CONFIG[category] || ROLE_CTA_CONFIG.broker;
   const searchParams = useSearchParams();
@@ -154,7 +155,7 @@ export default function ProfessionalDirectory({ category, initialRecords = [], i
             />
             <span className={styles.eyebrow}>{config.eyebrow} <InfoTip tipId="layerNumber" label="About this layer" /></span>
             <h1 id="directory-title">{config.title}</h1>
-            <p>{config.description}</p>
+            <p>{category === "broker" ? advisorDirectoryDescription(initialRecords) : config.description}</p>
           </div>
         </section>
 
@@ -201,7 +202,17 @@ export default function ProfessionalDirectory({ category, initialRecords = [], i
           </div>
 
           {initialError ? (
-            <div className={styles.state} role="alert"><h2>Directory unavailable</h2><p>{initialError}</p></div>
+            <div className={styles.state} role="alert">
+              <h2>Directory unavailable</h2>
+              <p>{initialError}</p>
+              <button
+                type="button"
+                onClick={() => router.refresh()}
+                className="mt-4 min-h-11 px-5 py-2.5 bg-gold-accent text-background font-mono text-xs uppercase tracking-wider font-semibold rounded hover:bg-gold-bright active:scale-95 transition-all"
+              >
+                Retry
+              </button>
+            </div>
           ) : records.length > 0 ? (
             <div className={styles.grid}>{records.map((record) => <ProfessionalCard key={record.key} record={record} actionLabel={config.actionLabel} forSlug={forSlug} forTitle={forTitle} />)}</div>
           ) : (
@@ -213,7 +224,7 @@ export default function ProfessionalDirectory({ category, initialRecords = [], i
                 <button
                   type="button"
                   onClick={() => { setQuery(""); setSpecialty(""); setLocation(""); }}
-                  className="px-5 py-2.5 bg-gold-accent text-background font-mono text-xs uppercase tracking-wider font-semibold rounded hover:bg-gold-bright active:scale-95 transition-all"
+                  className="min-h-11 px-5 py-2.5 bg-gold-accent text-background font-mono text-xs uppercase tracking-wider font-semibold rounded hover:bg-gold-bright active:scale-95 transition-all"
                 >
                   Clear filters
                 </button>

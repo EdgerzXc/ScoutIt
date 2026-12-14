@@ -11,8 +11,13 @@
 /** Someone still owes an answer. 'invited' is the owner-invites-broker shape. */
 export const WAITING_DEAL_STATUSES = Object.freeze(["pending", "invited"]);
 
+// A broker can also receive a buyer inquiry. Only a pitch goes to an owner.
+export function isOutgoingBrokerPitch(deal) {
+  return deal?.status === "pending" && deal.myRole === "broker" && deal.otherPartyRole === "Owner";
+}
+
 /** The conversation is open and both sides can talk. */
-export const ACTIVE_DEAL_STATUSES = Object.freeze(["active", "accepted", "connected", "pitching"]);
+export const ACTIVE_DEAL_STATUSES = Object.freeze(["active", "accepted", "connected", "pitching", "viewing_scheduled"]);
 
 /**
  * A-144 §10.10 — manual dashboard creation is a paid Connect action that must

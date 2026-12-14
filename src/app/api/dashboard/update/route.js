@@ -48,8 +48,11 @@ const respond = (body, options = {}) => NextResponse.json(body, {...options, hea
 export async function POST(request) {
   try {
     const body = await request.json().catch(() => null);
-    const {submissionId, data} = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+    const {submissionId, data, expectedUpdatedAt} = body && typeof body === "object" && !Array.isArray(body) ? body : {};
     if (!submissionId || !data) return respond({error: "Missing submissionId or data"}, {status: 400});
+    if (expectedUpdatedAt != null && (typeof expectedUpdatedAt !== "string" || expectedUpdatedAt.length > 64)) {
+      return respond({error: "Invalid expectedUpdatedAt timestamp"}, {status: 400});
+    }
     const token = /^Bearer\s+(.+)$/i.exec(request.headers.get("Authorization") || "")?.[1]?.trim();
     let userId = null;
     if (token) {
@@ -83,7 +86,7 @@ export async function POST(request) {
       if (event.error || !event.data?.id) throw new Error("Could not confirm the edit audit");
     };
     const result = await applyPropertyEdit({
-      admin: serviceClient, initial, operation: "owner", reasonPrefix: "owner_edit",
+      admin: serviceClient, initial, expectedUpdatedAt, operation: "owner", reasonPrefix: "owner_edit",
       async plan(current, binding) {
         before = current;
         publicUpdated = Boolean(binding);
@@ -142,6 +145,7 @@ export async function POST(request) {
     if (result.body.success) {
       const saved = result.body.property;
       result.body.changes = Object.fromEntries(Object.keys(preparedPatch).map(field => [field, saved[field]]));
+      result.body.updatedAt = saved.updated_at ?? null;
       delete result.body.property;
       result.body.publicUpdated = publicUpdated;
       result.body.publicCachePending = result.body.publicCachePending === true;

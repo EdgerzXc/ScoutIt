@@ -91,6 +91,8 @@ function CategoryDiorama({ dioramaType }) {
       <img
         src={imgPath}
         alt=""
+        width={160}
+        height={160}
         className={styles.blender3dImage}
         style={{ "--diorama-scale": DIORAMA_SCALE[dioramaType] ?? 1.28 }}
         onError={() => setImgError(true)}
@@ -334,6 +336,7 @@ export default function DriftingPropertyBubbles() {
             aria-label={`Drifting space category: ${category.label}. ${category.subtitle}. Click to explore.`}
             onClick={(e) => handleWarp(drifter, e.currentTarget)}
             onKeyDown={(e) => {
+              if (e.nativeEvent?.isComposing || e.isComposing) return;
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
                 handleWarp(drifter, e.currentTarget);

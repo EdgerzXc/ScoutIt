@@ -16,6 +16,8 @@ import {
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
 async function mockDeckData(page) {
+  await page.route('**/api/**', route => route.fulfill({ json: {} }));
+  await page.route('**/api/dashboard/inventory*', route => route.fulfill({ json: { properties: [] } }));
   await page.route('**/api/deals', (route) =>
     route.fulfill({ status: 200, json: { deals: [] } }),
   );
@@ -53,6 +55,9 @@ test.describe('workspace deck (390px phone)', () => {
     await signInAsMock(page, MASTER_DEV_READONLY);
     await mockDeckData(page);
     await gotoAndSettle(page, '/dashboard');
+    const tools = page.getByRole('button', { name: 'Workspace tools', exact: true });
+    await expect(tools).toHaveAttribute('aria-expanded', 'false');
+    await tools.tap();
     const strip = page.getByRole('navigation', { name: 'Deal workspace' });
     await expect(strip).toBeVisible({ timeout: 30000 });
     for (const tab of ['Workspace', 'Inbox', 'CRM', 'Calendar']) {
@@ -69,6 +74,7 @@ test.describe('workspace deck (390px phone)', () => {
     await signInAsMock(page, MASTER_DEV_READONLY);
     await mockDeckData(page);
     await gotoAndSettle(page, '/dashboard');
+    await page.getByRole('button', { name: 'Workspace tools', exact: true }).tap();
     const strip = page.getByRole('navigation', { name: 'Deal workspace' });
     await strip.getByRole('link', { name: 'Inbox', exact: true }).click();
     await page.waitForURL('**/dashboard/inbox');
@@ -84,9 +90,7 @@ test.describe('workspace deck (390px phone)', () => {
     await signInAsMock(page, MASTER_DEV_READONLY);
     await mockDeckData(page);
     await gotoAndSettle(page, '/dashboard');
-    await expect(
-      page.getByRole('navigation', { name: 'Deal workspace' }),
-    ).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('button', { name: 'Workspace tools', exact: true })).toHaveAttribute('aria-expanded', 'false');
     // Dispatch inside the deck subtree: DashboardLayout nests DeckPanel
     // within <main>, so the target must be a descendant for the delegated
     // touch handlers to fire (bubbling only travels upward).

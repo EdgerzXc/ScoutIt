@@ -11,6 +11,7 @@ import { motionSafeScrollBehavior } from "@/lib/scrollBehavior";
 import ProvenanceBadge from "@/components/ui/ProvenanceBadge";
 import InViewport from "@/components/ui/InViewport";
 import { canSee, getCurrentTier } from "@/lib/entitlements";
+import { MONETIZATION_PHASES, resolveMonetizationPhase } from "@/lib/monetizationGate";
 import SimpleDetail from "@/components/ui/SimpleDetail";
 import { CHILD_SPACE_LEVEL_LABEL, childSpaceDisplayName, getPropertyHierarchy } from "@/lib/propertyHierarchy";
 
@@ -21,7 +22,7 @@ const DirectCallModal = dynamic(() => import("@/components/property/DirectCallMo
 const OperatorRequestModal = dynamic(() => import("@/components/property/OperatorRequestModal"), { ssr: false });
 const PromoteModal = dynamic(() => import("@/components/property/PromoteModal"), { ssr: false });
 const SpatialVaultWidget = dynamic(() => import("@/components/property/SpatialVaultWidget"), { ssr: false });
-import { Phone } from "lucide-react";
+import { Phone, Building2 } from "lucide-react";
 import SemanticChip from "@/components/ui/SemanticChip";
 import { unitCategoryLabel, isStrCategory } from "@/lib/unitCategory";
 import {
@@ -97,7 +98,9 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
   const [canScrollRight, setCanScrollRight] = useState(true);
 
   useEffect(() => {
-    setUnlockedVault(canSee("vault", getCurrentTier()));
+    const isZeroPaywall = resolveMonetizationPhase() === MONETIZATION_PHASES.PILOT_ZERO_PAYWALL;
+    const effectiveTier = isZeroPaywall ? "universe" : getCurrentTier();
+    setUnlockedVault(canSee("vault", effectiveTier));
   }, []);
 
   useEffect(() => {
@@ -188,13 +191,15 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
   const features = useMemo(() => Array.isArray(unit?.features) ? unit.features : [], [unit]);
   const inclusions = Array.isArray(d.lease_inclusions) ? d.lease_inclusions.filter(Boolean) : [];
 
+  const anyModalOpen = isInquiryOpen || isCallModalOpen || isOperatorRequestOpen || isPromoteOpen || isLightboxOpen;
+
   useEffect(() => {
-    if (!isAutoPlaying || isPhotoHovered || displayPhotos.length <= 1) return;
+    if (!isAutoPlaying || isPhotoHovered || anyModalOpen || displayPhotos.length <= 1) return;
     const timer = setInterval(() => {
       setCurrentImageIndex((i) => (i + 1) % displayPhotos.length);
     }, 5000);
     return () => clearInterval(timer);
-  }, [isAutoPlaying, isPhotoHovered, displayPhotos.length]);
+  }, [isAutoPlaying, isPhotoHovered, anyModalOpen, displayPhotos.length]);
 
   const goPrev = useCallback(() => setCurrentImageIndex(i => (i === 0 ? displayPhotos.length - 1 : i - 1)), [displayPhotos.length]);
   const goNext = useCallback(() => setCurrentImageIndex(i => (i + 1) % displayPhotos.length), [displayPhotos.length]);
@@ -331,14 +336,49 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
     scrollRef.current.scrollLeft = scrollStart.current - delta;
   };
 
-  const handleTabClick = (tabId) => {
-    setActiveTab(tabId);
-    if (typeof window !== "undefined" && window.innerWidth <= 768) {
-      setTimeout(() => {
-        document.querySelector('.zone-story')?.scrollIntoView({ behavior: motionSafeScrollBehavior(), block: 'start' });
-      }, 50);
-    }
-  };
+  const chapters = [
+    { id: "space", label: "The Space" },
+    ...(d.differentiator ? [{ id: "diff", label: "The Differentiator" }] : []),
+    { id: "vault", label: "The Vault" },
+    { id: "terms", label: "Terms & Fit-Out" },
+    { id: "building", label: "The Building" },
+    { id: "yourmove", label: "Your Move" },
+  ];
+
+  function selectChapter(index, keyboard) {
+    const button = scrollRef.current.querySelectorAll('[role="tab"]')[index];
+    setActiveTab(chapters[index].id);
+    if (keyboard) button.focus({ preventScroll: true });
+    button.scrollIntoView({
+      behavior: keyboard ? "instant" : motionSafeScrollBehavior(),
+      block: window.innerWidth <= 768 ? "start" : "nearest",
+      inline: "nearest",
+    });
+  }
+
+  function handleChapterKey(event, index) {
+    const count = chapters.length;
+    const targets = {
+      ArrowLeft: (index + count - 1) % count,
+      ArrowRight: (index + 1) % count,
+      Home: 0,
+      End: count - 1,
+    };
+    if (!Object.hasOwn(targets, event.key)) return;
+    event.preventDefault();
+    selectChapter(targets[event.key], true);
+  }
+
+  function panelProps(id) {
+    return {
+      id: `panel-${id}`,
+      role: "tabpanel",
+      "aria-labelledby": `unit-tab-${id}`,
+      "aria-hidden": activeTab !== id,
+      className: `chapter-panel ${activeTab === id ? "active" : ""}`,
+      inert: activeTab !== id,
+    };
+  }
   const ACCENT = "var(--accent)";
 
   return (
@@ -349,7 +389,7 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
         {/* Back Link Overlay */}
         <Link
           href={`/property/${property.slug}`}
-          style={{ position: "absolute", top: "24px", left: "24px", zIndex: 100, color: "var(--text-muted)", fontFamily: "var(--font-mono)", fontSize: "12px", letterSpacing: "0.12em", textTransform: "uppercase", background: "var(--surface-var)", padding: "8px 12px", borderRadius: "4px", backdropFilter: "blur(4px)", textDecoration: "none", border: "0.5px solid var(--border)" }}
+          style={{ position: "absolute", top: "24px", left: "24px", zIndex: 100, color: "var(--text-muted)", fontFamily: "var(--font-mono)", fontSize: "12px", letterSpacing: "0.12em", textTransform: "uppercase", background: "var(--surface-variant)", padding: "8px 12px", minHeight: "44px", display: "inline-flex", alignItems: "center", borderRadius: "4px", backdropFilter: "blur(4px)", textDecoration: "none", border: "0.5px solid var(--border)" }}
         >
           ← Back to {property.title}
         </Link>
@@ -374,13 +414,18 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
               key={i}
               className={`photo-slide ${photoMode} ${currentImageIndex === i ? "active" : ""}`}
               style={url
-                ? { backgroundImage: `url(${url})`, backgroundPosition: "center", backgroundSize: "cover" }
+                ? { backgroundImage: `url("${url}")`, backgroundPosition: "center", backgroundSize: "cover" }
                 : { background: "linear-gradient(160deg, var(--surface2), var(--bg))", display: "flex", alignItems: "center", justifyContent: "center" }}
             >
               {url ? (
                 <img
                   src={url}
                   alt={`${unitDisplayName} at ${property?.title || "Property"} - ${property?.location || property?.city || 'Philippines'} | Unit Photo ${i + 1} of ${displayPhotos.length}`}
+                  width={1200}
+                  height={800}
+                  loading={i === 0 ? "eager" : "lazy"}
+                  fetchPriority={i === 0 ? "high" : undefined}
+                  decoding="async"
                   style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0 }}
                   itemProp="image"
                 />
@@ -410,12 +455,22 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
           {/* Arrows */}
           {displayPhotos.length > 1 && (
             <>
-              <div className="photo-arrow left" onClick={(e) => { e.stopPropagation(); goPrev(); }}>
-                <svg className="arrow-svg" viewBox="0 0 14 14"><polyline points="9,2 4,7 9,12"/></svg>
-              </div>
-              <div className="photo-arrow right" onClick={(e) => { e.stopPropagation(); goNext(); }}>
-                <svg className="arrow-svg" viewBox="0 0 14 14"><polyline points="5,2 10,7 5,12"/></svg>
-              </div>
+              <button
+                type="button"
+                aria-label="Previous photo"
+                className="photo-arrow left"
+                onClick={(e) => { e.stopPropagation(); goPrev(); }}
+              >
+                <svg className="arrow-svg" viewBox="0 0 14 14" aria-hidden="true"><polyline points="9,2 4,7 9,12"/></svg>
+              </button>
+              <button
+                type="button"
+                aria-label="Next photo"
+                className="photo-arrow right"
+                onClick={(e) => { e.stopPropagation(); goNext(); }}
+              >
+                <svg className="arrow-svg" viewBox="0 0 14 14" aria-hidden="true"><polyline points="5,2 10,7 5,12"/></svg>
+              </button>
             </>
           )}
 
@@ -424,7 +479,15 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
             <div className="photo-controls-left">
               <div className="photo-dots">
                 {displayPhotos.map((_, i) => (
-                  <div key={i} className={`dot ${currentImageIndex === i ? "active" : ""}`} onClick={() => setCurrentImageIndex(i)} />
+                  <button
+                    key={i}
+                    type="button"
+                    aria-label={`View photo ${i + 1}`}
+                    aria-current={currentImageIndex === i ? "true" : undefined}
+                    className={`dot ${currentImageIndex === i ? "active" : ""}`}
+                    style={{ padding: 0, border: "none" }}
+                    onClick={() => setCurrentImageIndex(i)}
+                  />
                 ))}
               </div>
               {displayPhotos.length > 1 && (
@@ -455,20 +518,17 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
 
         {/* ════ ZONE 2 – NAV (drag-to-scroll) ════ */}
         <div className={`zone-nav ${canScrollLeft ? "can-scroll-left" : ""} ${canScrollRight ? "can-scroll-right" : ""}`}>
-          <div className="nav-inner" role="tablist" ref={scrollRef} style={{ scrollbarWidth: "none", msOverflowStyle: "none", cursor: "grab" }} onPointerDown={onDragStart} onPointerUp={onDragEnd} onPointerCancel={onDragEnd} onPointerMove={onDragMove}>
-            {[
-              { id: "space", label: "The Space" },
-              ...(d.differentiator ? [{ id: "diff", label: "The Differentiator" }] : []),
-              { id: "vault", label: "The Vault" },
-              { id: "terms", label: "Terms & Fit-Out" },
-              { id: "building", label: "The Building" },
-              { id: "yourmove", label: "Your Move" }
-            ].map((tab, idx, arr) => (
+          <div className="nav-inner" role="tablist" aria-label="Unit chapters" ref={scrollRef} style={{ scrollbarWidth: "none", msOverflowStyle: "none", cursor: "grab" }} onPointerDown={onDragStart} onPointerUp={onDragEnd} onPointerCancel={onDragEnd} onPointerMove={onDragMove}>
+            {chapters.map((tab, idx, arr) => (
               <span key={tab.id} style={{ display: "contents" }}>
                 <button
                   type="button" role="tab" aria-selected={activeTab === tab.id}
+                  id={`unit-tab-${tab.id}`}
+                  aria-controls={`panel-${tab.id}`}
+                  tabIndex={activeTab === tab.id ? 0 : -1}
                   className={`nav-chapter ${tab.id === "yourmove" ? "nav-chapter--cta" : ""} ${activeTab === tab.id ? "active" : ""}`}
-                  onClick={() => handleTabClick(tab.id)}
+                  onClick={(event) => selectChapter(idx, event.detail === 0)}
+                  onKeyDown={(event) => handleChapterKey(event, idx)}
                 >
                   <span className="chapter-label">{tab.label}</span>
                 </button>
@@ -482,7 +542,7 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
         <div className="zone-story">
           
           {/* ── 01: THE SPACE ── */}
-          <div className={`chapter-panel ${activeTab === "space" ? "active" : ""}`} id="panel-space">
+          <div {...panelProps("space")}>
             <div className="panel-content">
               <div style={{marginBottom:"32px"}}>
                 <div style={{fontFamily:"var(--font-mono)", fontSize:"12px", color:"var(--text-secondary)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:"10px"}}>01 · The Space</div>
@@ -536,7 +596,7 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
 
                   {activeScenario.floor_plan_2d_url && (
                     <div style={{ marginTop: "16px", width: "100%", borderRadius: "6px", overflow: "hidden", border: "0.5px solid var(--border)" }}>
-                      <img src={activeScenario.floor_plan_2d_url} alt={`${activeScenario.label} layout`} style={{ width: "100%", display: "block" }} />
+                      <img src={activeScenario.floor_plan_2d_url} alt={`${activeScenario.label} layout`} width={800} height={500} loading="lazy" decoding="async" style={{ width: "100%", height: "auto", display: "block" }} />
                     </div>
                   )}
                 </div>
@@ -568,7 +628,7 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
 
           {/* ── 02: THE DIFFERENTIATOR ── */}
           {d.differentiator && (
-            <div className={`chapter-panel ${activeTab === "diff" ? "active" : ""}`} id="panel-diff">
+            <div {...panelProps("diff")}>
               <div className="panel-content">
                 <div style={{marginBottom:"32px"}}>
                   <div style={{fontFamily:"var(--font-mono)", fontSize:"12px", color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:"10px"}}>02 · The Differentiator</div>
@@ -583,7 +643,7 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
           )}
 
           {/* ── 03: THE VAULT ── */}
-          <div className={`chapter-panel ${activeTab === "vault" ? "active" : ""}`} id="panel-vault">
+          <div {...panelProps("vault")}>
             <div className="panel-content" style={{ maxWidth: "100%" }} tabIndex={0} aria-label="Scrollable Spatial Vault content">
               <div style={{marginBottom:"32px"}}>
                 <div style={{fontFamily:"var(--font-mono)", fontSize:"12px", color:ACCENT, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:"10px"}}>PREMIUM · THE SPATIAL VAULT</div>
@@ -616,7 +676,7 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
           </div>
 
           {/* ── 04: TERMS ── */}
-          <div className={`chapter-panel ${activeTab === "terms" ? "active" : ""}`} id="panel-terms">
+          <div {...panelProps("terms")}>
             <div className="panel-content">
               <div style={{marginBottom:"32px"}}>
                 <div style={{fontFamily:"var(--font-mono)", fontSize:"12px", color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:"10px"}}>04 · Terms & Fit-Out</div>
@@ -653,7 +713,7 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
           </div>
 
           {/* ── 05: THE BUILDING ── */}
-          <div className={`chapter-panel ${activeTab === "building" ? "active" : ""}`} id="panel-building">
+          <div {...panelProps("building")}>
             <div className="panel-content">
               <div style={{marginBottom:"32px"}}>
                 <div style={{fontFamily:"var(--font-mono)", fontSize:"12px", color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:"10px"}}>05 · Spatial Intelligence & Building</div>
@@ -698,13 +758,27 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
                   </div>
                 }
               >
-                <SpatialCanvas
-                  lat={property.latitude || property.lat || 14.5547}
-                  lng={property.longitude || property.lng || 121.0244}
-                  propertyTitle={property.title}
-                  initialLens="command"
-                  availableLenses={["command", "location", "flood", "transit"]}
-                />
+                {(() => {
+                  const rawLat = property.latitude ?? property.lat;
+                  const rawLng = property.longitude ?? property.lng;
+                  const latNum = rawLat !== null && rawLat !== undefined && String(rawLat).trim() !== "" ? Number(rawLat) : NaN;
+                  const lngNum = rawLng !== null && rawLng !== undefined && String(rawLng).trim() !== "" ? Number(rawLng) : NaN;
+                  return Number.isFinite(latNum) && Number.isFinite(lngNum) && (latNum !== 0 || lngNum !== 0);
+                })() ? (
+                  <SpatialCanvas
+                    lat={Number(property.latitude ?? property.lat)}
+                    lng={Number(property.longitude ?? property.lng)}
+                    propertyTitle={property.title}
+                    initialLens="command"
+                    availableLenses={["command", "location", "flood", "transit"]}
+                  />
+                ) : (
+                  <div style={{ height: "300px", background: "var(--surface)", border: "0.5px solid var(--border)", borderRadius: "4px", display: "flex", alignItems: "center", justifyContent: "center", padding: "24px", textAlign: "center" }}>
+                    <span style={{ fontFamily: "var(--font-mono)", fontSize: "12px", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--text-muted)" }}>
+                      Verified building coordinates pending geocoding
+                    </span>
+                  </div>
+                )}
               </InViewport>
               </SimpleDetail>
 
@@ -724,7 +798,7 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
           </div>
 
           {/* ── 06: YOUR MOVE ── */}
-          <div className={`chapter-panel ${activeTab === "yourmove" ? "active" : ""}`} id="panel-yourmove">
+          <div {...panelProps("yourmove")}>
             <div className="panel-content">
               <div style={{marginBottom:"32px"}}>
                 <div style={{fontFamily:"var(--font-mono)", fontSize:"12px", color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:"10px"}}>06 · Your Move</div>
@@ -797,7 +871,7 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
                   }}
                   className="hover:border-gold-accent hover:text-gold-accent transition-colors"
                 >
-                  <span>🏢</span> Apply to Operate This Space →
+                  <Building2 size={14} aria-hidden="true" /> Apply to Operate This Space →
                 </button>
               )}
 
@@ -932,11 +1006,14 @@ export default function UnitMasterPage({ slug, unitId, previewProperty, previewU
           )}
 
           <div className="lightbox-content" onClick={(e) => e.stopPropagation()}>
-            <img 
-              src={displayPhotos[currentImageIndex]} 
+            <img
+              src={displayPhotos[currentImageIndex]}
               alt={`${unitDisplayName || "Unit"} fullscreen view`}
-              className={`lightbox-image ${photoMode}`} 
+              className={`lightbox-image ${photoMode}`}
+              width={1200}
+              height={800}
               loading="lazy"
+              decoding="async"
             />
           </div>
 

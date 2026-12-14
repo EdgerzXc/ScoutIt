@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
@@ -24,49 +24,90 @@ const toneForBadge = (badge) => BADGE_TONES[badge.id] || BADGE_TONES.FOUNDING_SE
 export default function BadgeRegistryPage() {
   const [userBadges, setUserBadges] = useState([]);
   const [badgeDefs, setBadgeDefs] = useState([]);
+  const [registryLoading, setRegistryLoading] = useState(true);
+  const [registryError, setRegistryError] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
 
   const showToast = (message, type = "error") => {
     setToast({ message, type });
-    setTimeout(() => setToast(null), 3000);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast(null);
+    }, 3000);
   };
 
   useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     let alive = true;
+    setRegistryLoading(true);
+    setRegistryError(false);
+
     // Real counts (claimed/status) always come from the server, regardless of who's logged in.
     fetch("/api/badges")
-      .then((res) => res.json())
-      .then((data) => { if (alive) setBadgeDefs(data.definitions || []); })
+      .then((res) => {
+        if (!res.ok) throw new Error(`Badge registry unavailable (${res.status})`);
+        return res.json().catch(() => ({}));
+      })
+      .then((data) => {
+        if (!alive) return;
+        setBadgeDefs(Array.isArray(data?.definitions) ? data.definitions : []);
+        setRegistryError(false);
+      })
       .catch((err) => {
-        // Navigating away aborts the fetch — only report while still mounted.
-        if (alive) console.error("Failed to load badge registry:", err);
+        if (!alive) return;
+        console.error("Failed to load badge registry:", err);
+        setRegistryError(true);
+      })
+      .finally(() => {
+        if (alive) setRegistryLoading(false);
       });
 
     const loadUserBadges = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        const { data: rows } = await supabase
-          .from("user_badges")
-          .select("badge_id, earned_at, seat_number, is_transferable")
-          .eq("user_id", session.user.id);
-        setUserBadges((rows || []).map((r) => ({
-          id: r.badge_id,
-          minted_at: r.earned_at,
-          seat_number: r.seat_number,
-          is_transferable: r.is_transferable,
-        })));
-        return;
-      }
-      // No real session — fall back to the dev-toolbox mock user, if any.
-      const userStr = localStorage.getItem("scoutit_user");
-      if (userStr) {
-        const user = JSON.parse(userStr);
-        setUserBadges(user.badges || []);
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!alive) return;
+        if (session?.user) {
+          setIsAuthenticated(true);
+          const { data: rows } = await supabase
+            .from("user_badges")
+            .select("badge_id, earned_at, seat_number, is_transferable")
+            .eq("user_id", session.user.id);
+          if (!alive) return;
+          setUserBadges((rows || []).map((r) => ({
+            id: r.badge_id,
+            minted_at: r.earned_at,
+            seat_number: r.seat_number,
+            is_transferable: r.is_transferable,
+          })));
+          return;
+        }
+        setIsAuthenticated(false);
+        // No real session — fall back to the dev-toolbox mock user, if any.
+        const userStr = localStorage.getItem("scoutit_user");
+        if (userStr) {
+          try {
+            const user = JSON.parse(userStr);
+            if (alive) setUserBadges(Array.isArray(user?.badges) ? user.badges : []);
+          } catch {
+            if (alive) setUserBadges([]);
+          }
+        }
+      } catch {
+        if (alive) setIsAuthenticated(false);
       }
     };
     loadUserBadges();
     return () => { alive = false; };
-  }, []);
+  }, [retryNonce]);
 
   const activeBadges = badgeDefs.filter((b) => b.status === "ACTIVE");
   const soldOutBadges = badgeDefs.filter((b) => b.status === "SOLD_OUT");
@@ -92,8 +133,8 @@ export default function BadgeRegistryPage() {
         },
         body: JSON.stringify({ badgeId })
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         setUserBadges((data.badges || []).map((b) => ({
           id: b.badge_id,
           minted_at: b.earned_at,
@@ -102,8 +143,10 @@ export default function BadgeRegistryPage() {
         })));
         // Refresh real counts so the progress bar reflects the new claim immediately.
         fetch("/api/badges")
-          .then((r) => r.json())
-          .then((d) => setBadgeDefs(d.definitions || []))
+          .then((r) => (r.ok ? r.json().catch(() => ({})) : {}))
+          .then((d) => {
+            if (Array.isArray(d?.definitions)) setBadgeDefs(d.definitions);
+          })
           .catch(() => {});
         showToast("Badge claimed successfully!", "success");
       } else {
@@ -118,7 +161,7 @@ export default function BadgeRegistryPage() {
   };
 
   return (
-    <main className="min-h-screen min-h-dvh flex flex-col bg-[var(--bg)] badges-lens">
+    <div className="min-h-screen min-h-dvh flex flex-col bg-[var(--bg)] badges-lens">
       <Header />
       
       {/* Toast Notification */}
@@ -129,14 +172,23 @@ export default function BadgeRegistryPage() {
         </div>
       )}
 
-      <div className="flex-grow max-w-4xl w-full mx-auto px-6 py-24 sm:py-32">
+      <main className="flex-grow max-w-4xl w-full mx-auto px-6 py-24 sm:py-32">
         <div className="mb-6">
-          <Link
-            href="/profile"
-            className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-text-muted hover:text-accent transition-colors"
-          >
-            ← Back to Profile
-          </Link>
+          {isAuthenticated ? (
+            <Link
+              href="/profile"
+              className="inline-flex min-h-11 items-center gap-2 font-mono text-xs uppercase tracking-wider text-text-muted hover:text-accent transition-colors"
+            >
+              ← Back to Profile
+            </Link>
+          ) : (
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center gap-2 font-mono text-xs uppercase tracking-wider text-text-muted hover:text-accent transition-colors"
+            >
+              ← Back to Home
+            </Link>
+          )}
         </div>
         
         {/* Header Section */}
@@ -148,7 +200,7 @@ export default function BadgeRegistryPage() {
             ScoutIt Badge Registry
           </h1>
           <p className="font-body text-text-secondary text-sm sm:text-base max-w-2xl mx-auto leading-relaxed">
-            A public ledger of the platform&apos;s earned honors. Badges are staff-granted for verified contributions or claimed through the pioneer flow — they are never sold and confer no priced benefit today. Once a cohort is full, it is permanently locked.
+            A public ledger of the platform&apos;s earned honors. Badges are staff-granted for verified contributions or claimed through the pioneer flow. They are never sold and confer no priced benefit today. Once a cohort is full, it is permanently locked.
           </p>
         </div>
 
@@ -168,7 +220,25 @@ export default function BadgeRegistryPage() {
             <h2 className="font-display text-2xl text-text-primary">Active Cohorts</h2>
             <div className="h-px bg-border flex-grow"></div>
           </div>
-          
+
+          {registryLoading ? (
+            <div className="p-8 rounded-xl border border-border bg-surface text-center font-mono text-xs uppercase tracking-wider text-text-secondary" role="status">
+              Loading badge cohorts…
+            </div>
+          ) : registryError ? (
+            <div className="p-8 rounded-xl border border-border bg-surface text-center space-y-4" role="alert">
+              <p className="text-sm text-text-secondary">
+                Could not load the badge registry right now.
+              </p>
+              <button
+                type="button"
+                onClick={() => setRetryNonce((n) => n + 1)}
+                className="min-h-11 px-5 py-2.5 rounded border border-[var(--accent-muted)] text-accent font-mono text-xs uppercase tracking-wider hover:bg-[var(--accent-dim)] transition-colors"
+              >
+                Retry
+              </button>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {activeBadges.map((badge) => {
               const userBadge = userBadges.find((b) => b.id === badge.id);
@@ -178,6 +248,17 @@ export default function BadgeRegistryPage() {
               const perks = badge.perks || PIONEER_PERKS[badge.id] || null;
               const isPioneer = isPioneerBadge(badge.id);
               const userHasAnyPioneer = hasAnyPioneerBadge(userBadges);
+              const revealDetails = userHasIt || isPioneer;
+              const maxSlots = Number(badge.max_slots) || 0;
+              const claimed = Number(badge.claimed) || 0;
+              const progressPct = maxSlots > 0 ? Math.min(100, Math.max(0, (claimed / maxSlots) * 100)) : 0;
+              const roleContext = badge.id === "PIONEER_BROKER"
+                ? "Licensed Broker Charter"
+                : badge.id === "PIONEER_OWNER"
+                ? "Property Owner Charter"
+                : badge.id === "PIONEER_CREATOR"
+                ? "Spatial Creator Charter"
+                : null;
               
               return (
               <div 
@@ -206,23 +287,30 @@ export default function BadgeRegistryPage() {
                     <span className="font-mono text-[12px] uppercase tracking-widest px-2 py-1 rounded border border-[var(--accent-border)] text-text-primary bg-[var(--accent-dim)]">
                       ★ OWNED{seatLabel ? ` · ${seatLabel}` : ''}
                     </span>
+                  ) : isPioneer ? (
+                    <span className="font-mono text-[12px] uppercase tracking-widest px-2 py-1 rounded border border-[var(--accent-muted)] text-accent bg-surface2">
+                      {roleContext || "OPEN CHARTER"}
+                    </span>
                   ) : (
                     <span className="font-mono text-[12px] uppercase tracking-widest px-2 py-1 rounded border border-border text-text-secondary bg-surface2">
-                      LOCKED SILHOUETTE
+                      STAFF GRANTED
                     </span>
                   )}
                 </div>
 
-                <h3 className="font-display text-xl text-text-primary mb-2" style={{ color: userHasIt ? 'var(--on-surface)' : 'var(--text-secondary)' }}>
-                  {userHasIt ? badge.name : "??? RARE HONOR ???"}
+                <h3 className="font-display text-xl text-text-primary mb-2" style={{ color: userHasIt ? 'var(--on-surface)' : 'var(--text-primary)' }}>
+                  {revealDetails ? badge.name : "Earned Honor"}
                 </h3>
-                <p className="text-text-secondary text-sm mb-4 h-12 overflow-hidden text-ellipsis line-clamp-2" style={{ color: 'var(--text-secondary)' }}>
-                  {userHasIt ? badge.description : "Requirement details are hidden. Only the worthy may claim this."}
+                <p className="text-text-secondary text-sm mb-4 min-h-12" style={{ color: 'var(--text-secondary)' }}>
+                  {revealDetails ? badge.description : "Granted by staff review for verified platform contributions."}
                 </p>
 
                 {/* Active Perks / Incentives Matrix */}
                 {perks && (
                   <div className="mb-4 pt-3 border-t border-border flex flex-wrap gap-1.5">
+                    <span className="w-full font-mono text-[12px] uppercase tracking-wider text-text-muted mb-0.5">
+                      Planned Charter Perk
+                    </span>
                     {perks.queue_priority && (
                       <span className="font-mono text-xs uppercase tracking-wider px-2 py-0.5 rounded border border-[var(--accent-muted)] bg-surface2 text-accent">
                         Queue Priority
@@ -279,19 +367,23 @@ export default function BadgeRegistryPage() {
                 {/* Progress Bar */}
                 <div className="mt-auto">
                   <div className="flex justify-between font-mono text-[12px] uppercase tracking-widest mb-2" style={{ color: 'var(--text-secondary)' }}>
-                    <span>Slots Claimed</span>
-                    <span style={{ color: userHasIt ? tone.ink : 'var(--text-secondary)', fontWeight: 'bold' }}>{badge.claimed} / {badge.max_slots}</span>
+                    <span>{maxSlots > 0 ? "Slots Claimed" : "Honors Issued"}</span>
+                    <span style={{ color: userHasIt ? tone.ink : 'var(--text-secondary)', fontWeight: 'bold' }}>
+                      {maxSlots > 0 ? `${claimed} / ${maxSlots}` : `${claimed} issued`}
+                    </span>
                   </div>
-                  <div className="w-full h-1.5 bg-surface2 rounded-full overflow-hidden border border-border">
-                    <div 
-                      className="h-full rounded-full transition-[width] duration-1000 ease-out"
-                      style={{ 
-                        width: `${(badge.claimed / badge.max_slots) * 100}%`,
-                        background: userHasIt ? tone.ink : 'var(--border-solid)',
-                        boxShadow: userHasIt ? 'var(--shadow-glow-soft)' : 'none'
-                      }}
-                    ></div>
-                  </div>
+                  {maxSlots > 0 && (
+                    <div className="w-full h-1.5 bg-surface2 rounded-full overflow-hidden border border-border">
+                      <div
+                        className="h-full rounded-full transition-[width] duration-1000 ease-out"
+                        style={{
+                          width: `${progressPct}%`,
+                          background: userHasIt ? tone.ink : 'var(--border-solid)',
+                          boxShadow: userHasIt ? 'var(--shadow-glow-soft)' : 'none'
+                        }}
+                      ></div>
+                    </div>
+                  )}
                 </div>
 
                 {!userHasIt && (
@@ -302,16 +394,17 @@ export default function BadgeRegistryPage() {
                       </div>
                     ) : (
                       <button 
+                        type="button"
                         onClick={() => handleClaimBadge(badge.id)}
                         disabled={claimingId === badge.id}
-                        className="badge-claim-btn mt-6 w-full block text-center font-mono text-[12px] uppercase tracking-[0.12em] py-3 rounded border transition-colors"
+                        className="badge-claim-btn mt-6 w-full min-h-11 block text-center font-mono text-[12px] uppercase tracking-[0.12em] py-3 rounded border transition-colors"
                       >
                         {claimingId === badge.id ? 'CLAIMING...' : 'CLAIM FREE BADGE →'}
                       </button>
                     )
                   ) : (
                     <span className="mt-6 block text-center font-mono text-[12px] uppercase tracking-[0.12em] py-3 rounded border border-border bg-surface2 text-text-secondary">
-                      Staff-granted honor — no purchase path
+                      Staff-granted honor, no purchase path
                       {" "}<Link className="underline hover:text-on-surface" href="/contact">Ask about honors →</Link>
                     </span>
                   )
@@ -319,6 +412,7 @@ export default function BadgeRegistryPage() {
               </div>
             )})}
           </div>
+          )}
         </div>
 
         {/* HISTORICAL / SOLD OUT COHORTS */}
@@ -404,9 +498,9 @@ export default function BadgeRegistryPage() {
           </div>
         </div>
 
-      </div>
+      </main>
 
       <Footer />
-    </main>
+    </div>
   );
 }

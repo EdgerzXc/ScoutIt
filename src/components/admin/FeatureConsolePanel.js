@@ -1,10 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import { supabase } from "@/lib/supabaseClient";
 import { ShieldAlert, Lock, Unlock, Bot, Brain, AlertTriangle, RefreshCw, CheckCircle2, XCircle } from "lucide-react";
 import { sanitizeError } from "@/lib/sanitizeError";
 import InfoTip from "@/components/ui/InfoTip";
+import { useModalDialog } from "@/components/ui/useModalDialog";
 import entrance from "@/components/ui/OverlayEntrance.module.css";
 import {
   MONETIZATION_PHASES,
@@ -23,8 +25,18 @@ export default function FeatureConsolePanel() {
   const [message, setMessage] = useState(null);
 
   // Caution modal state for global_read_only switch
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [pendingFlagToggle, setPendingFlagToggle] = useState(null);
+  const confirmDialogRef = useRef(null);
+  const closeConfirmModal = useCallback(() => {
+    setConfirmModalOpen(false);
+    setPendingFlagToggle(null);
+  }, []);
+  useModalDialog(confirmDialogRef, { active: confirmModalOpen && mounted, onClose: closeConfirmModal });
 
   const authHeaders = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
@@ -37,7 +49,7 @@ export default function FeatureConsolePanel() {
     setMessage(null);
     try {
       const res = await fetch("/api/admin/feature-flags", { headers: await authHeaders() });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to load feature flags.");
       const loadedFlags = data.flags || [];
       setFlags(loadedFlags);
@@ -56,19 +68,6 @@ export default function FeatureConsolePanel() {
   useEffect(() => {
     fetchFlags();
   }, [fetchFlags]);
-
-  useEffect(() => {
-    if (!confirmModalOpen) return;
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        setConfirmModalOpen(false);
-        setPendingFlagToggle(null);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [confirmModalOpen]);
 
   const handleToggleClick = (flag) => {
     const nextState = !flag.is_enabled;
@@ -90,7 +89,7 @@ export default function FeatureConsolePanel() {
         headers: await authHeaders(),
         body: JSON.stringify({ action: "set_paywall_phase", phase: targetPhase }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to switch paywall gate.");
 
       const nextPhase = data.monetizationPhase || targetPhase;
@@ -129,7 +128,7 @@ export default function FeatureConsolePanel() {
         headers: await authHeaders(),
         body: JSON.stringify({ flagId, isEnabled }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to update feature flag.");
 
       const nowIso = new Date().toISOString();
@@ -176,7 +175,7 @@ export default function FeatureConsolePanel() {
       case "deep_intel":
         return <Brain size={20} className="text-purple-400" />;
       default:
-        return <RefreshCw size={20} className="text-gray-400" />;
+        return <RefreshCw size={20} className="text-text-muted" />;
     }
   };
 
@@ -189,21 +188,22 @@ export default function FeatureConsolePanel() {
   return (
     <div className="feature-console-panel space-y-6">
       {/* Header info */}
-      <div className="flex items-center justify-between p-4 bg-surface border border-gold-accent/20 rounded-xl">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-surface border border-gold-accent/20 rounded-xl">
         <div>
-          <h2 className="text-base font-semibold text-white flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-gold-accent motion-safe:animate-pulse" />
+          <h2 className="text-base font-semibold text-on-surface flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-gold-accent" />
             Live Feature & Kill-Switch Console
             <InfoTip tipId="adminKillSwitches" label="About system switches" />
           </h2>
-          <p className="text-xs text-gray-400 mt-1">
+          <p className="text-xs text-text-secondary mt-1">
             Real-time system controls. Toggles update site behavior across database endpoints immediately.
           </p>
         </div>
         <button
+          type="button"
           onClick={fetchFlags}
           disabled={loading}
-          className="px-3 py-1.5 bg-surface-alt hover:bg-surface text-xs text-text-secondary rounded border border-surface-variant transition flex items-center gap-1.5"
+          className="min-h-11 px-3 py-1.5 bg-surface-alt hover:bg-surface text-xs text-text-secondary rounded border border-surface-variant transition flex items-center gap-1.5"
         >
           <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
           Refresh Status
@@ -213,10 +213,11 @@ export default function FeatureConsolePanel() {
       {/* Alert toast */}
       {message && (
         <div
+          role={message.type === "error" ? "alert" : "status"}
           className={`p-3 rounded-lg text-xs font-medium flex items-center gap-2 ${
             message.type === "success"
-              ? "bg-green-500/10 border border-green-500/30 text-green-400"
-              : "bg-red-500/10 border border-red-500/30 text-red-400"
+              ? "bg-success/10 border border-success/30 text-success"
+              : "bg-error/10 border border-error/30 text-error"
           }`}
         >
           {message.type === "success" ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
@@ -244,8 +245,8 @@ export default function FeatureConsolePanel() {
                 Phase: {monetizationPhase}
               </span>
             </div>
-            <h3 className="text-base font-bold text-white">
-              Phased Paywall Gate — Master 1-Click Switch
+            <h3 className="text-base font-bold text-on-surface">
+              Phased Paywall Gate: Master 1-Click Switch
             </h3>
             <p className="text-xs text-text-secondary max-w-2xl leading-relaxed">
               {isPaywallEnforced
@@ -262,8 +263,8 @@ export default function FeatureConsolePanel() {
               onClick={() => executePaywallPhaseChange(MONETIZATION_PHASES.PILOT_ZERO_PAYWALL)}
               className={`min-h-11 px-4 py-2.5 rounded-lg font-mono text-[12px] uppercase tracking-wider font-bold transition flex items-center gap-2 border ${
                 !isPaywallEnforced
-                  ? "bg-gold-accent text-black border-gold-accent cursor-default"
-                  : "bg-background text-text-secondary border-surface-variant hover:border-gold-accent/50 hover:text-white"
+                  ? "bg-[var(--accent-fill)] text-[var(--on-accent)] border-gold-accent cursor-default"
+                  : "bg-background text-text-secondary border-surface-variant hover:border-gold-accent/50 hover:text-on-surface"
               }`}
             >
               <Unlock size={14} />
@@ -276,8 +277,8 @@ export default function FeatureConsolePanel() {
               onClick={() => executePaywallPhaseChange(MONETIZATION_PHASES.PRODUCTION_ENFORCED)}
               className={`min-h-11 px-4 py-2.5 rounded-lg font-mono text-[12px] uppercase tracking-wider font-bold transition flex items-center gap-2 border ${
                 isPaywallEnforced
-                  ? "bg-gold-accent text-black border-gold-accent cursor-default"
-                  : "bg-background text-text-secondary border-surface-variant hover:border-gold-accent/50 hover:text-white"
+                  ? "bg-[var(--accent-fill)] text-[var(--on-accent)] border-gold-accent cursor-default"
+                  : "bg-background text-text-secondary border-surface-variant hover:border-gold-accent/50 hover:text-on-surface"
               }`}
             >
               <Lock size={14} />
@@ -303,7 +304,7 @@ export default function FeatureConsolePanel() {
                 key={flag.id}
                 className={`p-5 rounded-xl border transition-all relative overflow-hidden flex flex-col justify-between ${
                   isDanger && isActive
-                    ? "bg-red-950/20 border-red-500/60 shadow-[0_0_20px_var(--red-dim)]"
+                    ? "bg-error/10 border-red-500/60 shadow-[0_0_20px_var(--red-dim)]"
                     : isActive
                     ? "bg-surface border-gold-accent/40 shadow-[0_0_15px_rgba(var(--accent-rgb),0.08)]"
                     : "bg-background border-surface-variant opacity-75"
@@ -316,7 +317,7 @@ export default function FeatureConsolePanel() {
                       <div
                         className={`p-2.5 rounded-lg border ${
                           isDanger && isActive
-                            ? "bg-red-500/10 border-red-500/30"
+                            ? "bg-error/10 border-red-500/30"
                             : isActive
                             ? "bg-gold-accent/10 border-gold-accent/30"
                             : "bg-surface-alt border-surface-variant"
@@ -325,16 +326,16 @@ export default function FeatureConsolePanel() {
                         {getFlagIcon(flag.id)}
                       </div>
                       <div>
-                        <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                        <h4 className="text-sm font-bold text-on-surface flex items-center gap-2">
                           {flag.name}
                           {isDanger && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[12px] font-mono tracking-wider uppercase rounded bg-red-500/20 text-red-400 border border-red-500/30">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[12px] font-mono tracking-wider uppercase rounded bg-error/15 text-error border border-error/30">
                               SAFETY CRITICAL
                               <InfoTip tipId="adminGlobalReadOnly" label="About read-only mode" />
                             </span>
                           )}
                         </h4>
-                        <span className="text-[12px] font-mono text-gray-500 uppercase tracking-widest">
+                        <span className="text-[12px] font-mono text-text-muted uppercase tracking-widest">
                           ID: {flag.id}
                         </span>
                       </div>
@@ -342,6 +343,7 @@ export default function FeatureConsolePanel() {
 
                     {/* Interactive Toggle Switch */}
                     <button
+                      type="button"
                       onClick={() => handleToggleClick(flag)}
                       disabled={updatingId === flag.id}
                       className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
@@ -349,7 +351,7 @@ export default function FeatureConsolePanel() {
                           ? isDanger
                             ? "bg-red-600"
                             : "bg-gold-accent"
-                          : "bg-gray-800"
+                          : "bg-surface-variant"
                       }`}
                       role="switch"
                       aria-checked={isActive}
@@ -364,29 +366,29 @@ export default function FeatureConsolePanel() {
                     </button>
                   </div>
 
-                  <p className="text-xs text-gray-400 leading-relaxed mb-4">
+                  <p className="text-xs text-text-secondary leading-relaxed mb-4">
                     {flag.description}
                   </p>
                 </div>
 
                 {/* Bottom Row: Status Badge */}
                 <div className="pt-3 border-t border-surface-variant flex items-center justify-between text-[12px]">
-                  <span className="text-gray-500 font-mono">
+                  <span className="text-text-muted font-mono">
                     State:{" "}
                     <strong
                       className={`font-semibold ${
                         isActive
                           ? isDanger
-                            ? "text-red-400"
+                            ? "text-error"
                             : "text-gold-accent"
-                          : "text-gray-500"
+                          : "text-text-muted"
                       }`}
                     >
                       {isActive ? (isDanger ? "EMERGENCY FROZEN" : "ACTIVE / ON") : "OFF / DISABLED"}
                     </strong>
                   </span>
                   {flag.updated_at && (
-                    <span className="text-[12px] text-gray-600 font-mono">
+                    <span className="text-[12px] text-text-muted font-mono">
                       Updated {new Date(flag.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </span>
                   )}
@@ -398,22 +400,24 @@ export default function FeatureConsolePanel() {
       )}
 
       {/* Caution Confirmation Modal for Emergency Read-Only Mode */}
-      {confirmModalOpen && (
+      {confirmModalOpen && mounted && createPortal(
         <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="emergency-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm motion-safe:animate-fadeIn"
+          className="fixed inset-0 z-[1100] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-sm motion-safe:animate-fadeIn"
           style={{ background: "var(--modal-scrim)" }}
           onClick={(e) => {
             if (e.target === e.currentTarget) {
-              setConfirmModalOpen(false);
-              setPendingFlagToggle(null);
+              closeConfirmModal();
             }
           }}
         >
-          <div className={`max-w-md w-full bg-surface border-2 border-red-500/80 rounded-2xl p-6 shadow-lg space-y-4 ${entrance.panel}`}>
-            <div className="w-12 h-12 rounded-full bg-red-500/10 border border-red-500/40 flex items-center justify-center mx-auto text-red-500">
+          <div
+            ref={confirmDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="emergency-modal-title"
+            className={`max-w-md w-full bg-surface border-2 border-red-500/80 rounded-2xl p-6 shadow-lg space-y-4 ${entrance.panel}`}
+          >
+            <div className="w-12 h-12 rounded-full bg-error/10 border border-error/40 flex items-center justify-center mx-auto text-error">
               <AlertTriangle size={24} />
             </div>
 
@@ -432,27 +436,27 @@ export default function FeatureConsolePanel() {
 
             <div className="flex gap-3 pt-2">
               <button
-                onClick={() => {
-                  setConfirmModalOpen(false);
-                  setPendingFlagToggle(null);
-                }}
-                className="flex-1 py-2.5 bg-surface-alt hover:bg-surface-variant text-text-secondary font-semibold text-xs rounded-xl border border-surface-variant transition-all"
+                type="button"
+                onClick={closeConfirmModal}
+                className="flex-1 min-h-11 py-2.5 bg-surface-alt hover:bg-surface-variant text-text-secondary font-semibold text-xs rounded-xl border border-surface-variant transition-all"
               >
                 CANCEL
               </button>
               <button
+                type="button"
                 onClick={() => {
                   if (pendingFlagToggle) {
                     executeToggle(pendingFlagToggle.flagId, pendingFlagToggle.isEnabled);
                   }
                 }}
-                className="flex-1 py-2.5 bg-red-600 hover:bg-red-500 text-white font-bold text-xs rounded-xl shadow-lg transition-all"
+                className="flex-1 min-h-11 py-2.5 bg-red-600 hover:bg-red-500 text-white font-bold text-xs rounded-xl shadow-lg transition-all"
               >
                 PAUSE WRITES
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

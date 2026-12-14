@@ -72,7 +72,7 @@ describe("owner property editor contract", () => {
     const update = context.slice(start, context.indexOf("// Withdraw is a recoverable", start));
     const confirmation = update.indexOf("if (!res.ok || result.success !== true)");
     expect(confirmation).toBeGreaterThan(0);
-    expect(update.indexOf("setListings(")).toBeGreaterThan(confirmation);
+    expect(update.indexOf("setPrivateListings(")).toBeGreaterThan(confirmation);
   });
 });
 

@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Building2, Cog, X, DoorOpen, MessageSquare, Compass, ChevronRight, SlidersHorizontal, Radio, Plus } from "lucide-react";
+import { useModalDialog } from "../ui/useModalDialog";
 import InventoryGridManager from "./InventoryGridManager";
 import BuildingShellAttachModal from "./BuildingShellAttachModal";
 import { useDashboard } from "../../context/DashboardContext";
@@ -21,14 +23,27 @@ export default function OperatorMode() {
   const [buildings, setBuildings] = useState(null); // null = loading
   const [actionModalOpen, setActionModalOpen] = useState(false);
   const [shellModalOpen, setShellModalOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const [savingIds, setSavingIds] = useState(() => new Set());
   const [saveFeedback, setSaveFeedback] = useState({});
   const [loadError, setLoadError] = useState("");
   const [loadedActor, setLoadedActor] = useState(null);
   const savingRef = useRef(new Set());
   const blockedRef = useRef(new Set());
+  const saveTimersRef = useRef(new Map());
   const buildingsRef = useRef(buildings);
+  const actionModalRef = useRef(null);
+  const closeActionModal = useCallback(() => setActionModalOpen(false), []);
+  useModalDialog(actionModalRef, { active: actionModalOpen, onClose: closeActionModal });
+  useEffect(() => { setMounted(true); }, []);
   useEffect(() => { buildingsRef.current = buildings; }, [buildings]);
+  useEffect(() => {
+    const timers = saveTimersRef.current;
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
 
   // Mobile Back button undo integration for Operator action modal
   useEffect(() => {
@@ -85,7 +100,7 @@ export default function OperatorMode() {
     return () => window.removeEventListener("scoutit:primary-action", onPrimary);
   }, []);
 
-  const saveBuildingUnits = async (propertyId, units) => {
+  const saveBuildingUnits = useCallback(async (propertyId, units) => {
     if (savingRef.current.has(propertyId) || blockedRef.current.has(propertyId) || loadError) return;
     savingRef.current.add(propertyId);
     setSavingIds(new Set(savingRef.current));
@@ -118,17 +133,31 @@ export default function OperatorMode() {
       savingRef.current.delete(propertyId);
       setSavingIds(new Set(savingRef.current));
     }
-  };
+  }, [authedFetch, currentUser?.id, loadError]);
+
+  const scheduleSaveBuildingUnits = useCallback((propertyId, newUnits) => {
+    const timers = saveTimersRef.current;
+    if (timers.has(propertyId)) clearTimeout(timers.get(propertyId));
+    const timer = setTimeout(() => {
+      timers.delete(propertyId);
+      const latestBuilding = (buildingsRef.current || []).find((b) => b.propertyId === propertyId);
+      saveBuildingUnits(propertyId, latestBuilding?.units || newUnits);
+    }, 750);
+    timers.set(propertyId, timer);
+  }, [saveBuildingUnits]);
 
   const updateBuildingLocal = (propertyId, newUnits) => {
-    setBuildings((prev) =>
-      (prev || []).map((b) => (b.propertyId === propertyId ? { ...b, units: newUnits } : b))
-    );
+    setBuildings((prev) => {
+      const next = (prev || []).map((b) => (b.propertyId === propertyId ? { ...b, units: newUnits } : b));
+      buildingsRef.current = next;
+      return next;
+    });
   };
 
   if (buildings === null || loadedActor !== currentUser?.id) {
     return (
-      <div className="w-full flex items-center justify-center py-24">
+      <div className="w-full flex flex-col items-center justify-center py-24">
+        <h1 className="sr-only">Operated Spaces</h1>
         <span className="text-text-muted font-working-title animate-pulse">Loading operated spaces…</span>
       </div>
     );
@@ -178,7 +207,7 @@ export default function OperatorMode() {
           </div>
           <Link
             href="/dashboard/inbox"
-            className="w-full sm:w-auto min-h-11 justify-center px-4 py-2 rounded-lg bg-white/[0.04] hover:bg-gold-accent hover:text-black border border-white/[0.08] hover:border-gold-accent text-xs font-mono tracking-wider uppercase text-text-primary transition-all flex items-center gap-2"
+            className="w-full sm:w-auto min-h-11 justify-center px-4 py-2 rounded-lg bg-white/[0.04] hover:bg-gold-accent hover:text-background border border-white/[0.08] hover:border-gold-accent text-xs font-mono tracking-wider uppercase text-text-primary transition-all flex items-center gap-2"
           >
             <span>Open Operations Inbox →</span>
           </Link>
@@ -198,7 +227,7 @@ export default function OperatorMode() {
           </p>
           <p className="text-xs text-text-secondary max-w-md relative z-10">
             Find a commercial building or unit you would like to operate, open its property or unit master page, and use{" "}
-            <span className="text-gold-accent">Apply to Operate This Space</span> to reach out to the owner or property management, or attach a unit inside an unlisted building using a Hollow Building Shell.
+            <span className="text-gold-accent">Apply to Operate This Space</span> to reach out to the owner or property management, or add a unit inside an unlisted building.
           </p>
           <button
             type="button"
@@ -217,7 +246,7 @@ export default function OperatorMode() {
               {b.propertySlug && (
                 <Link
                   href={`/property/${b.propertySlug}`}
-                  className="text-xs text-text-secondary hover:text-gold-accent transition"
+                  className="min-h-11 inline-flex items-center text-xs text-text-secondary hover:text-gold-accent transition"
                 >
                   View property page →
                 </Link>
@@ -232,9 +261,11 @@ export default function OperatorMode() {
             <InventoryGridManager
               mode="operator"
               isPro={true}
+              propertyId={b.propertyId}
+              property={{ id: b.propertyId, title: b.propertyTitle, slug: b.propertySlug }}
               units={b.units}
               onChange={(newUnits) => updateBuildingLocal(b.propertyId, newUnits)}
-              onAutoSave={(newUnits) => saveBuildingUnits(b.propertyId, newUnits)}
+              onAutoSave={(newUnits) => scheduleSaveBuildingUnits(b.propertyId, newUnits)}
             />
             </fieldset>
           </div>
@@ -243,20 +274,23 @@ export default function OperatorMode() {
       </div>
 
       {/* Operator Quick Actions Modal (Triggered by mobile "Units" FAB) */}
-      {actionModalOpen && (
+      {actionModalOpen && mounted && createPortal(
         <div
-          className="fixed inset-0 z-[100002] bg-background/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 motion-safe:animate-[fadeIn_0.2s_ease-out]"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="operator-modal-title"
+          className="fixed inset-0 z-[1100] backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 motion-safe:animate-[fadeIn_0.2s_ease-out]"
+          style={{ backgroundColor: "var(--modal-scrim)" }}
+          onClick={(e) => { if (e.target === e.currentTarget) closeActionModal(); }}
         >
           <div
-            className="w-full sm:max-w-md bg-surface border border-surface-variant rounded-t-2xl sm:rounded-2xl p-6 shadow-2xl relative motion-safe:animate-[slideUp_0.25s_ease-out] flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
+            ref={actionModalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="operator-modal-title"
+            className="w-full sm:max-w-md bg-surface border border-surface-variant rounded-t-2xl sm:rounded-2xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl relative motion-safe:animate-[slideUp_0.25s_ease-out] flex flex-col gap-4 max-h-[90dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between pb-3 border-b border-surface-variant">
               <div>
                 <span className="font-mono text-xs uppercase tracking-widest text-gold-accent font-semibold block mb-0.5">
-                  Operator Command
+                  Operations Menu
                 </span>
                 <h3 id="operator-modal-title" className="font-headline-editorial text-xl text-on-surface">
                   Unit & Space Operations
@@ -326,7 +360,7 @@ export default function OperatorMode() {
                   </div>
                   <div className="min-w-0">
                     <div className="font-working-title text-sm text-on-surface font-semibold group-hover:text-gold-accent transition-colors">
-                      Enterprise Open Gate
+                      Open Gate
                     </div>
                     <div className="text-xs text-text-secondary truncate">
                       Toggle free inbound tenant contacts on delegated units
@@ -362,7 +396,8 @@ export default function OperatorMode() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       <BuildingShellAttachModal

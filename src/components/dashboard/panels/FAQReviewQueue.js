@@ -21,7 +21,7 @@ import { sanitizeError } from "@/lib/sanitizeError";
 // MOBILE FIRST: stacked cards, full-width 44px+ actions, no hover states.
 // ─────────────────────────────────────────────────────────────────────────
 
-const MONO = "'Courier New',monospace";
+const MONO = "var(--font-mono), monospace";
 
 const TIER = {
   silver: { medal: "✦", label: "Advisor Spec",      color: "var(--tier-silver)" },
@@ -57,7 +57,7 @@ export default function FAQReviewQueue({ onPendingCount }) {
     setLoading(true);
     try {
       const res = await fetch("/api/faqs/review", { headers: await authHeaders() });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) {
         setError(json.message || "Couldn't load the review queue.");
         return;
@@ -84,7 +84,7 @@ export default function FAQReviewQueue({ onPendingCount }) {
         headers: await authHeaders(),
         body: JSON.stringify({ answerId, action }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) {
         setError(json.message || "Couldn't apply that action.");
         return;
@@ -111,7 +111,7 @@ export default function FAQReviewQueue({ onPendingCount }) {
         headers: await authHeaders(),
         body: JSON.stringify({ faqId: overrideFor.faqId, answer: text }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) {
         setError(json.message || "Couldn't post your answer.");
         return;
@@ -161,7 +161,7 @@ export default function FAQReviewQueue({ onPendingCount }) {
         .fq-tabs::-webkit-scrollbar { display: none; }
         .fq-tab {
           flex: 0 0 auto;
-          min-height: 38px;
+          min-height: 44px;
           padding: 0 14px;
           background: transparent;
           border: 0.5px solid var(--border-solid);
@@ -314,7 +314,7 @@ export default function FAQReviewQueue({ onPendingCount }) {
       <p className="fq-intro">
         Advisors and residents can answer questions on your listings. Their answers go live
         immediately, but only carry a <strong style={{ color: "var(--green)" }}>✓ Confirmed</strong> stamp
-        once you say so. Confirming doesn&apos;t make it your claim — it means you&apos;ve read it and
+        once you say so. Confirming doesn&apos;t make it your claim; it means you&apos;ve read it and
         it&apos;s accurate.
       </p>
 
@@ -327,6 +327,7 @@ export default function FAQReviewQueue({ onPendingCount }) {
         ].map(([id, label]) => (
           <button
             key={id}
+            type="button"
             className={`fq-tab ${filter === id ? "active" : ""}`}
             onClick={() => setFilter(id)}
           >
@@ -358,7 +359,7 @@ export default function FAQReviewQueue({ onPendingCount }) {
 
               <div className="fq-ans" style={{ borderLeft: `2px solid ${tier.color}` }}>
                 <div className="fq-ans__badges">
-                  <span className="fq-badge" style={{ color: tier.color, border: `0.5px solid ${tier.color}44` }}>
+                  <span className="fq-badge" style={{ color: tier.color, border: `0.5px solid color-mix(in srgb, ${tier.color} 30%, transparent)` }}>
                     {tier.medal} {tier.label}
                   </span>
                   {item.author.prcVerified && <span className="fq-badge fq-badge--prc">PRC Verified</span>}
@@ -386,11 +387,12 @@ export default function FAQReviewQueue({ onPendingCount }) {
                     aria-label="Your answer"
                   />
                   <div className="fq-override__hint">
-                    Posts as ★ Owner Verified. Both answers stay visible — yours ranks above theirs.
+                    Posts as ★ Owner Verified. Both answers stay visible, and yours ranks above theirs.
                     No contact details.
                   </div>
                   <div className="fq-actions">
                     <button
+                      type="button"
                       className="fq-btn fq-btn--ghost"
                       onClick={() => { setOverrideFor(null); setOverrideText(""); }}
                       disabled={isBusy}
@@ -398,6 +400,7 @@ export default function FAQReviewQueue({ onPendingCount }) {
                       Cancel
                     </button>
                     <button
+                      type="button"
                       className="fq-btn fq-btn--confirm"
                       onClick={submitOverride}
                       disabled={isBusy || overrideText.trim().length < 2}
@@ -410,6 +413,7 @@ export default function FAQReviewQueue({ onPendingCount }) {
                 <div className="fq-actions">
                   {item.isHidden ? (
                     <button
+                      type="button"
                       className="fq-btn fq-btn--ghost"
                       onClick={() => act(item.answerId, "unhide")}
                       disabled={isBusy}
@@ -420,6 +424,7 @@ export default function FAQReviewQueue({ onPendingCount }) {
                     <>
                       {item.isVerified ? (
                         <button
+                          type="button"
                           className="fq-btn fq-btn--ghost"
                           onClick={() => act(item.answerId, "unconfirm")}
                           disabled={isBusy}
@@ -428,6 +433,7 @@ export default function FAQReviewQueue({ onPendingCount }) {
                         </button>
                       ) : (
                         <button
+                          type="button"
                           className="fq-btn fq-btn--confirm"
                           onClick={() => act(item.answerId, "confirm")}
                           disabled={isBusy}
@@ -437,6 +443,7 @@ export default function FAQReviewQueue({ onPendingCount }) {
                       )}
 
                       <button
+                        type="button"
                         className="fq-btn fq-btn--ghost"
                         onClick={() => { setOverrideFor(item); setOverrideText(""); }}
                         disabled={isBusy}
@@ -445,6 +452,7 @@ export default function FAQReviewQueue({ onPendingCount }) {
                       </button>
 
                       <button
+                        type="button"
                         className="fq-btn fq-btn--danger"
                         onClick={() => act(item.answerId, "hide")}
                         disabled={isBusy}

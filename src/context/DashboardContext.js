@@ -10,6 +10,7 @@ import { Bookmark } from "lucide-react";
 import {
   getBalance,
   getUniversalWalletOverview,
+  getWallet,
   initWalletIfEmpty,
   resolveConnectRole,
   resolveWalletRoleForMode,
@@ -24,10 +25,10 @@ import { readDevelopmentMockUser } from "../lib/developmentMock";
 import { trackEvent, GA_EVENTS } from "../lib/analytics";
 import { stripAllTags } from '../lib/sanitize';
 import { ownerEditFailureMessage } from "../lib/ownerEditFeedback";
+import { createPropertyEditCoalescer } from "../lib/propertyEditCoalescer";
 import { assessGeocode } from "../lib/geocodeConfidence";
-import { completenessScoreOf, mapCatalogueListing } from "@/lib/dashboardListings";
+import { catalogueInRadius, completenessScoreOf, mapCatalogueListing } from "@/lib/dashboardListings";
 import { sanitizeError } from "../lib/sanitizeError";
-import { distanceKm } from "@/lib/geo";
 
 import { ListingsContext, useListings } from "./ListingsContext";
 import { DealsContext, useDeals } from "./DealsContext";
@@ -49,18 +50,27 @@ const DEFAULT_MAP_CENTER = [121.0215, 14.5547];
 export const DEFAULT_CONTEXT_VALUE = {
   listings: [],
   catalogue: [],
+  intel: [],
   pitches: [],
   notifications: [],
-  connects: 5,
+  connects: 1,
+  walletBreakdown: null,
   currentUser: null,
   getCurrentTier: () => "starry",
   toasts: [],
   savedIds: [],
   identityResolved: false,
   isLoading: false,
+  isInventoryLoading: false,
   inventoryError: false,
   inventoryStats: null,
+  publicationHold: null,
+  isRecoveringHold: false,
+  publicationRecoveryMessage: null,
   refetchInventory: () => {},
+  refreshPublicationHold: async () => null,
+  recoverPublicationHold: async () => ({ ok: false }),
+  clearPublicationRecoveryMessage: () => {},
   searchByRadius: async () => {},
   DEFAULT_MAP_CENTER,
   authedFetch: async () => ({ ok: false, status: 401, json: async () => ({}) }),
@@ -72,7 +82,7 @@ export const DEFAULT_CONTEXT_VALUE = {
   permanentlyRemoveListing: async () => false,
   publishListing: async () => false,
   addListing: async () => {},
-  bulkAddListings: async () => false,
+  bulkAddListings: async () => ({ error: "Your dashboard is still loading. Try again." }),
   addConciergeListing: async () => {},
   sendPitch: async () => false,
   inviteBroker: async () => false,
@@ -135,6 +145,7 @@ const mapSupabaseProperties = (propertiesData) => {
     quietlyOpenToOffers: p.quietly_open_to_offers === true,
     completenessScore: completenessScoreOf(p),
     verified: !!p.verified,
+    updatedAt: p.updated_at || p.updatedAt || null,
     coordinates: p.coordinates || null,
     signals: {
       accountAge: null,
@@ -195,35 +206,75 @@ function DashboardCompositeBridge({
 }
 
 export function DashboardProvider({ children }) {
-  const [listings, setListings] = useState([]);
-  const [catalogue, setCatalogue] = useState([]);
-  const [pitches, setPitches] = useState([]);
-  const [connects, setConnects] = useState(5);
   const [currentUser, setCurrentUser] = useState(null);
+  const ownerId = currentUser?.id;
+  const [privateListings, setPrivateListings] = useState([]);
+  const [publicCatalogue, setCatalogue] = useState([]);
+  const [intel, setIntel] = useState([]);
+  const [radarRadius, setRadarRadius] = useState(null);
+  const catalogue = useMemo(() => radarRadius ? catalogueInRadius(publicCatalogue, radarRadius) : publicCatalogue, [publicCatalogue, radarRadius]);
+  const listings = useMemo(() => [
+    ...catalogue,
+    ...privateListings.filter((listing) => listing.ownerId === ownerId),
+  ], [catalogue, privateListings, ownerId]);
+  const [pitches, setPitches] = useState([]);
+  const [connects, setConnects] = useState(1);
+  const [walletBreakdown, setWalletBreakdown] = useState(null);
   const [savedIds, setSavedIds] = useState([]);
   const [accountSaves, setAccountSaves] = useState(null);
   const [identityResolved, setIdentityResolved] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [inventoryError, setInventoryError] = useState(false);
   const [inventorySnapshot, setInventorySnapshot] = useState(null);
-  const inventoryStats = inventorySnapshot?.ownerId === currentUser?.id ? inventorySnapshot?.stats ?? null : null;
+  const currentInventory = inventorySnapshot?.ownerId === ownerId ? inventorySnapshot : null;
+  const isInventoryLoading = Boolean(ownerId) && (!currentInventory || currentInventory.status === "loading");
+  const inventoryError = currentInventory?.status === "error";
+  const inventoryStats = currentInventory?.stats ?? null;
   const notificationsApiRef = useRef(null);
   // Which identity the provider has already resolved. Auth events that do not
   // change it are ignored, which is what stops the re-verification loop.
   const resolvedUserIdRef = useRef(null);
-  const fetchLiveIntelligenceRef = useRef(null);
+  const readInventoryRef = useRef(null);
   const publishingIdsRef = useRef(new Set());
   const closingIdsRef = useRef(new Set());
+  const latestUpdatedAtRef = useRef(new Map());
+  const editCoalescerRef = useRef(null);
+  const commitListingUpdateRef = useRef(null);
+
+  useEffect(() => {
+    const map = latestUpdatedAtRef.current;
+    for (const listing of privateListings) {
+      if (listing?.id && listing.updatedAt) {
+        map.set(listing.id, listing.updatedAt);
+      }
+    }
+  }, [privateListings]);
+
+  useEffect(() => {
+    editCoalescerRef.current = createPropertyEditCoalescer({
+      delayMs: 350,
+      commit: (listingId, patch, meta) =>
+        commitListingUpdateRef.current
+          ? commitListingUpdateRef.current(listingId, patch, { ...meta, returnReceipt: true })
+          : Promise.resolve({ ok: false }),
+    });
+    return () => {
+      editCoalescerRef.current?.dispose();
+      editCoalescerRef.current = null;
+    };
+  }, []);
   // Open lister-declaration prompt (§50 · W2). null = closed. Holds the
   // promise resolver so publishListing can await the user's answer.
   const [declarationPrompt, setDeclarationPrompt] = useState(null);
   // Open quota-swap prompt for owners at active listing limit (A-271).
   const [quotaSwapPrompt, setQuotaSwapPrompt] = useState(null);
+  const [publicationHold, setPublicationHold] = useState(null);
+  const [isRecoveringHold, setIsRecoveringHold] = useState(false);
+  const [publicationRecoveryMessage, setPublicationRecoveryMessage] = useState(null);
 
   // ── Notifications (persisted — Track 1, PLAN_STAFF_ENTERPRISE_ANALYTICS_NOTIFICATIONS.md) ──
   // Stable reference (no reactive closures — reads session/localStorage fresh
   // on each call) so consumers can safely list it in their own hook deps.
-  const authedFetch = useCallback(async (url, options = {}) => {
+  const authedFetch = useCallback(async (url, options = {}, expectedUserId = null) => {
     const { data: { session } } = await getSession();
     const token = session?.access_token;
     const mockUser = !token && typeof window !== "undefined"
@@ -232,6 +283,9 @@ export function DashboardProvider({ children }) {
           hostname: window.location.hostname,
         })
       : null;
+    if (expectedUserId && (token ? session.user?.id : mockUser?.id) !== expectedUserId) {
+      throw new Error("Account changed");
+    }
     const mockUserId = mockUser?.id || "";
     return fetch(url, {
       ...options,
@@ -240,6 +294,102 @@ export function DashboardProvider({ children }) {
         "Authorization": token ? `Bearer ${token}` : "",
         ...(mockUserId ? { "x-mock-user-id": mockUserId } : {})
       },
+    });
+  }, []);
+
+  const buildLocalWalletBreakdown = useCallback((targetRole, userObj) => {
+    const heldRoles = getHeldRoles(userObj);
+    const tier = String(userObj?.subscription_tier || userObj?.tier || "starry").toLowerCase();
+    const normalizedTarget = String(targetRole || "").trim().toLowerCase();
+    const providerType = userObj?.provider_type || userObj?.providerType;
+
+    if (normalizedTarget === "all") {
+      const overview = getUniversalWalletOverview(heldRoles, tier);
+      return {
+        balance: overview.universalTotal,
+        granted: overview.totalGranted,
+        purchased: overview.purchased,
+        reward: overview.earned,
+        grantedMonth: overview.roleBuckets?.[0]?.grantedMonth || new Date().toISOString().slice(0, 7),
+        role: resolveWalletRoleForMode("all", providerType, heldRoles),
+        tier,
+        source: "local",
+      };
+    }
+
+    const mappedRole = resolveWalletRoleForMode(normalizedTarget, providerType, heldRoles);
+    const roleKey = resolveConnectRole(mappedRole, "seeker") || "seeker";
+    initWalletIfEmpty(roleKey, tier);
+    const localWallet = getWallet(roleKey, tier);
+    return {
+      balance: (localWallet.granted || 0) + (localWallet.purchased || 0) + (localWallet.earned || 0),
+      granted: localWallet.granted || 0,
+      purchased: localWallet.purchased || 0,
+      reward: localWallet.earned || 0,
+      grantedMonth: localWallet.grantedMonth || new Date().toISOString().slice(0, 7),
+      role: roleKey,
+      tier,
+      source: "local",
+    };
+  }, []);
+
+  const syncServerWalletForRole = useCallback(async (targetRole, userObj) => {
+    const localState = buildLocalWalletBreakdown(targetRole, userObj);
+    setConnects(localState.balance);
+    setWalletBreakdown(localState);
+
+    const normalizedTarget = String(targetRole || "").trim().toLowerCase();
+    const queryRole = normalizedTarget === "all" ? "all" : localState.role;
+    try {
+      const res = await authedFetch(`/api/wallet?role=${encodeURIComponent(queryRole)}`);
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (data && typeof data.balance === "number") {
+        setConnects(data.balance);
+        setWalletBreakdown({
+          balance: data.balance,
+          granted: typeof data.granted === "number" ? data.granted : 0,
+          purchased: typeof data.purchased === "number" ? data.purchased : 0,
+          reward: typeof data.reward === "number" ? data.reward : 0,
+          grantedMonth: data.grantedMonth || localState.grantedMonth,
+          role: data.role || localState.role,
+          tier: data.tier || localState.tier,
+          source: data.source || "server",
+        });
+      }
+    } catch {}
+  }, [authedFetch, buildLocalWalletBreakdown]);
+
+  const applyConnectsSpendBalance = useCallback((nextBalance, role, tier) => {
+    setConnects(nextBalance);
+    setWalletBreakdown((prev) => {
+      const localWallet = getWallet(role, tier);
+      if (!prev) {
+        return {
+          balance: nextBalance,
+          granted: localWallet.granted || 0,
+          purchased: localWallet.purchased || 0,
+          reward: localWallet.earned || 0,
+          grantedMonth: localWallet.grantedMonth || new Date().toISOString().slice(0, 7),
+          role,
+          tier,
+          source: "server",
+        };
+      }
+      const delta = Math.max(0, (prev.balance ?? 0) - nextBalance);
+      let rem = delta;
+      const spentGranted = Math.min(prev.granted ?? 0, rem);
+      rem -= spentGranted;
+      const spentPurchased = Math.min(prev.purchased ?? 0, rem);
+      rem -= spentPurchased;
+      const spentReward = Math.min(prev.reward ?? 0, rem);
+      return {
+        ...prev,
+        balance: nextBalance,
+        granted: delta > 0 ? Math.max(0, (prev.granted ?? 0) - spentGranted) : prev.granted,
+        purchased: delta > 0 ? Math.max(0, (prev.purchased ?? 0) - spentPurchased) : prev.purchased,
+        reward: delta > 0 ? Math.max(0, (prev.reward ?? 0) - spentReward) : prev.reward,
+      };
     });
   }, []);
 
@@ -318,31 +468,7 @@ export function DashboardProvider({ children }) {
 
     const persistedRole = getPersistedWorkspaceRole();
     const rawProfileRole = String(persistedRole || profile?.primary_mode || profile?.role || "seeker").trim().toLowerCase();
-    const heldRoles = getHeldRoles(mergedUser);
-    const tier = (profile?.subscription_tier || "starry").toLowerCase();
-    if (rawProfileRole === "all") {
-      const overview = getUniversalWalletOverview(heldRoles, tier);
-      setConnects(overview.universalTotal);
-    } else {
-      const mappedWalletRole = resolveWalletRoleForMode(
-        rawProfileRole,
-        profile?.provider_type,
-        heldRoles
-      );
-      const role = resolveConnectRole(mappedWalletRole, "seeker") || "seeker";
-      initWalletIfEmpty(role, tier);
-      setConnects(getBalance(role, tier));
-
-      // A-206: Synchronize authoritative server wallet balance (enforcing monthly rollover)
-      authedFetch(`/api/wallet?role=${encodeURIComponent(role)}`)
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (data && typeof data.balance === "number") {
-            setConnects(data.balance);
-          }
-        })
-        .catch(() => {});
-    }
+    syncServerWalletForRole(rawProfileRole, mergedUser);
 
     // Local Board -> account merge is now an explicit, idempotent action the
     // user triggers from /wishlist ("Bring your N saved spaces into your
@@ -356,33 +482,11 @@ export function DashboardProvider({ children }) {
     const handleWorkspaceChanged = (e) => {
       const targetRole = String(e?.detail?.role || e?.detail?.mode || "").trim().toLowerCase();
       if (!targetRole) return;
-      const heldRoles = getHeldRoles(currentUser);
-      const tier = String(currentUser.subscription_tier || currentUser.tier || "starry").toLowerCase();
-      if (targetRole === "all") {
-        const overview = getUniversalWalletOverview(heldRoles, tier);
-        setConnects(overview.universalTotal);
-        return;
-      }
-      const mappedRole = resolveWalletRoleForMode(
-        targetRole,
-        currentUser.provider_type || currentUser.providerType,
-        heldRoles
-      );
-      const roleKey = resolveConnectRole(mappedRole, "seeker") || "seeker";
-      initWalletIfEmpty(roleKey, tier);
-      setConnects(getBalance(roleKey, tier));
-      authedFetch(`/api/wallet?role=${encodeURIComponent(roleKey)}`)
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (data && typeof data.balance === "number") {
-            setConnects(data.balance);
-          }
-        })
-        .catch(() => {});
+      syncServerWalletForRole(targetRole, currentUser);
     };
     window.addEventListener("scoutit:workspace-changed", handleWorkspaceChanged);
     return () => window.removeEventListener("scoutit:workspace-changed", handleWorkspaceChanged);
-  }, [currentUser, authedFetch]);
+  }, [currentUser, syncServerWalletForRole]);
 
   // A dashboard identity is either validated by Supabase Auth or an explicit
   // localhost-only development mock. Browser profile cache is never authority.
@@ -414,6 +518,11 @@ export function DashboardProvider({ children }) {
 
       const mockUser = localDevelopmentUser();
       if (mockUser) {
+        const initialRole =
+          getPersistedWorkspaceRole() || mockUser.primaryMode || mockUser.primary_mode || mockUser.role || "seeker";
+        const localWalletState = buildLocalWalletBreakdown(initialRole, mockUser);
+        setConnects(localWalletState.balance);
+        setWalletBreakdown(localWalletState);
         setCurrentUser(mockUser);
         setIdentityResolved(true);
         fetchNotifications(mockUser.id);
@@ -422,6 +531,9 @@ export function DashboardProvider({ children }) {
 
       resolvedUserIdRef.current = null;
       localStorage.removeItem("scoutit_user");
+      const guestWalletState = buildLocalWalletBreakdown("seeker", null);
+      setConnects(guestWalletState.balance);
+      setWalletBreakdown(guestWalletState);
       setCurrentUser(null);
       setIdentityResolved(true);
       setIsLoading(false);
@@ -463,12 +575,36 @@ export function DashboardProvider({ children }) {
   // Fetch from Supabase
   useEffect(() => {
     if (!identityResolved) return;
-    if (!currentUser?.id) {
+    if (!ownerId) {
       setIsLoading(false);
       return;
     }
 
     let cancelled = false;
+    let latestInventoryRead = 0;
+    const readInventory = async () => {
+      const read = ++latestInventoryRead;
+      setInventorySnapshot(previous => ({
+        ownerId,
+        status: "loading",
+        stats: previous?.ownerId === ownerId ? previous.stats : null,
+      }));
+      try {
+        const response = await authedFetch('/api/dashboard/inventory', {}, ownerId);
+        const data = response.ok ? await response.json() : null;
+        if (cancelled || read !== latestInventoryRead) return;
+        if (!Array.isArray(data?.properties)) throw new Error("Inventory unavailable");
+        setPrivateListings(mapSupabaseProperties(data.properties));
+        setInventorySnapshot({ ownerId, status: "ready", stats: data.stats ?? null });
+      } catch (error) {
+        if (cancelled || read !== latestInventoryRead) return;
+        console.warn("[DashboardContext] Failed to load inventory from server", error);
+        setInventorySnapshot({ ownerId, status: "error", stats: null });
+      }
+    };
+
+    readInventoryRef.current = readInventory;
+    const initialInventory = readInventory();
     const fetchLiveIntelligence = async () => {
       setIsLoading(true);
       try {
@@ -481,22 +617,12 @@ export function DashboardProvider({ children }) {
             })
           : null;
 
-        if (token ? session.user?.id !== currentUser.id : mockUser?.id !== currentUser.id) return;
+        if (cancelled || (token ? session.user?.id !== ownerId : mockUser?.id !== ownerId)) return;
 
-        // These four reads do not depend on each other, but they used to be
-        // awaited one after the next: inventory, then the Airtable CMS proxy,
-        // then deals, then saved intel. That made the slowest of them delay
-        // everything behind it, and every surface gated on isLoading waited
-        // for the whole chain. Start them together and await each where its
-        // result is actually needed.
-        //
-        // Each carries its own catch so that one rejecting early cannot become
-        // an unhandled rejection while the others are still in flight; a null
-        // here means "this read failed", which the code below already handles.
         const settled = (promise) => promise.catch(() => null);
         const mockOwnerId = mockUser?.id || "";
-        const inventoryPromise = settled(authedFetch('/api/dashboard/inventory'));
         const cmsPromise = settled(fetch('/api/cms'));
+        const holdPromise = settled(refreshPublicationHold());
         // Shared loader: the page mounting alongside this provider asks for
         // the same rows at the same moment, and used to get its own request.
         const dealsPromise = settled(loadDeals({ mockUserId: mockOwnerId || null }));
@@ -504,24 +630,8 @@ export function DashboardProvider({ children }) {
           ? settled(authedFetch('/api/wishlist/saved').then((res) => res.ok ? res.json() : null))
           : Promise.resolve(null);
 
-        // 1. Fetch the signed-in owner's private dossiers through the
-        // authenticated server boundary. This works for real sessions and the
-        // localhost-only read fixture without exposing a direct table query.
-        let supabaseListings = [];
-        const inventoryRes = await inventoryPromise;
-        const inventoryData = inventoryRes?.ok ? await inventoryRes.json().catch(() => null) : null;
-        if (cancelled) return;
-        if (Array.isArray(inventoryData?.properties)) {
-          supabaseListings = mapSupabaseProperties(inventoryData.properties || []);
-          setInventoryError(false);
-          setInventorySnapshot({ ownerId: currentUser.id, stats: inventoryData.stats ?? null });
-        } else {
-          console.warn("[DashboardContext] Failed to load inventory from server");
-          setInventoryError(true);
-          setInventorySnapshot(null);
-        }
-
         let airtableListings = [];
+        let airtableIntel = [];
         try {
           const cmsRes = await cmsPromise;
           if (cmsRes?.ok) {
@@ -529,21 +639,19 @@ export function DashboardProvider({ children }) {
             if (cmsData.properties) {
               airtableListings = cmsData.properties.map(p => (mapCatalogueListing(p)));
             }
+            if (Array.isArray(cmsData?.intel)) {
+              airtableIntel = cmsData.intel;
+            }
           }
         } catch (e) {
           console.error("Failed to fetch CMS properties:", e);
         }
 
-        const existingTitles = new Set(airtableListings.map(p => (p.title || '').toLowerCase()));
-        const enrichedSupabaseListings = supabaseListings.map(p => ({
-          ...p,
-          isDuplicateOfAirtable: existingTitles.has((p.title || '').toLowerCase())
-        }));
-
+        await initialInventory;
+        await holdPromise;
         if (cancelled) return;
-        const fullData = [...airtableListings, ...enrichedSupabaseListings];
         setCatalogue(airtableListings);
-        setListings(fullData);
+        setIntel(airtableIntel);
 
         // 2. Fetch Deals (Pitches) — via the real /api/deals server route, NOT
         // a direct client select(). The direct query this replaced had no
@@ -564,6 +672,7 @@ export function DashboardProvider({ children }) {
           // accepts the mock identity header only under SCOUTIT_E2E on a
           // localhost host and only for reads (see lib/serverAuth.js).
           const dealsData = await dealsPromise;
+          if (cancelled) return;
           if (dealsData) {
             const mappedDeals = dealsData.map(d => ({
               id: d.id,
@@ -579,6 +688,7 @@ export function DashboardProvider({ children }) {
               // inquiry, and they were previously shown with the same
               // hardcoded "PRC VERIFIED" badge regardless of which.
               otherPartyRole: d.otherPartyRole,
+              myRole: d.myRole,
               message: d.pitch_message,
               privateNotes: d.private_notes || '',
               status: d.status,
@@ -613,7 +723,7 @@ export function DashboardProvider({ children }) {
         } catch(e) {}
 
         if (!cancelled) {
-          setAccountSaves({ ownerId: currentUser.id, items: savedItems });
+          setAccountSaves({ ownerId, items: savedItems });
           setSavedIds([...new Set([...savedKeys, ...supabaseSavedIds, ...localSavedIds])]);
         }
 
@@ -624,23 +734,87 @@ export function DashboardProvider({ children }) {
       }
     };
 
-    fetchLiveIntelligenceRef.current = fetchLiveIntelligence;
     fetchLiveIntelligence();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      readInventoryRef.current = null;
+    };
     // Loading is keyed to the resolved identity; presentation fields do not
     // authorize or refetch private data.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [identityResolved, currentUser?.id]);
+  }, [identityResolved, ownerId]);
+
+  const refreshPublicationHold = useCallback(async () => {
+    if (!ownerId) {
+      setPublicationHold(null);
+      return null;
+    }
+    try {
+      const res = await authedFetch("/api/dashboard/publication-recovery", {}, ownerId);
+      if (!res?.ok) return null;
+      const data = await res.json().catch(() => null);
+      const nextHold = data?.hold || null;
+      setPublicationHold(nextHold);
+      return nextHold;
+    } catch {
+      return null;
+    }
+  }, [authedFetch, ownerId]);
+
+  const clearPublicationRecoveryMessage = useCallback(() => {
+    setPublicationRecoveryMessage(null);
+  }, []);
 
   const refetchInventory = useCallback(() => {
-    setInventoryError(false);
-    fetchLiveIntelligenceRef.current?.();
+    return readInventoryRef.current?.();
   }, []);
 
   // ── Toasts ──
   const addToast = useCallback((message, icon = "✓") => {
     notificationsApiRef.current?.addToast(message, icon);
   }, []);
+
+  const recoverPublicationHold = useCallback(async () => {
+    if (!ownerId || isRecoveringHold) return { ok: false };
+    setIsRecoveringHold(true);
+    try {
+      const res = await authedFetch(
+        "/api/dashboard/publication-recovery",
+        { method: "POST", headers: { "Content-Type": "application/json" } },
+        ownerId,
+      );
+      const data = await res.json().catch(() => ({}));
+      const message = typeof data?.message === "string"
+        ? data.message
+        : typeof data?.error === "string"
+          ? data.error
+          : "Could not verify sync status right now. Try again shortly.";
+
+      if (res.ok && data?.ok) {
+        setPublicationHold(null);
+        setPublicationRecoveryMessage(message);
+        addToast(message, "✓");
+        await readInventoryRef.current?.();
+        return { ...data, ok: true };
+      }
+
+      if (data?.hold !== undefined) {
+        setPublicationHold(data.hold);
+      } else {
+        await refreshPublicationHold();
+      }
+      setPublicationRecoveryMessage(message);
+      addToast(message, "⚠️");
+      return { ...data, ok: false };
+    } catch {
+      const fallbackMsg = "Could not verify sync status right now. Try again shortly.";
+      setPublicationRecoveryMessage(fallbackMsg);
+      addToast(fallbackMsg, "⚠️");
+      return { ok: false, message: fallbackMsg };
+    } finally {
+      setIsRecoveringHold(false);
+    }
+  }, [ownerId, isRecoveringHold, authedFetch, addToast, refreshPublicationHold]);
 
   const addNotification = useCallback((notif) => {
     notificationsApiRef.current?.addNotification(notif);
@@ -807,7 +981,14 @@ export function DashboardProvider({ children }) {
   // Pass { silent: true } when the caller renders its own save feedback
   // (e.g. the Inventory page's Save button) to avoid duplicate toasts.
   const updateListing = useCallback(async (listingId, data, options = {}) => {
+    if (options.coalesce && editCoalescerRef.current) {
+      return editCoalescerRef.current.schedule(listingId, data, options);
+    }
     const { silent = false, returnReceipt = false } = options;
+    const expectedUpdatedAt =
+      options.expectedUpdatedAt !== undefined
+        ? options.expectedUpdatedAt
+        : latestUpdatedAtRef.current.get(listingId) ?? null;
 
     // Server-side dual-database update (Supabase + Airtable if approved)
     try {
@@ -816,20 +997,32 @@ export function DashboardProvider({ children }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           submissionId: listingId,
-          data
+          data,
+          ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
         })
       });
 
       const result = await res.json().catch(() => ({}));
       if (!res.ok || result.success !== true) {
+        if (result.currentUpdatedAt) {
+          latestUpdatedAtRef.current.set(listingId, result.currentUpdatedAt);
+        }
+        if (result.reservationPending || result.code === "PUBLICATION_RECONCILIATION_REQUIRED") {
+          refreshPublicationHold();
+        }
         const error = new Error(ownerEditFailureMessage(result));
         error.code = result.code || "OWNER_EDIT_REFUSED";
         error.reservationPending = result.reservationPending === true;
+        error.conflict = result.conflict === true || result.code === "OWNER_EDIT_CONFLICT";
         throw error;
       }
+      if (result.updatedAt) {
+        latestUpdatedAtRef.current.set(listingId, result.updatedAt);
+      }
       const { title, type, location, space_category, price, description, media_link, quietly_open_to_offers, details } = result.changes || {};
-      setListings((previous) => previous.map((listing) => listing.id !== listingId ? listing : {
+      setPrivateListings((previous) => previous.map((listing) => listing.id !== listingId ? listing : {
         ...listing,
+        ...(result.updatedAt ? { updatedAt: result.updatedAt } : {}),
         ...(title !== undefined ? { title } : {}),
         ...(type !== undefined ? { type } : {}),
         ...(location !== undefined ? { location, loc: location } : {}),
@@ -845,18 +1038,29 @@ export function DashboardProvider({ children }) {
         } : {}),
       }));
       if (result.warning || result.publicCachePending || result.reservationPending) {
+        if (result.reservationPending) refreshPublicationHold();
         addToast(result.warning || "Changes saved. ScoutIt must review the publication hold before another edit.", "⚠️");
       } else if (!silent) {
         addToast("Dossier updated", "✏️");
       }
       return returnReceipt ? {ok: true, publicUpdated: result.publicUpdated === true,
+        updatedAt: result.updatedAt ?? null,
         reservationPending: result.reservationPending === true, publicCachePending: result.publicCachePending === true} : true;
     } catch (err) {
-      console.error("Failed to sync listing update", err);
+      if (err?.conflict || err?.reservationPending) {
+        console.warn("Listing update stopped:", err.message);
+      } else {
+        console.error("Failed to sync listing update", err);
+      }
       if (!silent) addToast(err.code ? ownerEditFailureMessage(err) : sanitizeError(err, "Could not confirm the update. Reopen the listing before trying again."), "❌");
       return returnReceipt ? {ok: false, error: err} : false;
     }
-  }, [authedFetch, addToast]);
+  }, [authedFetch, addToast, refreshPublicationHold]);
+
+  useEffect(() => {
+    commitListingUpdateRef.current = (listingId, patch, meta) =>
+      updateListing(listingId, patch, { ...meta, coalesce: false, returnReceipt: true });
+  }, [updateListing]);
 
   // Withdraw is a recoverable off-market transition. Keep the legacy function
   // name as an internal compatibility alias for Mission Control callers.
@@ -871,12 +1075,15 @@ export function DashboardProvider({ children }) {
       });
       const data = await res.json().catch(() => ({}));
       if (data.withdrawnIds?.includes(listingId)) {
-        setListings(prev => prev.map((listing) => listing.id === listingId
+        setPrivateListings(prev => prev.map((listing) => listing.id === listingId
           ? { ...listing, pipelineStatus: "off_market", lifecycleState: "off_market",
             quietlyOpenToOffers: listing.pipelineStatus === "off_market" && listing.quietlyOpenToOffers }
           : listing));
       }
       if (!res.ok) throw new Error(data.error || "Withdrawal failed on server");
+      if (data.reservationPending) {
+        refreshPublicationHold();
+      }
       addToast(data.reservationPending
         ? "Off-market saved; ScoutIt must review the account before another publication."
         : data.publicCachePending
@@ -890,7 +1097,7 @@ export function DashboardProvider({ children }) {
     } finally {
       closingIdsRef.current.delete(listingId);
     }
-  }, [authedFetch, addToast]);
+  }, [authedFetch, addToast, refreshPublicationHold]);
 
   const permanentlyRemoveListing = useCallback(async (listingId, confirmationTitle, password, captchaToken) => {
     try {
@@ -935,14 +1142,17 @@ export function DashboardProvider({ children }) {
         if (message) { addToast(message, "⚠️"); return false; }
         throw new Error(data.error || "Permanent removal failed");
       }
-      setListings(prev => prev.filter((listing) => listing.id !== listingId));
+      setPrivateListings(prev => prev.filter((listing) => listing.id !== listingId));
       const savedMessage = data.reservationPending
         ? "Removal saved; ScoutIt must review the account before another publication."
         : data.publicCachePending
           ? "Removal saved; public refresh unconfirmed. Check the listing page."
           : "Listing removed from the market; history retained";
       if (!res.ok) {
-        addToast(data.reservationPending || data.publicCachePending ? savedMessage
+        if (data.reservationPending) {
+        refreshPublicationHold();
+      }
+      addToast(data.reservationPending || data.publicCachePending ? savedMessage
           : sanitizeError(data.error, "Listing removed. The audit needs staff review."), "⚠️");
         return true;
       }
@@ -953,7 +1163,7 @@ export function DashboardProvider({ children }) {
       addToast(sanitizeError(err, "Removal could not be completed"), "❌");
       return false;
     }
-  }, [addToast]);
+  }, [addToast, refreshPublicationHold]);
   // ── LISTER DECLARATION GATE (§50 · W2) ────────────────────────────────
   // The gate lives HERE rather than in OwnerMode, because publishListing is
   // the single door to /api/dashboard/publish and §51's lesson was that a
@@ -1040,9 +1250,15 @@ export function DashboardProvider({ children }) {
       }
 
       if (!res.ok) {
+        if (
+          data?.code === "PUBLICATION_RECONCILIATION_REQUIRED" ||
+          data?.reconciliationRequired === true
+        ) {
+          refreshPublicationHold();
+        }
         throw new Error(data.error || data.warning || "Failed to publish");
       }
-      setListings(prev => prev.map(l => {
+      setPrivateListings(prev => prev.map(l => {
         if (l.id === listingId) {
           return {
             ...l,
@@ -1059,6 +1275,9 @@ export function DashboardProvider({ children }) {
       }));
       setDeclarationPrompt(null);
       setQuotaSwapPrompt(null);
+      if (data.reservationPending) {
+        refreshPublicationHold();
+      }
       addToast(data.reservationPending
         ? "Published; ScoutIt must review this publication before you publish again."
         : data.publicCachePending
@@ -1087,7 +1306,7 @@ export function DashboardProvider({ children }) {
         publishingIdsRef.current.delete(listingId);
       }
     }
-  }, [currentUser, addToast, authedFetch, askForDeclaration, listings]);
+  }, [currentUser, addToast, authedFetch, askForDeclaration, listings, refreshPublicationHold]);
 
   const addListing = useCallback(async (listing) => {
     addToast("Geocoding Location...", "⏳");
@@ -1219,7 +1438,7 @@ export function DashboardProvider({ children }) {
       }
     };
 
-    setListings(prev => [newListing, ...prev]);
+    setPrivateListings(prev => [newListing, ...prev]);
     addToast("Dossier draft saved to your workspace", "✅");
     addNotification({
       title: "Listing Draft Saved",
@@ -1233,13 +1452,12 @@ export function DashboardProvider({ children }) {
   }, [addToast, currentUser, addNotification]);
 
   const bulkAddListings = useCallback(async (propertiesArray) => {
-    const { data: { session } } = await getSession();
-    if (!session?.access_token || session.user?.id !== currentUser?.id) {
-      addToast("Sign in again to import property drafts.", "❌");
-      return false;
-    }
-
+    let submitted = false;
     try {
+      const { data: { session } } = await getSession();
+      if (!session?.access_token || session.user?.id !== currentUser?.id) {
+        return { error: "Sign in again to import property drafts." };
+      }
       const payload = JSON.stringify(propertiesArray);
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
       const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -1250,28 +1468,35 @@ export function DashboardProvider({ children }) {
         sessionStorage.setItem(key, importId);
       }
 
+      submitted = true;
       const res = await fetch('/api/dashboard/bulk-insert', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
         body: JSON.stringify({ properties: propertiesArray, importId }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.success || !Array.isArray(data.inserted)) {
-        addToast(data?.error || "Couldn't confirm the import. Retry to check for saved drafts.", "❌");
-        return false;
+      if (!res.ok || !data?.success || !Array.isArray(data.inserted)
+        || data.count !== propertiesArray.length || data.inserted.length !== propertiesArray.length
+        || new Set(data.inserted.map(row => row?.id).filter(Boolean)).size !== propertiesArray.length) {
+        return {
+          error: typeof data?.error === "string" && data.error.trim() ? data.error : "Couldn't confirm all drafts for this import.",
+          unconfirmed: res.ok || res.status === 409 || res.status >= 500,
+        };
       }
-      sessionStorage.removeItem(key);
       const mapped = mapSupabaseProperties(data.inserted);
-      setListings((prev) => {
+      sessionStorage.removeItem(key);
+      setPrivateListings((prev) => {
         const ids = new Set(mapped.map(({ id }) => id));
         return [...mapped, ...prev.filter(({ id }) => !ids.has(id))];
       });
       addToast(`${data.count} ${data.count === 1 ? "draft" : "drafts"} saved. Review them in your inventory.`, "✅");
-      return true;
+      return { success: true };
     } catch (err) {
       console.error(err);
-      addToast("Couldn't confirm the import. Retry to check for saved drafts.", "❌");
-      return false;
+      return {
+        error: submitted ? "Couldn't confirm the import." : "Couldn’t start the import. Check your session and try again.",
+        unconfirmed: submitted,
+      };
     }
   }, [addToast, currentUser?.id]);
 
@@ -1328,7 +1553,7 @@ export function DashboardProvider({ children }) {
       }
     };
     
-    setListings(prev => [newListing, ...prev]);
+    setPrivateListings(prev => [newListing, ...prev]);
     addNotification({
       title: "Request received",
       desc: `'${fileName}' is in the ScoutIt team's queue. The team will reach out about the next step.`,
@@ -1339,7 +1564,7 @@ export function DashboardProvider({ children }) {
     return true;
   }, [currentUser, addToast, addNotification]);
 
-  const sendPitch = useCallback(async (listingId, message) => {
+  const sendPitch = useCallback(async (listingId, message, publicListing = null) => {
     const heldRoles = Array.isArray(currentUser?.active_roles)
       ? currentUser.active_roles.map((r) => String(r).toLowerCase())
       : [String(currentUser?.role || "").toLowerCase()].filter(Boolean);
@@ -1355,16 +1580,6 @@ export function DashboardProvider({ children }) {
 
     const role = "broker";
     const tier = (currentUser?.subscription_tier || currentUser?.tier || "starry").toLowerCase();
-    // Local balance is a pre-check only — the authoritative spend is the
-    // server's spend_connects RPC. The local sim wallet is deducted AFTER the
-    // server confirms (below), so a failed call can never eat the displayed
-    // balance. (The old order spent first with no rollback: every server
-    // failure permanently drained the local wallet — double jeopardy.)
-    if (getBalance(role, tier) < 1) {
-      addToast("Not enough Connects to send this pitch.", "◈");
-      return false;
-    }
-
     // Server-side route (supabaseAdmin + spend_connects), NOT a direct client
     // insert — `deals` has an explicit RLS policy blocking all direct client
     // inserts ("Users cannot insert deals directly", with_check: false).
@@ -1386,14 +1601,22 @@ export function DashboardProvider({ children }) {
 
       // Server confirmed — now mirror the spend locally. Prefer the server's
       // authoritative newBalance (real sessions) over the local sim total.
-      const localSpend = spendConnects(role, tier, 1);
-      setConnects(typeof data.newBalance === 'number' ? data.newBalance : localSpend.remaining);
-      trackEvent(GA_EVENTS.CONNECT_SPENT, { spend_reason: 'pitch', property_id: listingId, role, tier, amount: 1 });
+      const reusedPitch = data.deduped === true;
+      if (!reusedPitch) {
+        const localSpend = spendConnects(role, tier, 1);
+        applyConnectsSpendBalance(
+          typeof data.newBalance === "number" ? data.newBalance : localSpend.remaining,
+          role,
+          tier
+        );
+        trackEvent(GA_EVENTS.CONNECT_SPENT, { spend_reason: 'pitch', property_id: listingId, role, tier, amount: 1 });
+      }
 
-      const targetListing = listings.find(l => l.id === listingId);
+      const targetListing = publicListing || listings.find(l => l.id === listingId);
       const newPitch = {
         id: data.dealId,
         listingId,
+        propertySlug: targetListing?.canonicalSlug || targetListing?.slug || null,
         title: targetListing ? targetListing.title : (data.propertyTitle || 'New Property'),
         loc: targetListing ? targetListing.loc : 'Location Masked',
         type: targetListing ? targetListing.type : 'Sourced',
@@ -1404,19 +1627,21 @@ export function DashboardProvider({ children }) {
         timeRemaining: 'Just now',
         statusText: 'Sent Just now',
         badgeText: 'Waiting',
+        myRole: "broker",
+        otherPartyRole: "Owner",
         isCurrentUserBroker: true,
         isCurrentUserOwner: false,
       };
 
-      setPitches(prev => [newPitch, ...prev]);
-      addToast("Deal Initiated - 1 Connect spent", "⚡");
+      setPitches(prev => prev.some(({ id }) => id === newPitch.id) ? prev : [newPitch, ...prev]);
+      addToast(reusedPitch ? "A pitch for this property is already pending." : "Deal Initiated - 1 Connect spent", "⚡");
       return true;
     } catch (err) {
       console.error("Failed to send pitch", err);
       addToast("Failed to send pitch. Check your connection.", "❌");
       return false;
     }
-  }, [currentUser, addToast, authedFetch, listings]);
+  }, [currentUser, addToast, authedFetch, applyConnectsSpendBalance, listings]);
 
   const inviteBroker = useCallback(async (listingId, brokerName) => {
     if (!brokerName) return false;
@@ -1456,7 +1681,11 @@ export function DashboardProvider({ children }) {
 
       // Server confirmed — mirror the spend locally, prefer server truth.
       const localSpend = spendConnects(role, tier, 1);
-      setConnects(typeof data.newBalance === 'number' ? data.newBalance : localSpend.remaining);
+      applyConnectsSpendBalance(
+        typeof data.newBalance === "number" ? data.newBalance : localSpend.remaining,
+        role,
+        tier
+      );
       trackEvent(GA_EVENTS.CONNECT_SPENT, { spend_reason: 'handshake', property_id: listingId, role, tier, amount: 1 });
 
       const targetListing = listings.find(l => l.id === listingId);
@@ -1481,7 +1710,7 @@ export function DashboardProvider({ children }) {
       addToast(sanitizeError(err, "Failed to send handshake"), "❌");
       return false;
     }
-  }, [currentUser, addToast, authedFetch, listings]);
+  }, [currentUser, addToast, authedFetch, applyConnectsSpendBalance, listings]);
 
   const updatePitchStatus = useCallback(async (pitchId, newStatus) => {
     // Supabase update via Edge Function
@@ -1524,80 +1753,9 @@ export function DashboardProvider({ children }) {
     }
   }, [authedFetch, currentUser, addToast]);
 
-  // ── Proximity Radar (Radius Search via Local Haversine) ──
-  const searchByRadius = useCallback(async (radiusKm, centerLng = DEFAULT_MAP_CENTER[0], centerLat = DEFAULT_MAP_CENTER[1]) => {
-    setIsLoading(true);
-    try {
-      // A-094: bounded, not unbounded. 2000 is ten times the 200-listing
-      // north star (the same headroom A-079's Airtable caps use), newest
-      // first so a cap clips the oldest rows, never the owner's latest.
-      // RLS applies before the limit, so this bounds cost, not access.
-      let supabaseListings = listings.filter(l => currentUser?.id && l.ownerId === currentUser.id);
-      if (currentUser?.id) {
-        const { data: propertiesData, error: propError } = await supabase.from('properties').select('*').eq('owner_id', currentUser.id).order('created_at', { ascending: false }).limit(2000);
-        if (!propError && propertiesData) supabaseListings = mapSupabaseProperties(propertiesData);
-      }
-
-      // Always fetch from CMS
-      let airtableListings = [];
-      try {
-        const cmsRes = await fetch('/api/cms');
-        if (cmsRes.ok) {
-          const cmsData = await cmsRes.json();
-          if (cmsData.properties) {
-            airtableListings = cmsData.properties.map(p => (mapCatalogueListing(p)));
-          }
-        }
-      } catch (e) {
-        console.error("Failed to fetch CMS properties:", e);
-      }
-
-      const existingTitles = new Set(airtableListings.map(p => (p.title || '').toLowerCase()));
-      const enrichedSupabaseListings = supabaseListings.map(p => ({
-        ...p,
-        isDuplicateOfAirtable: existingTitles.has((p.title || '').toLowerCase())
-      }));
-
-      const allData = [...airtableListings, ...enrichedSupabaseListings];
-
-      if (radiusKm === 'any') {
-        setCatalogue(airtableListings);
-        setListings(allData);
-      } else {
-        const radius = parseFloat(radiusKm);
-        const filtered = allData.filter(p => {
-          if (!p.coordinates) return false;
-          
-          const match = p.coordinates.match(/POINT\(([^ ]+) ([^)]+)\)/);
-          if (!match) return false;
-          
-          const pLng = parseFloat(match[1]);
-          const pLat = parseFloat(match[2]);
-
-          const distance = distanceKm(centerLat, centerLng, pLat, pLng);
-          return distance <= radius;
-        });
-        setCatalogue(filtered.filter(l => l.ownerId === 'scoutit-cms'));
-
-        // A-319: Separate public catalogue from user inventory.
-        // Preserve ALL listings owned by the signed-in user (live, draft, or
-        // coordinate-less) so a Seeker radius filter never hides a multi-role
-        // user's owned portfolio in Owner Studio.
-        const currentOwnerListings = listings.filter((l) =>
-          currentUser?.id
-            ? l.ownerId === currentUser.id
-            : (l.status === 'draft' || l.pipelineStatus === 'draft' || !l.coordinates)
-        );
-        const filteredIds = new Set(filtered.map(l => l.id));
-        const mergedListings = [...filtered, ...currentOwnerListings.filter(d => !filteredIds.has(d.id))];
-        setListings(mergedListings);
-      }
-    } catch (err) {
-      console.error("Radius search failed", err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [listings, currentUser]);
+  const searchByRadius = useCallback((radiusKm, centerLng = DEFAULT_MAP_CENTER[0], centerLat = DEFAULT_MAP_CENTER[1]) => {
+    setRadarRadius(radiusKm === "any" ? null : { radiusKm: Number(radiusKm), centerLng, centerLat });
+  }, []);
 
 
   // Provider export: getCurrentTier: useCallback(
@@ -1617,17 +1775,26 @@ export function DashboardProvider({ children }) {
 
   const walletValue = useMemo(() => ({
     connects,
+    walletBreakdown,
     getCurrentTier,
     raiseQuest,
-  }), [connects, getCurrentTier, raiseQuest]);
+  }), [connects, walletBreakdown, getCurrentTier, raiseQuest]);
 
   const listingsValue = useMemo(() => ({
     listings,
     catalogue,
+    intel,
     isLoading,
+    isInventoryLoading,
     inventoryError,
     inventoryStats,
+    publicationHold,
+    isRecoveringHold,
+    publicationRecoveryMessage,
     refetchInventory,
+    refreshPublicationHold,
+    recoverPublicationHold,
+    clearPublicationRecoveryMessage,
     searchByRadius,
     updateListing,
     closeListing,
@@ -1640,10 +1807,18 @@ export function DashboardProvider({ children }) {
   }), [
     listings,
     catalogue,
+    intel,
     isLoading,
+    isInventoryLoading,
     inventoryError,
     inventoryStats,
+    publicationHold,
+    isRecoveringHold,
+    publicationRecoveryMessage,
     refetchInventory,
+    refreshPublicationHold,
+    recoverPublicationHold,
+    clearPublicationRecoveryMessage,
     searchByRadius,
     updateListing,
     closeListing,

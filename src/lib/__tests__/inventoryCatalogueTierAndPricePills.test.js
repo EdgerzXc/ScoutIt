@@ -120,9 +120,8 @@ describe("A-319: Draft Survival Under Radius Search Contract", () => {
       "utf8"
     );
 
-    expect(src).toContain("setCatalogue(filtered.filter(l => l.ownerId === 'scoutit-cms'))");
-    // Preserves drafts in progress
-    expect(src).toContain("l.status === 'draft' || l.pipelineStatus === 'draft' || !l.coordinates");
-    expect(src).toContain("setListings(mergedListings)");
+    expect(src).toContain("const catalogue = useMemo(() => radarRadius ? catalogueInRadius(publicCatalogue, radarRadius) : publicCatalogue");
+    expect(src).toContain("...privateListings.filter((listing) => listing.ownerId === ownerId)");
+    expect(src).toContain("setRadarRadius(radiusKm === \"any\" ? null");
   });
 });

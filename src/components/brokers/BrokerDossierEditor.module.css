@@ -63,7 +63,7 @@
 }
 
 .breadcrumbCurrent {
-  color: var(--accent-muted);
+  color: var(--text-secondary);
 }
 
 .eyebrow {

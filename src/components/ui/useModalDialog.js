@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { getFocusableElements, trapTabKey } from "./modalDialog";
 
 // A-153 — one hook for every modal dialog: Tab stays inside, Escape
@@ -8,13 +8,19 @@ import { getFocusableElements, trapTabKey } from "./modalDialog";
 //
 // - active: whether the dialog is currently shown.
 // - onClose: the same close the X button calls — Escape must never do less
-//   (or more) than the visible control.
+//   (or more) than the visible control. Stored in a ref so parent re-renders
+//   with inline callbacks never steal focus back to the first control.
 // - initialFocusRef (optional): focus this instead of the first control
 //   (e.g. a modal whose first control is a destructive action).
 export function useModalDialog(
   containerRef,
   { active, onClose, initialFocusRef = null },
 ) {
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   useEffect(() => {
     if (!active) return;
     const node = containerRef?.current;
@@ -41,7 +47,7 @@ export function useModalDialog(
     const onKeyDown = (event) => {
       if (event.key === "Escape") {
         event.stopPropagation();
-        onClose?.();
+        onCloseRef.current?.();
         return;
       }
       trapTabKey(event, node);
@@ -54,7 +60,7 @@ export function useModalDialog(
       // void breaks keyboard users on every open.
       previouslyFocused?.focus?.();
     };
-  }, [active, containerRef, onClose, initialFocusRef]);
+  }, [active, containerRef, initialFocusRef]);
 }
 
 export default useModalDialog;

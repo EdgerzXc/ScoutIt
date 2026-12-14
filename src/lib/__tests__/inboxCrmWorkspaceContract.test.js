@@ -31,13 +31,10 @@ describe("A-047 ScoutIt Inbox and CRM workspace curation", () => {
     expect(calendarPage).toContain('<WorkspaceCommandBar active="calendar"');
   });
 
-  it("provides explicit back navigation to the workspace across Inbox, Calendar, CRM, and DashboardLayout", () => {
-    expect(inbox).toContain('href="/dashboard"');
-    expect(inbox).toContain('title="Back to Workspace"');
-    expect(calendarPage).toContain('href="/dashboard"');
-    expect(calendarPage).toContain('title="Back to Workspace"');
-    expect(crm).toContain('href="/dashboard"');
-    expect(crm).toContain('title="Back to Workspace"');
+  it("provides explicit back navigation to the workspace via DashboardLayout across Inbox, Calendar, and CRM", () => {
+    expect(inbox).toContain("<DashboardLayout");
+    expect(calendarPage).toContain("<DashboardLayout>");
+    expect(crm).toContain("<DashboardLayout>");
     expect(dashboardLayout).toContain('href="/dashboard"');
     expect(dashboardLayout).toContain('title="Back to Workspace"');
   });

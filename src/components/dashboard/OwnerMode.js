@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo, memo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback, memo } from "react";
 import LiveEditorWorkspace from "./LiveEditorWorkspace";
 import GeoPricingGauge from "./GeoPricingGauge";
 import DeepIntelligenceStudio from "./DeepIntelligenceStudio";
@@ -9,7 +9,7 @@ import { useDashboard } from "../../context/DashboardContext";
 import { CardGridSkeleton } from "./DashboardSkeleton";
 import Link from "next/link";
 import { useRouter } from 'next/navigation';
-import { Building2, Camera, Search, Palette, ArrowUpRight, FileText, Edit3, FileUp, Bot, Radio, FolderOpen, Sparkles, Clock, Loader2 } from "lucide-react";
+import { Building2, Camera, Search, Palette, ArrowUpRight, FileText, Edit3, FileUp, Bot, Radio, FolderOpen, Sparkles, Clock, Loader2, ChevronDown } from "lucide-react";
 import Papa from 'papaparse';
 // A-120: `sanitizeObject` was imported here and never called — an orphaned
 // import that made the security checklist read as though owner input was
@@ -43,11 +43,12 @@ import { uploadPropertyVideo } from "@/lib/storage";
 import { ownerEditorInstanceKey, saveOwnerEditorListing } from "@/lib/ownerEditorDraft";
 
 export default function OwnerMode() {
-  const { listings, pitches, updatePitchStatus, addListing, addConciergeListing, addToast, updateListing, publishListing, closeListing, permanentlyRemoveListing, currentUser, inviteBroker, connects, isLoading, inventoryError, refetchInventory } = useDashboard();
+  const { listings, pitches, updatePitchStatus, addListing, addConciergeListing, addToast, updateListing, publishListing, closeListing, permanentlyRemoveListing, currentUser, inviteBroker, connects, isInventoryLoading, inventoryError, refetchInventory, publicationHold, isRecoveringHold, publicationRecoveryMessage, recoverPublicationHold, clearPublicationRecoveryMessage } = useDashboard();
   const isSimple = useSimpleMode();
   const [simpleToolsOpen, setSimpleToolsOpen] = useState(false);
   const firstName = currentUser?.name ? currentUser.name.split(" ")[0] : "";
   const [showWizard, setShowWizard] = useState(false); // false | 'select_mode' | 'live_editor' | 'concierge' | 'edit'
+  const closeImporter = useCallback(() => setShowWizard(false), []);
   useEffect(() => {
     if (typeof window !== "undefined") {
       window.dispatchEvent(
@@ -86,6 +87,8 @@ export default function OwnerMode() {
   const [selectedIds, setSelectedIds] = useState([]);
   const [isArchiving, setIsArchiving] = useState(false);
   const [confirmOffMarketId, setConfirmOffMarketId] = useState(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsMenuRef = useRef(null);
   const [dangerOpen, setDangerOpen] = useState(false);
   const [isInviting, setIsInviting] = useState(false);
   const inviteLockRef = useRef(false);
@@ -275,6 +278,28 @@ export default function OwnerMode() {
 
   const activeListing = myListings.find(l => l.id === viewingDossierId) || myListings[0];
 
+  useEffect(() => {
+    setToolsOpen(false);
+  }, [activeListing?.id]);
+
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") setToolsOpen(false);
+    };
+    const onPointerDown = (event) => {
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(event.target)) {
+        setToolsOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [toolsOpen]);
+
   // Buyer-question checklist progress, reported up by FAQPreflightPanel so the
   // Listing Strength card can score it. Undefined until the panel loads, which
   // is what keeps the check out of the denominator for listings that haven't
@@ -337,7 +362,7 @@ export default function OwnerMode() {
   }
 
   if (showWizard === 'bulk') {
-    return <BulkImporterMode onClose={() => setShowWizard(false)} />;
+    return <BulkImporterMode onClose={closeImporter} />;
   }
 
   if (showWizard === 'select_mode') {
@@ -898,14 +923,75 @@ export default function OwnerMode() {
     );
   }
 
+  const publicationHoldNotice = (publicationHold || publicationRecoveryMessage) && (() => {
+    const isClaimHold = publicationHold?.kind && publicationHold.kind !== "owner";
+    const isActiveSync = Boolean(publicationHold) && !isClaimHold && !publicationHold.canSelfRecover;
+    const heading = !publicationHold
+      ? "Listing sync ready"
+      : isClaimHold
+        ? "Ownership review in progress"
+        : isActiveSync
+          ? "Listing sync in progress"
+          : "Listing sync paused";
+    const detail = publicationRecoveryMessage
+      || (!publicationHold
+        ? "Your account sync lock is clear."
+        : isClaimHold
+          ? "An ownership review is active on this account. Wait for ScoutIt staff to finish reviewing it."
+          : isActiveSync
+            ? "A listing change is currently syncing. Wait a moment, then check status before editing or publishing again."
+            : "An earlier listing change did not finish syncing. Run Retry sync to verify your listing state and unlock editing.");
+
+    return (
+      <div
+        role="status"
+        data-testid="owner-publication-hold-banner"
+        className="mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg border border-gold-accent/40 bg-surface p-4"
+      >
+        <div className="min-w-0 space-y-1">
+          <p className="font-mono text-xs uppercase tracking-wider text-gold-accent">{heading}</p>
+          <p className="text-sm text-text-secondary leading-relaxed">{detail}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {publicationHold && !isClaimHold && (
+            <button
+              type="button"
+              onClick={recoverPublicationHold}
+              disabled={isRecoveringHold}
+              className="min-h-[45px] inline-flex items-center justify-center rounded bg-gold-accent px-4 py-2.5 font-mono text-xs font-bold uppercase tracking-wider text-background transition hover:bg-gold-bright disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isRecoveringHold ? "Checking sync..." : isActiveSync ? "Check status" : "Retry sync"}
+            </button>
+          )}
+          {!publicationHold && publicationRecoveryMessage && (
+            <button
+              type="button"
+              onClick={clearPublicationRecoveryMessage}
+              className="min-h-[45px] inline-flex items-center justify-center rounded border border-surface-variant px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-text-primary transition hover:border-gold-accent"
+            >
+              Dismiss
+            </button>
+          )}
+          {publicationHold && (
+            <Link
+              href="/contact?topic=support"
+              className="min-h-[45px] inline-flex items-center justify-center rounded border border-surface-variant px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-text-secondary transition hover:border-gold-accent hover:text-text-primary"
+            >
+              Contact support
+            </Link>
+          )}
+        </div>
+      </div>
+    );
+  })();
+
   // --- VIEW: ZERO LISTINGS ---
   if (!hasListing) {
-    if (isLoading) {
+    if (isInventoryLoading) {
       return (
         <div className="max-w-[1200px] mx-auto pt-16 md:pt-0 py-lg px-0 animate-[fadeIn_0.4s_ease]">
           <div className="mb-sm">
             <h1 className="font-display-md text-3xl md:text-5xl text-text-primary mb-2 tracking-tight">{firstName ? `Welcome back, ${firstName}` : "Welcome back"}</h1>
-            <p className="text-text-secondary font-body-md text-sm md:text-base">Connecting to your workspace...</p>
           </div>
           <CardGridSkeleton count={2} label="Loading your listings" />
         </div>
@@ -916,18 +1002,13 @@ export default function OwnerMode() {
         <div data-scoutit-guide="owner-portfolio-table" className="max-w-[1200px] mx-auto pt-16 md:pt-0 py-lg px-0 animate-[fadeIn_0.4s_ease]">
           <div className="mb-sm">
             <h1 className="font-display-md text-3xl md:text-5xl text-text-primary mb-2 tracking-tight">{firstName ? `Welcome back, ${firstName}` : "Welcome back"}</h1>
-            <p className="text-text-secondary font-body-md text-sm md:text-base">Connecting to your secure workspace...</p>
           </div>
           <div className="bg-surface/40 backdrop-blur-xl border border-gold-muted/30 rounded-3xl px-6 py-12 flex flex-col gap-5 items-center justify-center text-center mt-8">
-            <p className="font-label-caps text-xs uppercase tracking-widest text-gold-accent">
-              Workspace Sync Alert
-            </p>
-            <h3 className="font-display-md text-xl md:text-2xl text-on-surface tracking-tight">
-              Unable to sync portfolio dossiers
-            </h3>
-            <p className="text-text-secondary max-w-md text-sm leading-relaxed">
-              We encountered a temporary connection issue while loading your active property files. Your property data remains secure in the registry.
-            </p>
+            <div role="status">
+              <h2 className="font-display-md text-xl md:text-2xl text-on-surface tracking-tight">
+                Unable to load your portfolio
+              </h2>
+            </div>
             <div className="flex flex-col sm:flex-row gap-3 mt-2">
               <button
                 type="button"
@@ -954,6 +1035,7 @@ export default function OwnerMode() {
           <h1 className="font-headline-editorial text-3xl md:text-5xl text-gradient-gold">{firstName ? `Welcome back, ${firstName}` : "Welcome back"}</h1>
           <p className="text-text-secondary text-sm mt-1">Your owner and developer workspace is ready.</p>
         </div>
+        {publicationHoldNotice}
         <div className="bg-surface/40 backdrop-blur-xl border border-white/[0.04] rounded-3xl px-4 py-16 md:p-lg flex flex-col gap-6 relative overflow-hidden items-center justify-center text-center md:py-32 mt-8 mx-0 shadow-[inset_0_1px_1px_rgba(var(--text-primary-rgb),0.05)]">
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-gold-accent/5 rounded-full blur-[100px] pointer-events-none" />
           <h3 className="font-display-md text-2xl md:text-3xl text-on-surface px-2 relative z-10 tracking-tight">Add your first property</h3>
@@ -977,6 +1059,15 @@ export default function OwnerMode() {
       </div>
     );
   }
+
+  const inventoryRefreshNotice = inventoryError && (
+    <div className="mb-4 flex flex-wrap items-center gap-x-4 text-sm text-text-secondary">
+      <p role="status">Refresh failed. Showing your last loaded listings.</p>
+      <button type="button" onClick={refetchInventory} className="min-h-11 font-mono text-xs uppercase tracking-wider text-gold-accent underline">
+        Retry refresh
+      </button>
+    </div>
+  );
 
   const freshnessAudit = (
     <MonthlyFreshnessModal
@@ -1033,6 +1124,8 @@ export default function OwnerMode() {
   if (!viewingDossierId && myListings.length > 1) {
     return (
       <div className="max-w-[1200px] mx-auto py-lg animate-slide-up-fade">
+        {inventoryRefreshNotice}
+        {publicationHoldNotice}
         <SpatialStudioRequestModal
           isOpen={spatialModalOpen}
           onClose={() => setSpatialModalOpen(false)}
@@ -1244,6 +1337,8 @@ export default function OwnerMode() {
   // --- VIEW: LAYER 2 - PROPERTY DOSSIER WORKSPACE ---
   return (
     <div data-scoutit-guide="owner-portfolio-table" className="max-w-[1200px] mx-auto py-4 animate-slide-up-fade">
+      {inventoryRefreshNotice}
+      {publicationHoldNotice}
 
       {freshnessAudit}
 
@@ -1265,178 +1360,240 @@ export default function OwnerMode() {
       />
 
       {/* Dossier Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between border-b border-surface-variant pb-6 mb-8 gap-4">
-        <div>
-          {myListings.length > 1 && (
-            <button 
-              className="text-text-secondary hover:text-gold-accent text-sm font-label-caps uppercase tracking-widest inline-flex items-center gap-2 mb-4 min-h-11 transition"
-              onClick={() => setViewingDossierId(null)}
-            >
-              ← Back to Listings
-            </button>
-          )}
-          <span className="font-label-caps text-xs tracking-widest text-gold-accent uppercase mb-1 block">Property Dossier</span>
-          <h1 className="font-headline-editorial text-3xl md:text-5xl text-gradient-gold break-words [overflow-wrap:anywhere] min-w-0">{activeListing.title || 'Untitled Property'}</h1>
-        </div>
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 sm:gap-3 w-full md:w-auto">
-            {activeListing.pipelineStatus !== 'ai_drafting' && (
-              activeListing.lifecycleState === 'off_market' || activeListing.pipelineStatus === 'off_market' ? (
-                <Link href={`/off-market?slug=${encodeURIComponent(activeListing.slug || activeListing.id)}`} className="inline-flex min-h-11 items-center justify-center rounded border border-gold-accent bg-gold-accent/10 px-4 py-2 text-center font-label-caps text-xs sm:text-sm font-bold uppercase tracking-wider text-gold-accent shadow-[0_0_12px_rgba(var(--accent-rgb),0.15)] transition hover:bg-gold-accent hover:text-background active:scale-95">
-                  View Off-Market
-                </Link>
-              ) : (
-                <Link href={`/property/${activeListing.slug || activeListing.id}`} className="inline-flex min-h-11 items-center justify-center rounded bg-gold-accent px-4 py-2 text-center font-label-caps text-xs sm:text-sm font-bold uppercase tracking-wider text-background shadow-[0_0_12px_rgba(var(--accent-rgb),0.2)] transition-opacity hover:opacity-90 active:scale-95">
-                  View Listing
-                </Link>
-              )
-            )}
-            <button 
-              className="inline-flex min-h-11 items-center justify-center rounded border border-gold-accent px-4 py-2 text-center font-label-caps text-xs sm:text-sm font-bold uppercase tracking-wider text-gold-accent transition hover:bg-gold-accent/10 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={activeListing.pipelineStatus === 'ai_drafting'}
-              onClick={() => setShowWizard('edit')}
-            >
-              Edit Details
-            </button>
-            <div className="inline-flex items-center gap-1">
-              <Link
-                href="/stratosphere?view=radar&role=owner"
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded border border-gold-accent/40 bg-gold-accent/10 px-3.5 py-2 text-center font-mono text-xs uppercase tracking-wider text-gold-accent transition hover:bg-gold-accent/20"
-              >
-                <Radio size={13} aria-hidden="true" />
-                <span>Live Radar</span>
-              </Link>
-              <InfoTip tipId="signalRadarOwners" label="About Live Radar" />
-            </div>
-            <Link 
-              href={`/dashboard/inventory/${activeListing.id}`}
-              className="inline-flex min-h-11 items-center justify-center rounded border border-gold-accent px-4 py-2 text-center font-label-caps text-xs sm:text-sm font-bold uppercase tracking-wider text-gold-accent transition hover:bg-gold-accent/10 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Inventory
-            </Link>
-            <button 
-              className="inline-flex min-h-11 items-center justify-center rounded border border-gold-accent/60 bg-gold-accent/10 px-4 py-2 text-center font-label-caps text-xs sm:text-sm font-bold uppercase tracking-wider text-gold-accent shadow-[0_0_10px_rgba(var(--accent-rgb),0.1)] transition hover:bg-gold-accent/20 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={activeListing.pipelineStatus === 'ai_drafting'}
-              onClick={() => setShowWizard('deep_intel_edit')}
-            >
-              Deep Intel
-            </button>
-            <button 
-              className="col-span-2 sm:col-span-auto inline-flex min-h-11 items-center justify-center rounded border border-gold-accent/80 bg-gold-accent/20 px-4 py-2 text-center font-label-caps text-xs sm:text-sm font-bold uppercase tracking-wider text-gold-bright shadow-[0_0_12px_rgba(var(--accent-rgb),0.2)] transition hover:bg-gold-accent hover:text-background active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={activeListing.pipelineStatus === 'ai_drafting'}
-              onClick={() => {
-                setSpatialTargetProperty(activeListing);
-                setSpatialModalOpen(true);
-              }}
-            >
-              ✦ 3D Spatial Studio
-            </button>
-            {activeListing.lifecycleState === 'off_market' || activeListing.pipelineStatus === 'off_market' ? (
-              <button
-                type="button"
-                disabled={busyListingId === activeListing.id}
-                className="col-span-2 sm:col-span-auto inline-flex min-h-11 items-center justify-center rounded border border-gold-accent bg-gold-accent/15 px-4 py-2 text-center font-label-caps text-xs sm:text-sm font-bold uppercase tracking-wider text-gold-bright transition hover:bg-gold-accent hover:text-background active:scale-95 disabled:opacity-50"
-                onClick={async () => {
-                  if (busyListingRef.current === activeListing.id) return;
-                  busyListingRef.current = activeListing.id;
-                  setBusyListingId(activeListing.id);
-                  try {
-                    await publishListing(activeListing.id);
-                  } finally {
-                    if (busyListingRef.current === activeListing.id) busyListingRef.current = null;
-                    setBusyListingId(null);
-                  }
-                }}
-              >
-                {busyListingId === activeListing.id ? "Publishing..." : "Publish to Live"}
-              </button>
-            ) : activeListing.lifecycleState === 'live' || activeListing.pipelineStatus === 'approved' ? (
-              confirmOffMarketId === activeListing.id ? (
-                <div className="col-span-2 sm:col-span-auto flex flex-col gap-2 rounded border border-surface-variant bg-surface-alt/90 p-2.5">
-                  <p className="text-xs text-text-secondary">
-                    Moves this property into your private vault and frees 1 live slot.
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={busyListingId === activeListing.id}
-                      onClick={async () => {
-                        if (busyListingRef.current === activeListing.id) return;
-                        busyListingRef.current = activeListing.id;
-                        setBusyListingId(activeListing.id);
-                        setConfirmOffMarketId(null);
-                        try {
-                          await closeListing(activeListing.id);
-                        } finally {
-                          if (busyListingRef.current === activeListing.id) busyListingRef.current = null;
-                          setBusyListingId(null);
-                        }
-                      }}
-                      className="min-h-11 flex-1 rounded border border-gold-accent/60 bg-gold-accent/15 px-3 py-1.5 font-label-caps text-xs font-bold uppercase tracking-wider text-gold-bright transition hover:bg-gold-accent hover:text-background disabled:opacity-50"
+      {(() => {
+        const isAiDrafting = activeListing.pipelineStatus === 'ai_drafting';
+        const isOffMarket = activeListing.lifecycleState === 'off_market' || activeListing.pipelineStatus === 'off_market';
+        const isLive = !isOffMarket && (activeListing.lifecycleState === 'live' || activeListing.pipelineStatus === 'approved');
+        const publicHref = isOffMarket
+          ? `/off-market?slug=${encodeURIComponent(activeListing.slug || activeListing.id)}`
+          : `/property/${activeListing.slug || activeListing.id}`;
+        const viewLabel = isOffMarket ? 'View Off-Market' : 'View Listing';
+        const secondaryShowsView = !isAiDrafting && (isLive || isOffMarket);
+        const secondaryShowsEdit = !isLive && !secondaryShowsView;
+
+        const handlePublishActive = async () => {
+          if (busyListingRef.current === activeListing.id) return;
+          busyListingRef.current = activeListing.id;
+          setBusyListingId(activeListing.id);
+          try {
+            await publishListing(activeListing.id);
+          } finally {
+            if (busyListingRef.current === activeListing.id) busyListingRef.current = null;
+            setBusyListingId(null);
+          }
+        };
+
+        return (
+          <div className="border-b border-surface-variant pb-6 mb-8">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div>
+                {myListings.length > 1 && (
+                  <button
+                    type="button"
+                    className="text-text-secondary hover:text-gold-accent text-sm font-label-caps uppercase tracking-widest inline-flex items-center gap-2 mb-4 min-h-11 transition"
+                    onClick={() => setViewingDossierId(null)}
+                  >
+                    ← Back to Listings
+                  </button>
+                )}
+                <span className="font-label-caps text-xs tracking-widest text-gold-accent uppercase mb-1 block">Property Dossier</span>
+                <h1 className="font-headline-editorial text-3xl md:text-5xl text-gradient-gold break-words [overflow-wrap:anywhere] min-w-0">{activeListing.title || 'Untitled Property'}</h1>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full md:w-auto">
+                {/* Primary CTA */}
+                {isLive ? (
+                  <button
+                    type="button"
+                    className="inline-flex min-h-11 items-center justify-center rounded bg-gold-accent px-4 py-2 text-center font-label-caps text-xs sm:text-sm font-bold uppercase tracking-wider text-background shadow-[0_0_12px_rgba(var(--accent-rgb),0.2)] transition-opacity hover:opacity-90 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={isAiDrafting}
+                    onClick={() => setShowWizard('edit')}
+                  >
+                    Edit Details
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busyListingId === activeListing.id || isAiDrafting}
+                    className="inline-flex min-h-11 items-center justify-center rounded bg-gold-accent px-4 py-2 text-center font-label-caps text-xs sm:text-sm font-bold uppercase tracking-wider text-background shadow-[0_0_12px_rgba(var(--accent-rgb),0.2)] transition-opacity hover:opacity-90 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={handlePublishActive}
+                  >
+                    {busyListingId === activeListing.id ? "Publishing..." : "Publish to Live"}
+                  </button>
+                )}
+
+                {/* Secondary CTA */}
+                {secondaryShowsView ? (
+                  <Link
+                    href={publicHref}
+                    className="inline-flex min-h-11 items-center justify-center rounded border border-gold-accent px-4 py-2 text-center font-label-caps text-xs sm:text-sm font-bold uppercase tracking-wider text-gold-accent transition hover:bg-gold-accent/10 active:scale-95"
+                  >
+                    {viewLabel}
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    className="inline-flex min-h-11 items-center justify-center rounded border border-gold-accent px-4 py-2 text-center font-label-caps text-xs sm:text-sm font-bold uppercase tracking-wider text-gold-accent transition hover:bg-gold-accent/10 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={isAiDrafting}
+                    onClick={() => setShowWizard('edit')}
+                  >
+                    Edit Details
+                  </button>
+                )}
+
+                {/* Property Tools Menu */}
+                <div ref={toolsMenuRef} className="relative">
+                  <button
+                    type="button"
+                    aria-expanded={toolsOpen}
+                    aria-haspopup="menu"
+                    onClick={() => setToolsOpen((prev) => !prev)}
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded border border-surface-variant bg-surface/70 px-4 py-2 font-label-caps text-xs sm:text-sm font-bold uppercase tracking-wider text-on-surface transition hover:border-gold-accent/50 hover:text-gold-accent"
+                  >
+                    <span>Property Tools</span>
+                    <ChevronDown size={15} aria-hidden="true" className={`transition-transform ${toolsOpen ? "rotate-180" : ""}`} />
+                  </button>
+
+                  {toolsOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Property Tools"
+                      className="absolute left-0 sm:left-auto sm:right-0 z-30 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-surface-variant bg-surface p-1.5 shadow-2xl backdrop-blur-xl"
                     >
-                      {busyListingId === activeListing.id ? "Moving..." : "Confirm Off-Market"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyListingId === activeListing.id}
-                      onClick={() => setConfirmOffMarketId(null)}
-                      className="min-h-11 rounded border border-surface-variant px-3 py-1.5 font-label-caps text-xs uppercase tracking-wider text-text-secondary hover:text-on-surface transition disabled:opacity-50"
-                    >
-                      Cancel
-                    </button>
-                  </div>
+                      <Link
+                        role="menuitem"
+                        href={`/dashboard/inventory/${activeListing.id}`}
+                        onClick={() => setToolsOpen(false)}
+                        className="flex min-h-11 w-full items-center rounded-lg px-3 py-2 font-label-caps text-xs uppercase tracking-wider text-on-surface transition hover:bg-gold-accent/10 hover:text-gold-accent"
+                      >
+                        Inventory
+                      </Link>
+
+                      {!isLive && !secondaryShowsEdit && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={isAiDrafting}
+                          onClick={() => {
+                            setToolsOpen(false);
+                            setShowWizard('edit');
+                          }}
+                          className="flex min-h-11 w-full items-center rounded-lg px-3 py-2 text-left font-label-caps text-xs uppercase tracking-wider text-on-surface transition hover:bg-gold-accent/10 hover:text-gold-accent disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          Edit Details
+                        </button>
+                      )}
+
+                      {!isAiDrafting && !secondaryShowsView && (isLive || isOffMarket) && (
+                        <Link
+                          role="menuitem"
+                          href={publicHref}
+                          onClick={() => setToolsOpen(false)}
+                          className="flex min-h-11 w-full items-center rounded-lg px-3 py-2 font-label-caps text-xs uppercase tracking-wider text-on-surface transition hover:bg-gold-accent/10 hover:text-gold-accent"
+                        >
+                          {viewLabel}
+                        </Link>
+                      )}
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={isAiDrafting}
+                        onClick={() => {
+                          setToolsOpen(false);
+                          setShowWizard('deep_intel_edit');
+                        }}
+                        className="flex min-h-11 w-full items-center rounded-lg px-3 py-2 text-left font-label-caps text-xs uppercase tracking-wider text-on-surface transition hover:bg-gold-accent/10 hover:text-gold-accent disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Deep Intel
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={isAiDrafting}
+                        onClick={() => {
+                          setToolsOpen(false);
+                          setSpatialTargetProperty(activeListing);
+                          setSpatialModalOpen(true);
+                        }}
+                        className="flex min-h-11 w-full items-center rounded-lg px-3 py-2 text-left font-label-caps text-xs uppercase tracking-wider text-gold-bright transition hover:bg-gold-accent/10 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        3D Spatial Studio
+                      </button>
+
+                      <div className="flex items-center justify-between gap-1 rounded-lg px-1 hover:bg-gold-accent/10">
+                        <Link
+                          role="menuitem"
+                          href="/stratosphere?view=radar&role=owner"
+                          onClick={() => setToolsOpen(false)}
+                          className="flex min-h-11 flex-1 items-center gap-2 px-2 py-2 font-mono text-xs uppercase tracking-wider text-gold-accent"
+                        >
+                          <Radio size={13} aria-hidden="true" />
+                          <span>Live Radar</span>
+                        </Link>
+                        <InfoTip tipId="signalRadarOwners" label="About Live Radar" />
+                      </div>
+
+                      {!isOffMarket && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={busyListingId === activeListing.id}
+                          onClick={() => {
+                            setToolsOpen(false);
+                            setConfirmOffMarketId(activeListing.id);
+                          }}
+                          className="mt-1 flex min-h-11 w-full items-center border-t border-surface-variant px-3 py-2 text-left font-label-caps text-xs uppercase tracking-wider text-text-secondary transition hover:bg-surface-alt hover:text-on-surface disabled:opacity-50"
+                        >
+                          {isLive ? "Move Off-Market" : "Store Off-Market"}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={busyListingId === activeListing.id}
-                  className="col-span-2 sm:col-span-auto inline-flex min-h-11 items-center justify-center rounded border border-surface-variant px-4 py-2 text-center font-label-caps text-xs sm:text-sm font-bold uppercase tracking-wider text-text-secondary transition hover:border-text-secondary hover:text-on-surface disabled:opacity-50"
-                  onClick={() => setConfirmOffMarketId(activeListing.id)}
-                >
-                  Move Off-Market
-                </button>
-              )
-            ) : (
-              <div className="col-span-2 sm:col-span-auto flex gap-2">
-                <button
-                  type="button"
-                  disabled={busyListingId === activeListing.id}
-                  className="inline-flex min-h-11 items-center justify-center rounded border border-gold-accent bg-gold-accent/15 px-4 py-2 text-center font-label-caps text-xs sm:text-sm font-bold uppercase tracking-wider text-gold-bright transition hover:bg-gold-accent hover:text-background active:scale-95 disabled:opacity-50"
-                  onClick={async () => {
-                    if (busyListingRef.current === activeListing.id) return;
-                    busyListingRef.current = activeListing.id;
-                    setBusyListingId(activeListing.id);
-                    try {
-                      await publishListing(activeListing.id);
-                    } finally {
-                      if (busyListingRef.current === activeListing.id) busyListingRef.current = null;
-                      setBusyListingId(null);
-                    }
-                  }}
-                >
-                  {busyListingId === activeListing.id ? "Publishing..." : "Publish to Live"}
-                </button>
-                <button
-                  type="button"
-                  disabled={busyListingId === activeListing.id}
-                  className="inline-flex min-h-11 items-center justify-center rounded border border-surface-variant px-4 py-2 text-center font-label-caps text-xs sm:text-sm font-bold uppercase tracking-wider text-text-secondary transition hover:border-text-secondary hover:text-on-surface disabled:opacity-50"
-                  onClick={async () => {
-                    if (busyListingRef.current === activeListing.id) return;
-                    busyListingRef.current = activeListing.id;
-                    setBusyListingId(activeListing.id);
-                    try {
-                      await closeListing(activeListing.id);
-                    } finally {
-                      if (busyListingRef.current === activeListing.id) busyListingRef.current = null;
-                      setBusyListingId(null);
-                    }
-                  }}
-                >
-                  {busyListingId === activeListing.id ? "Moving..." : "Store Off-Market"}
-                </button>
+              </div>
+            </div>
+
+            {confirmOffMarketId === activeListing.id && !isOffMarket && (
+              <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-surface-variant bg-surface-alt/90 p-3.5">
+                <p className="text-xs text-text-secondary">
+                  Moves this property into your private vault and frees 1 live slot.
+                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={busyListingId === activeListing.id}
+                    onClick={async () => {
+                      if (busyListingRef.current === activeListing.id) return;
+                      busyListingRef.current = activeListing.id;
+                      setBusyListingId(activeListing.id);
+                      setConfirmOffMarketId(null);
+                      try {
+                        await closeListing(activeListing.id);
+                      } finally {
+                        if (busyListingRef.current === activeListing.id) busyListingRef.current = null;
+                        setBusyListingId(null);
+                      }
+                    }}
+                    className="min-h-11 rounded border border-gold-accent/60 bg-gold-accent/15 px-4 py-2 font-label-caps text-xs font-bold uppercase tracking-wider text-gold-bright transition hover:bg-gold-accent hover:text-background disabled:opacity-50"
+                  >
+                    {busyListingId === activeListing.id ? "Moving..." : "Confirm Off-Market"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyListingId === activeListing.id}
+                    onClick={() => setConfirmOffMarketId(null)}
+                    className="min-h-11 rounded border border-surface-variant px-4 py-2 font-label-caps text-xs uppercase tracking-wider text-text-secondary hover:text-on-surface transition disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
               </div>
             )}
-        </div>
-      </div>
+          </div>
+        );
+      })()}
 
       <PropertyUpdateHub 
         listings={myListings}

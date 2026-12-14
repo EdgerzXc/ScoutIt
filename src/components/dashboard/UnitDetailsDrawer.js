@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState, useRef, useId, isValidElement, cloneElement } from "react";
+import { createPortal } from "react-dom";
 import { X, Plus, Trash2, Star } from "lucide-react";
+import { useModalDialog } from "../ui/useModalDialog";
 import { UNIT_TYPES, estimateCapacity } from "../../lib/unitMasterPage";
 import { unitDetailPath } from "../../lib/propertyRoutes";
 import { UNIT_CATEGORIES, LISTING_PURPOSES, UNIT_CATEGORY_LABELS } from "../../lib/unitCategory";
@@ -24,31 +26,40 @@ const inputCls =
 const labelCls = "block text-[12px] font-label-caps tracking-widest uppercase text-text-secondary mb-1.5";
 
 function Field({ label, hint, children }) {
+  const autoId = useId();
+  const isFormControl =
+    isValidElement(children) &&
+    (children.type === "input" || children.type === "select" || children.type === "textarea");
+  const controlId = isFormControl ? (children.props?.id || autoId) : undefined;
+  const boundChild = isFormControl && !children.props?.id
+    ? cloneElement(children, { id: controlId })
+    : children;
   return (
     <div>
-      <label className={labelCls}>{label}</label>
-      {children}
+      <label htmlFor={controlId} className={labelCls}>{label}</label>
+      {boundChild}
       {hint && <p className="text-[12px] text-text-muted mt-1">{hint}</p>}
     </div>
   );
 }
 
-export default function UnitDetailsDrawer({ unit, propertyId, property, onField, onDetail, onScenarios, onClose }) {
+export default function UnitDetailsDrawer({ unit, propertyId, property, mode = "owner", onField, onDetail, onScenarios, onClose }) {
   const d = unit.details || {};
   const scenarios = Array.isArray(unit.subdivisionScenarios) ? unit.subdivisionScenarios : [];
+  const isOperatorMode = mode === "operator";
+  const drawerRef = useRef(null);
+  useModalDialog(drawerRef, { active: true, onClose });
+
+  const [inclusionsText, setInclusionsText] = useState(() =>
+    Array.isArray(d.lease_inclusions) ? d.lease_inclusions.join("\n") : ""
+  );
+  useEffect(() => {
+    setInclusionsText(
+      Array.isArray(unit?.details?.lease_inclusions) ? unit.details.lease_inclusions.join("\n") : ""
+    );
+  }, [unit?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const capEstimate = estimateCapacity(unit.size);
-
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose?.();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
 
   const addScenario = () => {
     onScenarios([
@@ -63,8 +74,9 @@ export default function UnitDetailsDrawer({ unit, propertyId, property, onField,
     onScenarios(scenarios.filter((s) => s.id !== id));
   };
 
-  return (
+  const drawerContent = (
     <div
+      ref={drawerRef}
       role="dialog"
       aria-modal="true"
       aria-label={unit.name || "Unit Master Page"}
@@ -88,7 +100,7 @@ export default function UnitDetailsDrawer({ unit, propertyId, property, onField,
                 Preview
               </a>
             )}
-            <button onClick={onClose} className="min-h-11 min-w-11 inline-flex items-center justify-center rounded hover:bg-surface-alt text-text-muted hover:text-on-surface transition" aria-label="Close">
+            <button type="button" onClick={onClose} className="min-h-11 min-w-11 inline-flex items-center justify-center rounded hover:bg-surface-alt text-text-muted hover:text-on-surface transition" aria-label="Close">
               <X size={18} />
             </button>
           </div>
@@ -210,8 +222,17 @@ export default function UnitDetailsDrawer({ unit, propertyId, property, onField,
               <textarea
                 rows={4}
                 className={inputCls}
-                value={Array.isArray(d.lease_inclusions) ? d.lease_inclusions.join("\n") : ""}
-                onChange={(e) => onDetail("lease_inclusions", e.target.value.split("\n").map((item) => item.trim()).filter(Boolean))}
+                value={inclusionsText}
+                onChange={(e) => setInclusionsText(e.target.value)}
+                onBlur={() =>
+                  onDetail(
+                    "lease_inclusions",
+                    inclusionsText
+                      .split("\n")
+                      .map((item) => item.trim())
+                      .filter(Boolean)
+                  )
+                }
                 placeholder={"Internet\nMeeting-room credits\nUtilities"}
               />
             </Field>
@@ -238,6 +259,7 @@ export default function UnitDetailsDrawer({ unit, propertyId, property, onField,
           </section>
 
           {/* Subdivision scenarios */}
+          {!isOperatorMode && (
           <section className="flex flex-col gap-3 pt-2 border-t border-surface-variant">
             <div className="flex items-center justify-between">
               <div className="text-[12px] font-label-caps tracking-widest uppercase text-text-secondary">This space flexes: subdivision options</div>
@@ -257,8 +279,10 @@ export default function UnitDetailsDrawer({ unit, propertyId, property, onField,
               return (
                 <div key={s.id} className="bg-surface-alt border border-surface-variant rounded-lg p-3 flex flex-col gap-3">
                   <div className="flex items-center gap-2">
-                    <input className={`${inputCls} flex-1`} value={s.label || ""} onChange={(e) => updateScenario(s.id, "label", e.target.value)} placeholder="Layout name (e.g. Quarters)" />
+                    <input className={`${inputCls} flex-1`} aria-label="Layout name" value={s.label || ""} onChange={(e) => updateScenario(s.id, "label", e.target.value)} placeholder="Layout name (e.g. Quarters)" />
                     <button
+                      type="button"
+                      aria-pressed={Boolean(s.recommended)}
                       onClick={() => updateScenario(s.id, "recommended", !s.recommended)}
                       title="Mark recommended"
                       aria-label="Mark recommended"
@@ -266,25 +290,26 @@ export default function UnitDetailsDrawer({ unit, propertyId, property, onField,
                     >
                       <Star size={15} fill={s.recommended ? "currentColor" : "none"} />
                     </button>
-                    <button onClick={() => removeScenario(s.id)} title="Remove" aria-label="Remove scenario" className="min-h-11 min-w-11 inline-flex items-center justify-center rounded border border-surface-variant text-text-muted hover:text-error hover:border-error transition">
+                    <button type="button" onClick={() => removeScenario(s.id)} title="Remove" aria-label="Remove scenario" className="min-h-11 min-w-11 inline-flex items-center justify-center rounded border border-surface-variant text-text-muted hover:text-error hover:border-error transition">
                       <Trash2 size={15} />
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <input className={inputCls} value={s.cuts ?? ""} onChange={(e) => updateScenario(s.id, "cuts", e.target.value)} placeholder="# of cuts (e.g. 4)" />
-                    <input className={inputCls} value={s.sqm_each ?? ""} onChange={(e) => updateScenario(s.id, "sqm_each", e.target.value)} placeholder="sqm each (e.g. 500)" />
-                    <input className={inputCls} value={s.capacity_each ?? ""} onChange={(e) => updateScenario(s.id, "capacity_each", e.target.value)} placeholder={scCap ? `~${scCap} seats (auto)` : "seats each"} />
-                    <input className={inputCls} value={s.price_each ?? ""} onChange={(e) => updateScenario(s.id, "price_each", e.target.value)} placeholder="rate each (e.g. ₱X/mo)" />
+                    <input className={inputCls} aria-label="Number of cuts" value={s.cuts ?? ""} onChange={(e) => updateScenario(s.id, "cuts", e.target.value)} placeholder="# of cuts (e.g. 4)" />
+                    <input className={inputCls} aria-label="Square meters per cut" value={s.sqm_each ?? ""} onChange={(e) => updateScenario(s.id, "sqm_each", e.target.value)} placeholder="sqm each (e.g. 500)" />
+                    <input className={inputCls} aria-label="Seat capacity per cut" value={s.capacity_each ?? ""} onChange={(e) => updateScenario(s.id, "capacity_each", e.target.value)} placeholder={scCap ? `~${scCap} seats (auto)` : "seats each"} />
+                    <input className={inputCls} aria-label="Rate per cut" value={s.price_each ?? ""} onChange={(e) => updateScenario(s.id, "price_each", e.target.value)} placeholder="rate each (e.g. ₱X/mo)" />
                   </div>
-                  <input className={inputCls} value={s.floor_plan_2d_url || ""} onChange={(e) => updateScenario(s.id, "floor_plan_2d_url", e.target.value)} placeholder="Floor plan URL for this layout (optional)" />
+                  <input className={inputCls} aria-label="Layout floor plan URL" value={s.floor_plan_2d_url || ""} onChange={(e) => updateScenario(s.id, "floor_plan_2d_url", e.target.value)} placeholder="Floor plan URL for this layout (optional)" />
                 </div>
               );
             })}
 
-            <button onClick={addScenario} className="flex items-center justify-center gap-2 w-full min-h-11 py-2.5 rounded border border-dashed border-surface-variant text-text-secondary hover:border-gold-accent hover:text-gold-accent transition text-sm">
+            <button type="button" onClick={addScenario} className="flex items-center justify-center gap-2 w-full min-h-11 py-2.5 rounded border border-dashed border-surface-variant text-text-secondary hover:border-gold-accent hover:text-gold-accent transition text-sm">
               <Plus size={15} /> Add a subdivision option
             </button>
           </section>
+          )}
         </div>
       </div>
 
@@ -299,4 +324,5 @@ export default function UnitDetailsDrawer({ unit, propertyId, property, onField,
       </div>
     </div>
   );
+  return typeof document !== "undefined" ? createPortal(drawerContent, document.body) : drawerContent;
 }

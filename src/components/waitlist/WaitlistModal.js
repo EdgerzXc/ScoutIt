@@ -53,7 +53,9 @@ export default function WaitlistModal() {
     return () => window.removeEventListener(OPEN_EVENT, onOpen);
   }, [reset]);
 
-  useModalDialog(dialogRef, { active: open, onClose: () => setOpen(false) });
+  const closeModal = useCallback(() => setOpen(false), []);
+
+  useModalDialog(dialogRef, { active: open, onClose: closeModal });
 
   if (!open) return null;
 
@@ -86,7 +88,7 @@ export default function WaitlistModal() {
         aria-label="Join the founding waitlist"
         className={`${styles.panel} relative w-full max-w-[440px] bg-surface border border-gold-accent/30 rounded-2xl px-7 pt-8 pb-7`}
       >
-        <button className="absolute top-3.5 right-4 bg-transparent border-none text-on-surface/70 text-base cursor-pointer leading-none p-1 hover:text-on-surface/70" onClick={() => setOpen(false)} aria-label="Close">✕</button>
+        <button type="button" className="absolute top-2.5 right-2.5 min-h-11 min-w-11 inline-flex items-center justify-center bg-transparent border-none text-on-surface/70 text-base cursor-pointer leading-none p-2 hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-accent rounded-lg" onClick={closeModal} aria-label="Close">✕</button>
 
         <span className="block font-label-caps text-[12px] tracking-widest uppercase text-gold-accent mb-3.5">◈ Founding Access</span>
         <svg className={styles.signalLine} viewBox="0 0 320 16" preserveAspectRatio="none" aria-hidden="true" focusable="false">
@@ -119,10 +121,11 @@ export default function WaitlistModal() {
                 type="email"
                 inputMode="email"
                 autoComplete="email"
+                aria-label="Email address"
                 placeholder="you@email.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full bg-on-surface/5 border border-on-surface/10 rounded-lg p-3.5 text-on-surface text-[15px] outline-none transition-colors focus:border-gold-accent"
+                className="w-full min-h-11 bg-on-surface/5 border border-on-surface/10 rounded-lg p-3.5 text-on-surface text-base sm:text-[15px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-accent transition-colors focus:border-gold-accent"
                 autoFocus
                 required
               />
@@ -132,12 +135,12 @@ export default function WaitlistModal() {
                 onToken={setTurnstileToken}
                 onError={setError}
               />
-              <button type="submit" className={`${styles.action} w-full bg-gold-accent-bright text-background border-none rounded-lg p-3.5 font-label-caps text-[13px] font-bold tracking-wide uppercase cursor-pointer hover:bg-gold-accent disabled:opacity-60 disabled:cursor-default`} disabled={status === "sending" || !turnstileToken}>
+              <button type="submit" className={`${styles.action} w-full min-h-11 bg-gold-accent-bright text-background border-none rounded-lg p-3.5 font-label-caps text-[13px] font-bold tracking-wide uppercase cursor-pointer hover:bg-gold-accent disabled:opacity-60 disabled:cursor-default`} disabled={status === "sending" || !turnstileToken}>
                 {status === "sending" ? "Joining…" : "Join the Waitlist"}
               </button>
               <PrivacyNotice />
             </form>
-            {status === "error" && <p className={`${styles.errorText} text-[12.5px] mt-2.5`}>{error}</p>}
+            {status === "error" && <p role="alert" className={`${styles.errorText} text-[12.5px] mt-2.5`}>{error}</p>}
             <p className="text-[12px] text-on-surface/70 mt-3.5 text-center">Intelligence first. We never sell or share your email.</p>
           </>
         )}

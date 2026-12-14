@@ -3,7 +3,7 @@ export const WORKFLOW_STATE_MACHINES = Object.freeze({
     id: "inquiry.lifecycle",
     source: "src/app/api/deals/[id]/route.js",
     transitions: Object.freeze({
-      pending: Object.freeze(["accepted", "declined", "withdrawn", "reported"]),
+      pending: Object.freeze(["connected", "viewing_scheduled", "accepted", "declined", "withdrawn", "reported"]),
       // A-144 logic check 2026-09-19: an owner's invitation is answered from
       // the same inbox as every other request, and the machine had no invited
       // row — so PATCH accepted/declined on an invite 409'd while the
@@ -11,8 +11,12 @@ export const WORKFLOW_STATE_MACHINES = Object.freeze({
       // (mayAnswerBrokerRequest: invited = broker only); withdraw stays
       // sender-only-pending, an invite is rescinded via representation revoke.
       invited: Object.freeze(["accepted", "declined"]),
-      connected: Object.freeze(["accepted", "declined", "reported"]),
-      accepted: Object.freeze(["closed", "reported"]),
+      connected: Object.freeze(["pending", "viewing_scheduled", "accepted", "declined", "reported"]),
+      pitching: Object.freeze(["pending", "connected", "viewing_scheduled", "accepted", "declined", "withdrawn", "reported"]),
+      active: Object.freeze(["pending", "connected", "viewing_scheduled", "accepted", "closed", "declined", "reported"]),
+      viewing_scheduled: Object.freeze(["connected", "pending", "accepted", "closed", "declined", "reported"]),
+      accepted: Object.freeze(["viewing_scheduled", "closed", "declined", "reported"]),
+      closed: Object.freeze([]),
     }),
   }),
   viewing: Object.freeze({

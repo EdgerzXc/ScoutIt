@@ -3,12 +3,13 @@
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import Link from "next/link";
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Bookmark, Compass, ShieldCheck } from "lucide-react";
 import { ReactionBadge } from "@/components/ui/ReactionButtons";
-import { writeLocalPropertyReactions } from "@/lib/localPropertyReactions";
+import { PROPERTY_REACTIONS_EVENT, PROPERTY_REACTIONS_KEY, readLocalPropertyReactions, writeLocalPropertyReactions } from "@/lib/localPropertyReactions";
 import AtmosphereBackground from "@/components/ui/AtmosphereBackground";
 import { getSession } from "@/lib/authClient";
+import { formatCatalogErrorMessage, loadPublicCatalog } from "@/lib/cms/publicCatalog";
 import { classifySavedItem, liveSlugSet } from "@/lib/wishlistLiveness";
 import { syncOfflineSpacesToAccount } from "@/lib/boardSync";
 import {
@@ -18,6 +19,32 @@ import {
 } from "@/lib/savedSignalsClient";
 
 const REACTION_ORDER = ["Potential Fit", "Interested", "Inspired Me", "Save"];
+const BOARD_REMOVE = "button[data-board-remove]";
+
+function navigateBoardTabs(event) {
+  const tab = event.currentTarget;
+  const strip = tab.parentElement;
+  let next;
+  switch (event.key) {
+    case "ArrowRight":
+      next = tab.nextElementSibling || strip.firstElementChild;
+      break;
+    case "ArrowLeft":
+      next = tab.previousElementSibling || strip.lastElementChild;
+      break;
+    case "Home":
+      next = strip.firstElementChild;
+      break;
+    case "End":
+      next = strip.lastElementChild;
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  next.focus();
+  next.click();
+}
 
 export default function WishlistPage() {
   const [offlineItems, setOfflineItems] = useState([]);
@@ -27,6 +54,19 @@ export default function WishlistPage() {
   const [filterType, setFilterType] = useState("all"); // "all" | "spaces" | "signals"
   const [loaded, setLoaded] = useState(false);
   const [fadingOut, setFadingOut] = useState(new Set());
+  const boardRef = useRef(null);
+  const boardHeading = useRef(null);
+  const emptyHeading = useRef(null);
+  const removalFocus = useRef(null);
+  const signalTimersRef = useRef(new Map());
+
+  useEffect(() => {
+    const timers = signalTimersRef.current;
+    return () => {
+      timers.forEach((id) => clearTimeout(id));
+      timers.clear();
+    };
+  }, []);
 
   // Account sync & session
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -45,16 +85,14 @@ export default function WishlistPage() {
   const [cmsMap, setCmsMap] = useState({});
   const [liveSlugs, setLiveSlugs] = useState(null);
   const [cmsError, setCmsError] = useState(false);
+  const [cmsErrorMessage, setCmsErrorMessage] = useState("");
   const [cmsRetryNonce, setCmsRetryNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setCmsError(false);
-    fetch("/api/cms")
-      .then((res) => {
-        if (!res.ok) throw new Error(`CMS unavailable (${res.status})`);
-        return res.json();
-      })
+    setCmsErrorMessage("");
+    loadPublicCatalog()
       .then((data) => {
         if (!cancelled && data && Array.isArray(data.properties)) {
           setLiveSlugs(liveSlugSet(data.properties));
@@ -66,10 +104,14 @@ export default function WishlistPage() {
           });
           setCmsMap(map);
           setCmsError(false);
+          setCmsErrorMessage("");
         }
       })
-      .catch(() => {
-        if (!cancelled) setCmsError(true);
+      .catch((err) => {
+        if (!cancelled) {
+          setCmsError(true);
+          setCmsErrorMessage(formatCatalogErrorMessage(err));
+        }
       });
     return () => {
       cancelled = true;
@@ -78,32 +120,40 @@ export default function WishlistPage() {
 
   // 1. Load Local / Offline items from device storage (Spaces + Signals)
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem("scoutit_reactions");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setOfflineItems(parsed);
-        }
-      }
-    } catch {
-      // silently ignore corrupt local data
-    }
-    setOfflineSignals(getLocalSavedSignals());
-
-    const handleSavedChanged = () => {
-      setOfflineSignals(getLocalSavedSignals());
+    const refreshSpaces = () => {
+      try {
+        setOfflineItems(readLocalPropertyReactions());
+      } catch { /* Keep the last readable snapshot. */ }
     };
-    if (typeof window !== "undefined") {
-      window.addEventListener("scoutit:signal-saved-changed", handleSavedChanged);
-    }
+    const refreshSignals = () => setOfflineSignals(getLocalSavedSignals());
+    const handleStorage = (event) => {
+      if (event.key === PROPERTY_REACTIONS_KEY || event.key === null) refreshSpaces();
+    };
+
+    window.addEventListener(PROPERTY_REACTIONS_EVENT, refreshSpaces);
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("scoutit:signal-saved-changed", refreshSignals);
+
+    refreshSpaces();
+    refreshSignals();
     setLoaded(true);
     return () => {
-      if (typeof window !== "undefined") {
-        window.removeEventListener("scoutit:signal-saved-changed", handleSavedChanged);
-      }
+      window.removeEventListener(PROPERTY_REACTIONS_EVENT, refreshSpaces);
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("scoutit:signal-saved-changed", refreshSignals);
     };
   }, []);
+
+  useEffect(() => {
+    const removal = removalFocus.current;
+    if (!removal || removal.trigger.isConnected) return;
+    removalFocus.current = null;
+    if (document.activeElement !== document.body) return;
+
+    const remaining = boardRef.current?.querySelectorAll(`${BOARD_REMOVE}:not([disabled])`);
+    const next = remaining?.[removal.index] || remaining?.[removal.index - 1];
+    (next || emptyHeading.current || boardHeading.current)?.focus();
+  }, [offlineItems, cloudItems, offlineSignals, cloudSignals]);
 
   // 2. Load Real Supabase Account items & Saved Signals if authenticated
   useEffect(() => {
@@ -251,13 +301,19 @@ export default function WishlistPage() {
   };
 
   // Safe removal across both offline storage and cloud account
-  const removeItem = useCallback(async (item) => {
-    const key = item.timestamp || item.property_id;
+  const removeItem = useCallback(async (item, trigger) => {
+    const key = item.property_id || item.timestamp;
+    if (trigger === document.activeElement) {
+      const controls = [...boardRef.current.querySelectorAll(`${BOARD_REMOVE}:not([disabled])`)];
+      removalFocus.current = { trigger, index: controls.indexOf(trigger) };
+    }
+    setMergeMessage(null);
     setFadingOut((prev) => new Set([...prev, key]));
-    const accountItem = cloudItems.find((saved) => saved.account_property_id === item.account_property_id
+    const accountItem = !item.is_broker && cloudItems.find((saved) => saved.account_property_id === item.account_property_id
       || saved.account_property_id === item.property_id
       || saved.property_id === (cmsMap[item.property_id]?.slug || item.property_id));
-    const localKeys = new Set([item.property_id, accountItem?.property_id, accountItem?.account_property_id]);
+    const localKeys = new Set([item.property_id, item.publicSlug, accountItem?.property_id, accountItem?.account_property_id].filter(Boolean));
+    let localRemoval = !accountItem;
     try {
       if (accountItem) {
         const { data } = await getSession();
@@ -272,16 +328,17 @@ export default function WishlistPage() {
         setCloudItems((prev) => prev.filter((saved) => saved.account_property_id !== accountItem.account_property_id));
         setAccountSavedIds((prev) => new Set([...prev].filter((id) => !localKeys.has(id) && cmsMap[id]?.slug !== accountItem.property_id)));
       }
-      setOfflineItems((prev) => {
-        const updated = prev.filter((saved) => !localKeys.has(saved.property_id) && !localKeys.has(cmsMap[saved.property_id]?.slug || saved.property_id));
-        try {
-          writeLocalPropertyReactions(updated);
-        } catch (e) {}
-        return updated;
+      localRemoval = true;
+      const current = readLocalPropertyReactions();
+      const updated = current.filter((saved) => {
+        if (!saved || Boolean(saved.is_broker) !== Boolean(item.is_broker)) return true;
+        return !localKeys.has(saved.property_id) && !localKeys.has(cmsMap[saved.property_id]?.slug);
       });
-
+      if (updated.length !== current.length) writeLocalPropertyReactions(updated);
+      else setOfflineItems(current);
     } catch {
-      setMergeMessage("Couldn't remove this account save. Try again.");
+      if (removalFocus.current?.trigger === trigger) removalFocus.current = null;
+      setMergeMessage(localRemoval ? "Couldn't remove this device save. Try again." : "Couldn't remove this account save. Try again.");
     } finally {
       setFadingOut((prev) => {
         const next = new Set(prev);
@@ -363,7 +420,7 @@ export default function WishlistPage() {
     // Fallback for any items with atypical reaction types
     const knownReactions = new Set(REACTION_ORDER);
     const uncategorized = displayItems.filter(
-      (item) => !knownReactions.has(item.reaction_type)
+      (item) => !knownReactions.has(item.reaction_type || "Save")
     );
     if (uncategorized.length > 0) {
       const saveGroup = list.find((g) => g.type === "Save");
@@ -377,25 +434,51 @@ export default function WishlistPage() {
   }, [displayItems]);
 
   // Safe removal for signals across offline storage and cloud account
-  const removeSignal = useCallback((sig) => {
+  const removeSignal = useCallback((sig, trigger) => {
     const key = sig.id;
+    if (trigger === document.activeElement && boardRef.current) {
+      const controls = [...boardRef.current.querySelectorAll(`${BOARD_REMOVE}:not([disabled])`)];
+      removalFocus.current = { trigger, index: controls.indexOf(trigger) };
+    }
+    setMergeMessage(null);
     setFadingOut((prev) => new Set([...prev, key]));
-    setTimeout(() => {
-      removeSignalLocally(sig.id);
-      setOfflineSignals((prev) => prev.filter((s) => s.id !== sig.id));
-      if (isLoggedIn) {
-        setCloudSignals((prev) => prev.filter((s) => s.id !== sig.id));
-        fetch(`/api/community/signals/${encodeURIComponent(sig.id)}/save`, {
-          method: "DELETE",
-        }).catch(() => {});
+
+    const existingTimer = signalTimersRef.current.get(key);
+    if (existingTimer) clearTimeout(existingTimer);
+
+    const timerId = setTimeout(async () => {
+      signalTimersRef.current.delete(key);
+      try {
+        if (isLoggedIn && !String(sig.id || "").startsWith("local-")) {
+          const { data } = await getSession();
+          const session = data?.session;
+          if (!session?.access_token || session.user?.id !== accountId) {
+            throw new Error("Sign in again to remove this saved signal.");
+          }
+          const res = await fetch(`/api/community/signals/${encodeURIComponent(sig.id)}/save`, {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${session.access_token}` },
+          });
+          if (!res.ok) {
+            throw new Error("Couldn't remove this saved signal. Try again.");
+          }
+          setCloudSignals((prev) => prev.filter((s) => s.id !== sig.id));
+        }
+        removeSignalLocally(sig.id);
+        setOfflineSignals((prev) => prev.filter((s) => s.id !== sig.id));
+      } catch (err) {
+        if (removalFocus.current?.trigger === trigger) removalFocus.current = null;
+        setMergeMessage(err?.message || "Couldn't remove this saved signal. Try again.");
+      } finally {
+        setFadingOut((prev) => {
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
       }
-      setFadingOut((prev) => {
-        const next = new Set(prev);
-        next.delete(key);
-        return next;
-      });
     }, 250);
-  }, [isLoggedIn]);
+    signalTimersRef.current.set(key, timerId);
+  }, [isLoggedIn, accountId]);
 
   // Compute active signal follow-up set based on interchangeable mode
   const displaySignals = useMemo(() => {
@@ -444,9 +527,9 @@ export default function WishlistPage() {
     <div className="page-wrapper">
       <AtmosphereBackground variant="default" />
       <Header />
-      <main className="wishlist-main">
+      <main ref={boardRef} className="wishlist-main">
         <header className="page-header">
-          <h1 className="page-title">Your Board</h1>
+          <h1 ref={boardHeading} tabIndex={-1} className="page-title">Your Board</h1>
         </header>
 
         <div className="board-controls">
@@ -461,7 +544,11 @@ export default function WishlistPage() {
                   key={id}
                   type="button"
                   role="tab"
+                  id={`board-tab-${id}`}
+                  aria-controls="board-results"
                   aria-selected={filterType === id}
+                  tabIndex={filterType === id ? 0 : -1}
+                  onKeyDown={navigateBoardTabs}
                   className={`filter-pill ${filterType === id ? "active" : ""}`}
                   onClick={() => setFilterType(id)}
                 >
@@ -505,7 +592,7 @@ export default function WishlistPage() {
               fontSize: "13px",
             }}
           >
-            <span>Live listing status is temporarily unavailable. Saved items remain safe on your board.</span>
+            <span>{cmsErrorMessage ? `${cmsErrorMessage} Saved items remain safe on your board.` : "Live listing status is temporarily unavailable. Saved items remain safe on your board."}</span>
             <button
               type="button"
               onClick={() => setCmsRetryNonce((n) => n + 1)}
@@ -536,6 +623,7 @@ export default function WishlistPage() {
               {pendingSyncCount === 1 ? "item" : "items"} saved only on this device.
             </p>
             <button
+              type="button"
               className="sync-btn"
               onClick={handleSync}
               disabled={merging || fadingOut.size > 0}
@@ -579,10 +667,10 @@ export default function WishlistPage() {
 
         {/* Empty State */}
         {isEmpty && (
-          <div className="empty-state">
-            <div className="empty-heading">
+          <div className="empty-state" id="board-results" role="tabpanel" aria-labelledby={`board-tab-${filterType}`}>
+            <h2 ref={emptyHeading} tabIndex={-1} className="empty-heading">
               {activeMode === "cloud" ? "No account saves yet" : "Your board is empty"}
-            </div>
+            </h2>
             {!(activeMode === "cloud" && showSyncBanner) && (
               <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap", marginTop: "24px" }}>
                 <Link href="/property" className="empty-cta" style={{ marginTop: 0 }}>
@@ -598,7 +686,7 @@ export default function WishlistPage() {
 
         {/* Populated Board Content */}
         {loaded && (displayItems.length > 0 || displaySignals.length > 0) && (
-          <div className="board-content">
+          <div className="board-content" id="board-results" role="tabpanel" aria-labelledby={`board-tab-${filterType}`}>
             {(filterType === "all" || filterType === "spaces") && displayItems.length > 0 && grouped.map((group) => (
               <section key={group.type} className="reaction-group" aria-labelledby={`group-${group.type}`}>
                 <h2 id={`group-${group.type}`} className="group-label">
@@ -679,8 +767,10 @@ export default function WishlistPage() {
                             </Link>
                           )}
                           <button
+                            type="button"
+                            data-board-remove
                             className="card-remove-btn"
-                            onClick={() => removeItem(item)}
+                            onClick={(event) => removeItem(item, event.currentTarget)}
                             disabled={merging || fadingOut.has(key)}
                             aria-label={`Remove ${item.property_title} from board`}
                           >
@@ -798,9 +888,11 @@ export default function WishlistPage() {
                             EXPLORE ON RADAR <span className="arrow-glyph" aria-hidden="true">→</span>
                           </Link>
                           <button
+                            type="button"
+                            data-board-remove
                             className="card-remove-btn"
-                            onClick={() => removeSignal(sig)}
-                            disabled={merging}
+                            onClick={(event) => removeSignal(sig, event.currentTarget)}
+                            disabled={merging || fadingOut.has(key)}
                             aria-label={`Remove signal ${sig.title || sig.id} from board`}
                           >
                             <span className="remove-icon" aria-hidden="true">✕</span>

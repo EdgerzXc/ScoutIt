@@ -67,6 +67,10 @@ export default function ProfileBaseLayer({
           <img
             src={profile.avatar_url}
             alt={profile.display_name ? `Portrait of ${profile.display_name}` : "Member portrait"}
+            width={96}
+            height={96}
+            loading="lazy"
+            decoding="async"
             onError={() => setAvatarError(true)}
             style={{ width: "100%", height: "100%", objectFit: "cover" }}
           />
@@ -230,10 +234,6 @@ export default function ProfileBaseLayer({
 }
 
 const baseSection = {
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "flex-start",
-  gap: 24,
   paddingBottom: 32,
   borderBottom: "1px solid var(--border-subtle)",
 };
@@ -348,12 +348,13 @@ const editBtn = {
   display: "inline-flex",
   alignItems: "center",
   gap: 6,
+  minHeight: 44,
   fontFamily: "var(--font-body)",
   fontSize: 12,
   color: "var(--accent)",
   border: "1px solid var(--accent-muted)",
   borderRadius: 20,
-  padding: "6px 14px",
+  padding: "8px 16px",
   cursor: "pointer",
   textDecoration: "none",
   transition: "background 0.2s",
@@ -363,13 +364,14 @@ const contactBtn = {
   display: "inline-flex",
   alignItems: "center",
   gap: 6,
+  minHeight: 44,
   fontFamily: "var(--font-body)",
   fontSize: 12,
   color: "var(--on-accent)",
   background: "var(--accent)",
   border: "none",
   borderRadius: 20,
-  padding: "7px 16px",
+  padding: "8px 18px",
   cursor: "pointer",
   fontWeight: 600,
 };

@@ -29,6 +29,7 @@
 .contact-back-link {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
   gap: 0.5rem;
   font-family: var(--font-mono, monospace);
   font-size: 12px;
@@ -70,8 +71,8 @@
 /* ── Panel ────────────────────────────────────────────────────────────── */
 
 .contact-panel {
-  background: linear-gradient(180deg, var(--surface, #161616), #121212);
-  border: 1px solid var(--border-solid, #262626);
+  background: linear-gradient(180deg, var(--surface), var(--surface2));
+  border: 1px solid var(--border-solid);
   border-radius: 6px;
   padding: clamp(1.25rem, 1rem + 2vw, 2rem);
   display: flex;
@@ -166,9 +167,9 @@
   margin: 0;
   padding: 0.7rem 0.85rem;
   border-radius: 4px;
-  border: 1px solid #e8644a;
-  background: rgba(232, 100, 74, 0.1);
-  color: var(--signal-red, #e8644a);
+  border: 1px solid var(--red);
+  background: var(--red-dim);
+  color: var(--red);
   font-size: 14px;
   line-height: 1.5;
 }
@@ -195,9 +196,9 @@
 
 @media (hover: hover) and (pointer: fine) {
   .contact-submit:hover:not(:disabled) {
-    background: var(--accent, #E8AE3C);
+    background: var(--accent);
     transform: translateY(-1px);
-    box-shadow: 0 8px 26px rgba(232, 174, 60, 0.25);
+    box-shadow: 0 8px 26px color-mix(in srgb, var(--accent) 25%, transparent);
   }
 }
 
@@ -295,9 +296,9 @@
 
 @media (hover: hover) and (pointer: fine) {
   .contact-topic-btn:hover:not(:disabled) {
-    border-color: var(--accent-muted, #6E531A);
-    color: var(--text-primary, #f0ede8);
-    background: rgba(255, 255, 255, 0.02);
+    border-color: var(--accent-muted);
+    color: var(--text-primary);
+    background: var(--surface2);
   }
 }
 
@@ -306,10 +307,10 @@
 }
 
 .contact-topic-btn--active {
-  border-color: var(--accent, #E8AE3C);
-  background: rgba(232, 174, 60, 0.06);
-  color: var(--accent-bright, #F7C64E);
-  box-shadow: 0 0 16px rgba(232, 174, 60, 0.12);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--accent-bright);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .contact-topic-label {
@@ -333,14 +334,14 @@
 /* ── VIP Pioneer SLA Banner ────────────────────────────────────────── */
 
 .contact-vip-banner {
-  background: linear-gradient(135deg, rgba(232, 174, 60, 0.08) 0%, rgba(18, 18, 18, 0.95) 100%);
-  border: 1px solid rgba(232, 174, 60, 0.35);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 8%, transparent) 0%, var(--surface) 100%);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
   border-radius: 6px;
   padding: 1rem 1.15rem;
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
-  box-shadow: 0 4px 20px rgba(232, 174, 60, 0.08);
+  box-shadow: 0 4px 20px color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .contact-vip-badge {
@@ -352,15 +353,15 @@
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--accent-bright, #F7C64E);
+  color: var(--accent-bright);
 }
 
 .contact-vip-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent-bright, #F7C64E);
-  box-shadow: 0 0 8px rgba(247, 198, 78, 0.8);
+  background: var(--accent-bright);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent-bright) 80%, transparent);
 }
 
 .contact-vip-body {
@@ -380,23 +381,26 @@
 }
 
 .contact-urgency-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   font-family: var(--font-mono, monospace);
   font-size: 12px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   padding: 0.45rem 0.8rem;
   border-radius: 4px;
-  border: 1px solid var(--border-solid, #262626);
-  background: var(--bg-root, #0e0e0e);
-  color: var(--text-secondary, #c8c8c8);
+  border: 1px solid var(--border-solid);
+  background: var(--bg-root, var(--bg));
+  color: var(--text-secondary);
   cursor: pointer;
   transition: border-color 160ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 120ms ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .contact-urgency-chip:hover:not(:disabled) {
-    border-color: var(--accent-muted, #6E531A);
-    color: var(--text-primary, #f0ede8);
+    border-color: var(--accent-muted);
+    color: var(--text-primary);
   }
 }
 
@@ -405,9 +409,9 @@
 }
 
 .contact-urgency-chip--active {
-  border-color: var(--accent, #E8AE3C);
-  background: rgba(232, 174, 60, 0.08);
-  color: var(--accent-bright, #F7C64E);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--accent-bright);
 }
 
 /* ── Aside ────────────────────────────────────────────────────────────── */

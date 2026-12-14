@@ -26,6 +26,7 @@
     "verify:contrast": "node scripts/verify-contrast.mjs",
     "verify:computed-contrast": "playwright test e2e_tests/full-system/36-computed-contrast.spec.js --project=chromium --workers=2",
     "verify:public-appearance": "playwright test e2e_tests/full-system/36-computed-contrast.spec.js e2e_tests/full-system/37-dark-default.spec.js e2e_tests/full-system/38-first-visit-presentation.spec.js --project=chromium --workers=2",
+    "verify:core-journeys": "playwright test e2e_tests/full-system/02-discovery-and-property.spec.js e2e_tests/full-system/29-a025-private-auth-boundary.spec.js e2e_tests/full-system/52-analytics-consent.spec.js e2e_tests/full-system/53-property-inquiry.spec.js --project=chromium --workers=2",
     "audit:typography": "node scripts/audit-typography.mjs"
   },
   "dependencies": {

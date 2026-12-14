@@ -60,11 +60,11 @@ describe("A-210 Phase 6 Forensic Hardening: Design DNA, Viewports & Ergonomics",
     const mcContent = fs.readFileSync(mcPath, "utf8");
 
     // Check Org Profile inputs
-    expect(mcContent).toContain("text-base md:text-sm text-white focus:outline-none focus:border-gold-accent transition");
+    expect(mcContent).toContain("text-base md:text-sm text-on-surface focus:outline-none focus:border-gold-accent transition");
     // Check Concierge input
-    expect(mcContent).toContain("text-base md:text-sm text-white focus:outline-none focus:border-gold-accent/50 transition");
+    expect(mcContent).toContain("text-base md:text-sm text-on-surface focus:outline-none focus:border-gold-accent/50 transition");
     // Check Estate selector
-    expect(mcContent).toContain("text-base md:text-xs text-white focus:outline-none focus:border-gold-accent min-w-0");
+    expect(mcContent).toContain("text-base md:text-xs text-on-surface focus:outline-none focus:border-gold-accent min-w-0");
   });
 
   test("GAP-09 & GAP-19: legal-doc.css tokenized with 100dvh and CSS variables", () => {

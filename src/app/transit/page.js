@@ -10,8 +10,8 @@ import Footer from "@/components/layout/Footer";
 const ManilaTransitMap = dynamic(() => import("@/components/transit/ManilaTransitMap"), {
   ssr: false,
   loading: () => (
-    <div style={{ minHeight: 600, background: "var(--ink-deep)", border: "0.5px solid var(--paper-02)", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <span style={{ fontFamily: "var(--font-mono)", fontSize: 12, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--paper-01)" }}>
+    <div style={{ minHeight: 600, background: "var(--bg)", border: "0.5px solid var(--border-solid)", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <span style={{ fontFamily: "var(--font-mono)", fontSize: 12, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--text-primary)" }}>
         Loading transit network…
       </span>
     </div>

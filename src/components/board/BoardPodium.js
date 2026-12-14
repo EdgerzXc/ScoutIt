@@ -1,9 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { rankBoard, BOARD_CATEGORIES } from "@/data/mock/mockShowcase";
 import { ArrowRight, Bookmark, ShieldCheck, Sparkles, Building2, Trophy } from "lucide-react";
+import {
+  PROPERTY_REACTIONS_EVENT,
+  readLocalPropertyReactions,
+  writeLocalPropertyReactions,
+} from "@/lib/localPropertyReactions";
 
 const TIER_THEME = {
   universe: {
@@ -31,23 +36,55 @@ const TIER_THEME = {
 export default function BoardPodium({ headingLevel = 2 }) {
   const [entries, setEntries] = useState([]);
   const [category, setCategory] = useState("All");
-  const [savedSlugs, setSavedSlugs] = useState(new Set());
+  const [savedSlugs, setSavedSlugs] = useState(() => new Set());
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
-  useEffect(() => {
+  const loadShowcase = useCallback(() => {
     let alive = true;
+    setLoading(true);
+    setLoadError(false);
     fetch("/api/showcase")
-      .then((r) => r.json())
-      .then((d) => {
-        if (alive && d.entries) setEntries(d.entries);
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
       })
-      .catch(() => {})
+      .then((d) => {
+        if (alive && Array.isArray(d?.entries)) {
+          setEntries(d.entries);
+        }
+      })
+      .catch(() => {
+        if (alive) setLoadError(true);
+      })
       .finally(() => {
         if (alive) setLoading(false);
       });
     return () => {
       alive = false;
     };
+  }, []);
+
+  useEffect(() => loadShowcase(), [loadShowcase]);
+
+  useEffect(() => {
+    const syncSaved = () => {
+      try {
+        const items = readLocalPropertyReactions();
+        setSavedSlugs(
+          new Set(
+            items
+              .filter((item) => item && !item.is_broker && item.property_id)
+              .map((item) => String(item.property_id))
+          )
+        );
+      } catch {
+        // Private browsing or unavailable localStorage falls back cleanly.
+      }
+    };
+    syncSaved();
+    window.addEventListener(PROPERTY_REACTIONS_EVENT, syncSaved);
+    return () => window.removeEventListener(PROPERTY_REACTIONS_EVENT, syncSaved);
   }, []);
 
   const allRanked = useMemo(
@@ -72,12 +109,31 @@ export default function BoardPodium({ headingLevel = 2 }) {
   const toggleSave = (slug, e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!slug) return;
+    const targetSlug = String(slug);
+    let currentlySaved = false;
     setSavedSlugs((prev) => {
+      currentlySaved = prev.has(targetSlug);
       const next = new Set(prev);
-      if (next.has(slug)) next.delete(slug);
-      else next.add(slug);
+      if (currentlySaved) next.delete(targetSlug);
+      else next.add(targetSlug);
       return next;
     });
+    try {
+      const existing = readLocalPropertyReactions();
+      const withoutTarget = existing.filter(
+        (item) => !(item && !item.is_broker && String(item.property_id) === targetSlug)
+      );
+      const updated = currentlySaved
+        ? withoutTarget
+        : [
+            ...withoutTarget,
+            { property_id: targetSlug, reaction_type: "Save", is_broker: false, timestamp: Date.now() },
+          ];
+      writeLocalPropertyReactions(updated);
+    } catch {
+      // Fall back to in-memory toggle if storage is unavailable.
+    }
   };
 
   return (
@@ -141,6 +197,19 @@ export default function BoardPodium({ headingLevel = 2 }) {
         <div className="orbit-loading-state" role="status" aria-live="polite">
           <span>Reading the current sample index…</span>
           <div className="orbit-loading-lines" aria-hidden="true"><i /><i /><i /></div>
+        </div>
+      ) : loadError ? (
+        <div className="orbit-empty-state" role="alert">
+          <Building2 size={32} className="orbit-empty-icon" aria-hidden="true" />
+          <p className="orbit-empty-text">Unable to load showcase rankings right now.</p>
+          <button
+            type="button"
+            onClick={loadShowcase}
+            className="orbit-primary-btn"
+            style={{ margin: "16px auto 0", minHeight: "44px" }}
+          >
+            Retry
+          </button>
         </div>
       ) : allRanked.length === 0 ? (
         <div className="orbit-empty-state">

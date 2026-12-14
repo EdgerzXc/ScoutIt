@@ -2,32 +2,30 @@ import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// A-151 — the /privacy notice must name what the browser actually stores and
-// who else processes data (RA 10173 right to be informed), and GA4-grade
-// tracking must sit behind Consent Mode v2 default-denied.
-//
-// (Rule 19: written first and watched failing — /privacy named no cookie and
-// four active processors were undisclosed; the GA snippet configured storage
-// with no consent default.)
+// A-151 + A-424 — the /privacy notice must match what the browser actually
+// stores and transmits (RA 10173 right to be informed), and optional analytics
+// (GA4, Vercel Speed Insights, and route-category telemetry) must sit behind
+// explicit user consent.
 
 const read = (p) => readFileSync(join(process.cwd(), p), "utf8");
 
-describe("A-151 — cookie schedule and processor disclosure", () => {
-  it("renders a cookie schedule naming the real identifiers", () => {
+describe("A-151 / A-424 — cookie schedule, consent gating, and processor disclosure", () => {
+  it("renders a cookie schedule naming the real identifiers and scout_did retirement", () => {
     const src = read("src/app/privacy/page.js");
     expect(src).toContain("Cookie");
-    expect(src).toContain("scout_did");
-    // scout_did mirrors to a cookie for one year, SameSite=Lax
-    // (src/lib/deviceTracker.js) — the schedule must say so, not less.
-    expect(src).toMatch(/31536000|1 year|one year/i);
-    expect(src).toContain("SameSite");
+    expect(src).toContain("scoutit_cookie_consent");
     expect(src).toContain("Supabase");
     expect(src).toContain("localStorage");
+    expect(src).toContain("/api/telemetry/device");
+    expect(src).toContain("Speed Insights");
+    expect(src).toContain("only after you allow optional analytics");
+    expect(src).toMatch(/no longer creates or uses the legacy scout_did/i);
+    expect(src).not.toContain("max-age=31536000");
   });
 
   it("discloses the processors package.json actually ships", () => {
     const src = read("src/app/privacy/page.js");
-    for (const vendor of ["Sentry", "Turnstile", "CARTO", "Analytics"]) {
+    for (const vendor of ["Sentry", "Turnstile", "CARTO", "Analytics", "Speed Insights"]) {
       expect(src).toContain(vendor);
     }
   });
@@ -38,6 +36,13 @@ describe("A-151 — cookie schedule and processor disclosure", () => {
     expect(src).toContain("denied");
   });
 
+  it("mounts Speed Insights through the consent-gated wrapper instead of unconditionally", () => {
+    const layout = read("src/app/layout.js");
+    expect(layout).toContain("SpeedInsightsConsent");
+    expect(layout).not.toContain("<SpeedInsights ");
+    expect(layout).not.toContain("<SpeedInsights/>");
+  });
+
   it("removes credential query parameters and URL fragments from page-view locations", () => {
     const src = read("src/components/analytics/GoogleAnalytics.js");
     expect(src).not.toContain("page_location: window.location.href");
@@ -46,13 +51,11 @@ describe("A-151 — cookie schedule and processor disclosure", () => {
     expect(src).not.toContain("window.location.search");
   });
 
-  it("the consent banner exists, stays silent without GA, and persists choice", () => {
+  it("the consent banner and settings exist with or without GA configured and persist choice", () => {
     const src = read("src/components/analytics/CookieConsent.js");
     expect(src).toContain("NEXT_PUBLIC_GA_ID");
-    expect(src).toContain("process.env.NEXT_PUBLIC_GA_ID");
-    expect(src).toContain("return null");
-    // The key lives in one module; the banner must reference it by name, not
-    // by a second literal that can drift from the helper.
+    expect(src).not.toContain("if (!gaId) return null");
+    expect(src).not.toContain("if (!process.env.NEXT_PUBLIC_GA_ID) return null");
     expect(src).toContain("COOKIE_CONSENT_KEY");
     expect(src).toContain("localStorage.getItem(COOKIE_CONSENT_KEY)");
     expect(src).toContain("/privacy");

@@ -54,7 +54,7 @@ test.describe('@P1 @CMS Airtable starter catalog', () => {
     await test.step('Open the Airtable broker directory', async () => {
       await gotoAndSettle(page, '/brokers');
       await expectRealContent(page, 100);
-      const directory = page.getByRole('region', { name: 'Verified Advisors directory' });
+      const directory = page.getByRole('region', { name: 'Property Advisors directory' });
       await expect(directory).toBeVisible({ timeout: 20000 });
       await expect(directory.getByRole('article')).toHaveCount(3, { timeout: 20000 });
       for (const brokerName of EXPECTED_BROKERS) {

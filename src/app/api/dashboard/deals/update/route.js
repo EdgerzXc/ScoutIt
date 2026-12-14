@@ -102,7 +102,9 @@ export async function POST(request) {
     }
 
     if (newStatus === "withdrawn") {
-      if (!isBuyer) {
+      const canWithdrawBrokerPitch =
+        isBrokerRepresentationDeal(deal) && deal.broker_id === userId && !deal.buyer_id;
+      if (!isBuyer && !canWithdrawBrokerPitch) {
         return NextResponse.json(
           { error: "Only the person who sent this request can withdraw it." },
           { status: 403 }

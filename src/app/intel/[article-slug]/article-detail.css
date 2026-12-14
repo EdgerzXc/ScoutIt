@@ -281,7 +281,7 @@ body.light-mode .article-hero {
   margin-bottom: 8px;
 }
 
-.related-card-body h4 {
+.related-card-body h3 {
   font-family: var(--font-display);
   font-size: 16px;
   color: var(--text-primary);

@@ -1,23 +1,23 @@
 "use client";
 
-const DEVICE_ID_KEY = "scout_did";
+import { COOKIE_CONSENT_GRANTED, getCookieConsent } from "./cookieConsent";
+import { classifyTelemetryPath } from "./telemetryPath";
 
-export function getOrCreateDeviceId() {
-  if (typeof window === "undefined") return null;
+const LEGACY_DEVICE_ID_KEY = "scout_did";
 
+export function clearLegacyDeviceId() {
+  if (typeof window === "undefined") return;
   try {
-    let deviceId = localStorage.getItem(DEVICE_ID_KEY);
-    if (!deviceId) {
-      const cryptoUuid = typeof crypto !== "undefined" && crypto.randomUUID 
-        ? crypto.randomUUID() 
-        : Math.random().toString(36).substring(2) + Date.now().toString(36);
-      deviceId = `dev_${cryptoUuid.replace(/-/g, "").substring(0, 16)}`;
-      localStorage.setItem(DEVICE_ID_KEY, deviceId);
-      document.cookie = `${DEVICE_ID_KEY}=${deviceId}; path=/; max-age=31536000; SameSite=Lax`;
+    localStorage.removeItem(LEGACY_DEVICE_ID_KEY);
+  } catch {
+    // Storage may be disabled in private browsing
+  }
+  try {
+    if (typeof document !== "undefined") {
+      document.cookie = `${LEGACY_DEVICE_ID_KEY}=; path=/; max-age=0; SameSite=Lax`;
     }
-    return deviceId;
-  } catch (err) {
-    return `dev_anon_${Math.random().toString(36).substring(2, 10)}`;
+  } catch {
+    // Cookie writes may be blocked
   }
 }
 
@@ -30,24 +30,28 @@ export function detectDeviceType() {
 }
 
 export async function pingDeviceTelemetry(extraData = {}) {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined") return false;
+  if (getCookieConsent() !== COOKIE_CONSENT_GRANTED) return false;
 
   try {
     const deviceType = detectDeviceType();
+    const safePath = classifyTelemetryPath(extraData.path || window.location.pathname);
 
     fetch("/api/telemetry/device", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        ...extraData,
         eventType: extraData.eventType || "pageview",
         deviceType,
-        path: window.location.pathname,
-        ...extraData
+        path: safePath,
       }),
-      keepalive: true
+      keepalive: true,
     }).catch(() => {});
+    return true;
   } catch {
     // Best-effort telemetry; never block user interaction
+    return false;
   }
 }
 

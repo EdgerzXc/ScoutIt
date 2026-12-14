@@ -703,10 +703,27 @@ button.contextCell,
   .spotlightCard.spotlight {
     width: 320px;
     flex: 0 0 320px;
+    height: auto;
+    flex-direction: column;
+  }
+
+  .cardVisual {
+    min-height: 300px;
+    height: auto;
   }
 
   .expandedIntel {
     display: none;
+  }
+
+  .spotlightCard.spotlight .expandedIntel {
+    display: flex;
+    width: 100%;
+    height: auto;
+    border-left: none;
+    border-top: 1px solid var(--border-solid);
+    opacity: 1;
+    padding: 16px;
   }
 
   .mobile-briefing-cta {

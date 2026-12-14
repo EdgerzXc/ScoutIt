@@ -70,7 +70,7 @@ function AdminPageInner({ actorId }) {
     setPrcLoading(true);
     try {
       const res = await fetch("/api/admin/prc", { headers: await authHeaders() });
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
       if (res.ok) setPrcQueue(result.data || []);
     } catch (err) {
       console.error("Failed to load PRC queue", err);
@@ -90,7 +90,7 @@ function AdminPageInner({ actorId }) {
         headers: await authHeaders(),
         body: JSON.stringify(payload),
       });
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.error || "Failed to update verification.");
       setPrcQueue((prev) => prev.map((p) => (p.id === userId ? { ...p, prc_verified: verified, ...(prcExpiry !== undefined ? { prc_expiry: prcExpiry } : {}) } : p)));
       setMessage({ type: "success", text: verified ? "Credential marked PRC Verified." : "Verification revoked." });
@@ -110,7 +110,7 @@ function AdminPageInner({ actorId }) {
     setPendingError(null);
     try {
       const res = await fetch("/api/admin/pending", { headers: await authHeaders() });
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.error || "Could not load the submission queue.");
       setPendingProperties(result.properties || []);
     } catch (err) {
@@ -131,7 +131,7 @@ function AdminPageInner({ actorId }) {
     setPdfError(null);
     try {
       const res = await fetch("/api/admin/pdf-verify", { headers: await authHeaders() });
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.error || "Could not load the verification queue.");
       setPdfQueue(result.drafts || []);
     } catch (err) {
@@ -149,7 +149,7 @@ function AdminPageInner({ actorId }) {
     setMessage(null);
     try {
       const response = await fetch(`/api/admin/pdf-verify?propertyId=${encodeURIComponent(propertyId)}`, { headers: await authHeaders() });
-      const review = await response.json();
+      const review = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(review.error || "Could not open the source PDF.");
       setPdfReview({ propertyId, ...review, sourceOpened: false });
     } catch (error) {
@@ -176,7 +176,7 @@ function AdminPageInner({ actorId }) {
           }),
         }),
       });
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
       if (res.status === 409 && !cleanupOnly) setPdfReview(null);
       if (!res.ok) throw new Error(result.error || "Could not record the verification.");
       setPdfReview(null);
@@ -211,7 +211,7 @@ function AdminPageInner({ actorId }) {
         body: JSON.stringify({ submissionId }),
       });
 
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
 
       if (!res.ok || result?.success !== true) {
         const error = typeof result?.error === "string" ? result.error : "Couldn't approve that property.";
@@ -267,7 +267,7 @@ function AdminPageInner({ actorId }) {
             className={`px-4 py-3 text-xs font-mono uppercase tracking-wider transition-colors duration-150 flex items-center gap-2 border-b-2 rounded-t-lg shrink-0 whitespace-nowrap ${
               activeTab === "flags"
                 ? "border-gold-accent text-gold-accent bg-gold-accent/10 font-bold"
-                : "border-transparent text-gray-400 hover:text-white hover:bg-[var(--surface2)]"
+                : "border-transparent text-text-secondary hover:text-on-surface hover:bg-[var(--surface2)]"
             }`}
           >
             <Sliders size={15} />
@@ -279,7 +279,7 @@ function AdminPageInner({ actorId }) {
             className={`px-4 py-3 text-xs font-mono uppercase tracking-wider transition-colors duration-150 flex items-center gap-2 border-b-2 rounded-t-lg shrink-0 whitespace-nowrap ${
               activeTab === "approvals"
                 ? "border-gold-accent text-gold-accent bg-gold-accent/10 font-bold"
-                : "border-transparent text-gray-400 hover:text-white hover:bg-[var(--surface2)]"
+                : "border-transparent text-text-secondary hover:text-on-surface hover:bg-[var(--surface2)]"
             }`}
           >
             <Building2 size={15} />
@@ -291,7 +291,7 @@ function AdminPageInner({ actorId }) {
             className={`px-4 py-3 text-xs font-mono uppercase tracking-wider transition-colors duration-150 flex items-center gap-2 border-b-2 rounded-t-lg shrink-0 whitespace-nowrap ${
               activeTab === "prc"
                 ? "border-gold-accent text-gold-accent bg-gold-accent/10 font-bold"
-                : "border-transparent text-gray-400 hover:text-white hover:bg-[var(--surface2)]"
+                : "border-transparent text-text-secondary hover:text-on-surface hover:bg-[var(--surface2)]"
             }`}
           >
             <ShieldCheck size={15} />
@@ -303,7 +303,7 @@ function AdminPageInner({ actorId }) {
             className={`px-4 py-3 text-xs font-mono uppercase tracking-wider transition-colors duration-150 flex items-center gap-2 border-b-2 rounded-t-lg shrink-0 whitespace-nowrap ${
               activeTab === "pdf"
                 ? "border-gold-accent text-gold-accent bg-gold-accent/10 font-bold"
-                : "border-transparent text-gray-400 hover:text-white hover:bg-[var(--surface2)]"
+                : "border-transparent text-text-secondary hover:text-on-surface hover:bg-[var(--surface2)]"
             }`}
           >
             <FileText size={15} />
@@ -315,7 +315,7 @@ function AdminPageInner({ actorId }) {
             className={`px-4 py-3 text-xs font-mono uppercase tracking-wider transition-colors duration-150 flex items-center gap-2 border-b-2 rounded-t-lg shrink-0 whitespace-nowrap ${
               activeTab === "intel"
                 ? "border-gold-accent text-gold-accent bg-gold-accent/10 font-bold"
-                : "border-transparent text-gray-400 hover:text-white hover:bg-[var(--surface2)]"
+                : "border-transparent text-text-secondary hover:text-on-surface hover:bg-[var(--surface2)]"
             }`}
           >
             <FileText size={15} />
@@ -330,7 +330,7 @@ function AdminPageInner({ actorId }) {
             className={`px-4 py-3 text-xs font-mono uppercase tracking-wider transition-colors duration-150 flex items-center gap-2 border-b-2 rounded-t-lg shrink-0 whitespace-nowrap ${
               activeTab === "refunds"
                 ? "border-gold-accent text-gold-accent bg-gold-accent/10 font-bold"
-                : "border-transparent text-gray-400 hover:text-white hover:bg-[var(--surface2)]"
+                : "border-transparent text-text-secondary hover:text-on-surface hover:bg-[var(--surface2)]"
             }`}
           >
             <Wallet size={15} />
@@ -343,7 +343,7 @@ function AdminPageInner({ actorId }) {
             className={`px-4 py-3 text-xs font-mono uppercase tracking-wider transition-colors duration-150 flex items-center gap-2 border-b-2 rounded-t-lg shrink-0 whitespace-nowrap ${
               activeTab === "verify"
                 ? "border-gold-accent text-gold-accent bg-gold-accent/10 font-bold"
-                : "border-transparent text-gray-400 hover:text-white hover:bg-[var(--surface2)]"
+                : "border-transparent text-text-secondary hover:text-on-surface hover:bg-[var(--surface2)]"
             }`}
           >
             <ShieldCheck size={15} />
@@ -355,7 +355,7 @@ function AdminPageInner({ actorId }) {
             className={`px-4 py-3 text-xs font-mono uppercase tracking-wider transition-colors duration-150 flex items-center gap-2 border-b-2 rounded-t-lg shrink-0 whitespace-nowrap ${
               activeTab === "broadcast"
                 ? "border-gold-accent text-gold-accent bg-gold-accent/10 font-bold"
-                : "border-transparent text-gray-400 hover:text-white hover:bg-[var(--surface2)]"
+                : "border-transparent text-text-secondary hover:text-on-surface hover:bg-[var(--surface2)]"
             }`}
           >
             <Radio size={15} />
@@ -364,7 +364,7 @@ function AdminPageInner({ actorId }) {
 
           <Link
             href="/admin/flow"
-            className="px-4 py-3 text-xs font-mono uppercase tracking-wider transition-colors duration-150 flex items-center gap-2 border-b-2 rounded-t-lg shrink-0 whitespace-nowrap border-transparent text-gray-400 hover:text-gold-accent hover:bg-[var(--surface2)]"
+            className="px-4 py-3 text-xs font-mono uppercase tracking-wider transition-colors duration-150 flex items-center gap-2 border-b-2 rounded-t-lg shrink-0 whitespace-nowrap border-transparent text-text-secondary hover:text-gold-accent hover:bg-[var(--surface2)]"
           >
             <GitBranch size={15} />
             System Flow Graph

@@ -49,7 +49,9 @@ export async function generateMetadata({ params }) {
   const absoluteImage = rawImage
     ? (/^https?:\/\//i.test(rawImage) ? rawImage : siteUrl(rawImage))
     : null;
-  const description = identity?.bio || "Vetted space intelligence advisor.";
+  const description = identity?.isExample
+    ? "Example property advisor profile for testing."
+    : identity?.bio || "Property advisor profile on ScoutIt.";
 
   return {
     title,
@@ -161,19 +163,33 @@ export default async function BrokerDetailPage({ params }) {
           <Link href="/layer/crust" style={{ color: "var(--text-secondary)", textDecoration: "none" }}>
             ← Layer 04 · Crust
           </Link>
-          <span style={{ color: "var(--text-tertiary)" }}>/</span>
+          <span style={{ color: "var(--text-muted)" }}>/</span>
           <Link href="/brokers" style={{ color: "var(--text-secondary)", textDecoration: "none" }}>
             Advisors
           </Link>
-          <span style={{ color: "var(--text-tertiary)" }}>/</span>
+          <span style={{ color: "var(--text-muted)" }}>/</span>
           <span style={{ color: "var(--accent)" }}>{identity.name}</span>
         </nav>
 
         <BrokerDossierIdentity identity={identity} record={scoutItRecord} credential={credential} />
 
-        <div className="broker-profile-actions-bar">
-          <Link href="/brokers/portal" className="broker-portal-edit-btn" title="Edit your private broker dossier and coverage areas">
-            Advisor Portal · Edit My Dossier →
+        <div className="broker-profile-actions-bar" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
+          <span style={{ fontFamily: "var(--font-mono)", fontSize: "12px", color: "var(--text-secondary)" }}>
+            Are you this licensed advisor?
+          </span>
+          <Link
+            href="/onboarding?next=%2Fbrokers%2Fportal"
+            className="broker-portal-edit-btn min-h-11 inline-flex items-center"
+            title="Sign in to verify and manage your advisor profile"
+          >
+            Sign in via Onboarding →
+          </Link>
+          <Link
+            href="/dashboard"
+            className="broker-portal-edit-btn min-h-11 inline-flex items-center"
+            title="Open your workspace dashboard if already signed in"
+          >
+            Manage in Dashboard →
           </Link>
         </div>
 
@@ -190,7 +206,7 @@ export default async function BrokerDetailPage({ params }) {
                   className="curation-card-img"
                   role="img"
                   aria-label={card.title || "Listed property"}
-                  style={{ backgroundImage: `url(${card.image})` }}
+                  style={card.image ? { backgroundImage: `url("${card.image}")` } : undefined}
                 ></div>
                 <div className="curation-card-body">
                   <span className="curation-card-cat">{card.category}</span>

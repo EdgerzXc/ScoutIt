@@ -551,6 +551,9 @@ export async function POST(request) {
         } else {
           const created = await insertProperty(apiKey, baseId, payload, ...optionalUnitsArgs);
           stageReceipt = created;
+          if (/^rec[A-Za-z0-9]+$/.test(created?.id || "")) {
+            attempt.recordId = created.id;
+          }
           if (bindingSchemaPresent && !getPublicationBinding({
             canonical_slug: created?.fields?.Slug,
             publication_external_record_id: created?.id,
@@ -582,6 +585,10 @@ export async function POST(request) {
 
         if (stageReceipt?.id !== resolvedAirtableRecordId || stageReceipt.fields?.Slug !== finalSlug ||
             (stageReceipt.fields.Approved_For_ScoutIt !== false && stageReceipt.fields.Approved_For_ScoutIt !== undefined)) {
+          Object.assign(attempt, {
+            ...(resolvedAirtableRecordId ? { recordId: resolvedAirtableRecordId } : {}),
+            ...(finalSlug ? { slug: finalSlug } : {}),
+          });
           throw new Error("Airtable did not confirm the private publication stage");
         }
         Object.assign(attempt, { recordId: resolvedAirtableRecordId, slug: finalSlug, stage: "publish_public" });

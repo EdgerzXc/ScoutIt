@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Building2,
@@ -10,10 +10,13 @@ import {
   ArrowRight,
   Coins,
   Radio,
+  Cog,
+  Camera,
 } from "lucide-react";
 import InfoTip from "@/components/ui/InfoTip";
 import { useDashboard } from "../../context/DashboardContext";
 import { getUniversalWalletOverview } from "../../lib/connectsWallet";
+import { normalizeDashboardModes } from "../../lib/dashboardModes";
 import { loadDeals } from "../../lib/deals/dealsClient";
 import { bucketOfDeal, isDeletedDeal } from "../../lib/deals/dealStatus";
 import { normalizeLifecycleState, isPermanentlyRemoved, isStaffSuspended } from "../../lib/propertyLifecycle";
@@ -31,50 +34,101 @@ function resolveDealLensBadge(myRole) {
   if (r === "designer") return { label: "FOR YOUR DESIGNER LENS", filterKey: "provider" };
   if (r === "researcher") return { label: "FOR YOUR RESEARCHER LENS", filterKey: "provider" };
   if (r === "provider") return { label: "FOR YOUR CREATOR LENS", filterKey: "provider" };
+  if (r === "operator") return { label: "FOR YOUR OPERATOR LENS", filterKey: "operator" };
   if (r === "broker" || r === "salesperson") return { label: "FOR YOUR BROKER LENS", filterKey: "broker" };
   if (r === "buyer" || r === "seeker") return { label: "YOUR SEEKER INQUIRY", filterKey: "buyer" };
   return { label: "FOR YOUR OWNER LENS", filterKey: "owner" };
 }
 
+const FILTER_PILLS = [
+  { id: "all", label: "All Lenses" },
+  { id: "owner", label: "Owner" },
+  { id: "broker", label: "Broker" },
+  { id: "operator", label: "Operator" },
+  { id: "provider", label: "Creator" },
+  { id: "buyer", label: "Seeker" },
+];
+
 export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
-  const { listings = [], pitches = [], savedIds = [], catalogue = [], currentUser, isLoading, inventoryError } = useDashboard();
+  const dashboard = useDashboard();
+  const listings = dashboard?.listings || [];
+  const savedIds = dashboard?.savedIds || [];
+  const catalogue = dashboard?.catalogue || [];
+  const currentUser = dashboard?.currentUser || null;
+  const isInventoryLoading = Boolean(dashboard?.isInventoryLoading);
+  const inventoryError = Boolean(dashboard?.inventoryError);
+  const connects = dashboard?.connects;
+  const walletBreakdown = dashboard?.walletBreakdown;
+
   const [deals, setDeals] = useState([]);
   const [dealsLoading, setDealsLoading] = useState(true);
+  const [dealsError, setDealsError] = useState(false);
   const [dealLensFilter, setDealLensFilter] = useState("all");
+  const currentUserId = currentUser?.id || null;
+  const readVersionRef = useRef(0);
+
+  const fetchUnifiedDeals = useCallback(async () => {
+    const version = ++readVersionRef.current;
+    setDealsLoading(true);
+    setDealsError(false);
+    try {
+      const rows = await loadDeals({ mockUserId: currentUserId });
+      if (version !== readVersionRef.current) return;
+      setDeals(Array.isArray(rows) ? rows.filter((d) => !isDeletedDeal(d?.status)) : []);
+    } catch {
+      if (version !== readVersionRef.current) return;
+      setDeals([]);
+      setDealsError(true);
+    } finally {
+      if (version === readVersionRef.current) {
+        setDealsLoading(false);
+      }
+    }
+  }, [currentUserId]);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const rows = await loadDeals({ mockUserId: currentUser?.id || null });
-        if (!cancelled && Array.isArray(rows)) {
-          setDeals(rows.filter((d) => !isDeletedDeal(d?.status)));
-        }
-      } catch {
-        // Non-blocking: pipeline summary falls back cleanly if deals fail to load
-      } finally {
-        if (!cancelled) setDealsLoading(false);
-      }
-    })();
+    fetchUnifiedDeals();
     return () => {
-      cancelled = true;
+      readVersionRef.current += 1;
     };
-  }, [currentUser?.id]);
+  }, [fetchUnifiedDeals]);
 
   const safeListings = Array.isArray(listings) ? listings : [];
-  const safePitches = Array.isArray(pitches) ? pitches : [];
   const safeSavedIds = Array.isArray(savedIds) ? savedIds : [];
   const safeCatalogue = Array.isArray(catalogue) ? catalogue : [];
   const safeDeals = Array.isArray(deals) ? deals : [];
 
+  const heldModes = normalizeDashboardModes(heldRoles);
+  const normalizedRawHeld = (Array.isArray(heldRoles) ? heldRoles : [])
+    .map((r) => String(r || "").trim().toLowerCase())
+    .filter(Boolean);
+  const firstHeldCreatorRole =
+    ["photographer", "designer", "researcher"].find((r) => normalizedRawHeld.includes(r)) || "photographer";
+
+  const visibleFilterPills = FILTER_PILLS.filter(
+    (pill) => pill.id === "all" || heldModes.includes(pill.id)
+  );
+  const activeLensFilter =
+    dealLensFilter === "all" || heldModes.includes(dealLensFilter) ? dealLensFilter : "all";
+
   const inventoryStates = safeListings
-    .filter(item => currentUser?.id && item?.ownerId === currentUser.id)
+    .filter((item) => currentUser?.id && item?.ownerId === currentUser.id)
     .map(inventoryLifecycle)
-    .filter(state => state !== "permanently_removed");
-  const liveCount = inventoryStates.filter(state => state === "live").length;
-  const draftCount = inventoryStates.filter(state => state === "draft" || state === "pdf_verification").length;
+    .filter((state) => state !== "permanently_removed");
+  const liveCount = inventoryStates.filter((state) => state === "live").length;
+  const draftCount = inventoryStates.filter((state) => state === "draft" || state === "pdf_verification").length;
   const otherCount = inventoryStates.length - liveCount - draftCount;
-  const activePitches = safePitches.filter((p) => p?.status !== "closed" && p?.status !== "declined");
+
+  const brokerDeals = safeDeals.filter((d) => {
+    const role = String(d?.myRole || "").trim().toLowerCase();
+    return role === "broker" || role === "salesperson";
+  });
+  const activeBrokerDeals = brokerDeals.filter((d) => bucketOfDeal(d) !== "closed");
+  const operatorDeals = safeDeals.filter((d) => String(d?.myRole || "").trim().toLowerCase() === "operator");
+  const creatorDeals = safeDeals.filter((d) =>
+    ["provider", "photographer", "designer", "researcher"].includes(String(d?.myRole || "").trim().toLowerCase())
+  );
+
   const savedSpaces = safeCatalogue.filter((item) => safeSavedIds.includes(item?.id));
   const tier = String(currentUser?.subscription_tier || currentUser?.tier || "starry").toLowerCase();
   const walletOverview = getUniversalWalletOverview(heldRoles, tier) || {
@@ -85,14 +139,23 @@ export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
     roleBuckets: [],
   };
 
+  const displayConnects = typeof connects === "number" ? connects : (walletOverview.universalTotal ?? 0);
+  const displayGranted =
+    typeof walletBreakdown?.granted === "number" ? walletBreakdown.granted : (walletOverview.totalGranted || 0);
+  const displayUniversal =
+    typeof walletBreakdown?.purchased === "number" || typeof walletBreakdown?.reward === "number"
+      ? (walletBreakdown?.purchased || 0) + (walletBreakdown?.reward || 0)
+      : (walletOverview.purchased || 0) + (walletOverview.earned || 0);
+
   const filteredDeals = safeDeals.filter((deal) => {
-    if (dealLensFilter === "all") return true;
+    if (activeLensFilter === "all") return true;
     const meta = resolveDealLensBadge(deal?.myRole);
-    return meta.filterKey === dealLensFilter;
+    return meta.filterKey === activeLensFilter;
   });
 
   const waitingCount = safeDeals.filter((d) => bucketOfDeal(d) === "waiting").length;
   const activeDealCount = safeDeals.filter((d) => bucketOfDeal(d) === "active").length;
+  const dealCountDisplay = dealsLoading || dealsError ? "—" : activeDealCount + waitingCount;
 
   return (
     <section aria-label="Unified workspace overview" className="space-y-6">
@@ -115,9 +178,9 @@ export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
           <span className="inline-flex items-center gap-1.5 font-mono text-xs uppercase text-gold-accent">
             <Coins size={15} aria-hidden="true" /> Connects
           </span>
-          <strong className="font-mono text-lg text-gold-bright tabular-nums">{walletOverview.universalTotal ?? 0}</strong>
+          <strong className="font-mono text-lg text-gold-bright tabular-nums">{displayConnects}</strong>
           <span className="font-mono text-xs text-text-secondary">
-            {(walletOverview.purchased || 0) + (walletOverview.earned || 0)} universal · {walletOverview.totalGranted || 0} monthly
+            {displayUniversal} universal · {displayGranted} monthly
           </span>
         </div>
       </div>
@@ -127,9 +190,9 @@ export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pb-4 border-b border-surface-variant">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-working-title text-lg md:text-xl font-semibold text-on-surface">
-              Inquiries, pitches &amp; bookings ({activeDealCount + waitingCount})
+              Inquiries, pitches &amp; bookings ({dealCountDisplay})
             </h2>
-            {waitingCount > 0 && (
+            {!dealsLoading && !dealsError && waitingCount > 0 && (
               <span className="px-2 py-0.5 rounded bg-gold-accent/20 border border-gold-accent/40 font-mono text-xs font-bold text-gold-bright">
                 {waitingCount} WAITING
               </span>
@@ -142,14 +205,8 @@ export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
             aria-label="Filter unified deals by lens"
             className="flex items-center gap-1 overflow-x-auto no-scrollbar"
           >
-            {[
-              { id: "all", label: "All Lenses" },
-              { id: "owner", label: "Owner" },
-              { id: "broker", label: "Broker" },
-              { id: "provider", label: "Creator" },
-              { id: "buyer", label: "Seeker" },
-            ].map((pill) => {
-              const active = dealLensFilter === pill.id;
+            {visibleFilterPills.map((pill) => {
+              const active = activeLensFilter === pill.id;
               return (
                 <button
                   key={pill.id}
@@ -175,6 +232,27 @@ export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
               {[1, 2, 3].map((n) => (
                 <div key={n} className="h-16 rounded-xl bg-surface-alt/60 border border-surface-variant animate-pulse" />
               ))}
+            </div>
+          ) : dealsError ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-error/40 bg-error/10 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div>
+                <p className="font-working-title text-sm font-semibold text-on-surface">
+                  Could not load your unified deal feed
+                </p>
+                <p className="text-xs text-text-secondary mt-0.5">
+                  Your inquiries and bookings are safe. Retry to sync the latest status.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={fetchUnifiedDeals}
+                className="min-h-11 px-4 py-2 rounded-xl border border-gold-accent/40 bg-gold-accent text-background font-mono text-xs font-bold uppercase tracking-wider hover:opacity-95 transition shrink-0"
+              >
+                Retry
+              </button>
             </div>
           ) : filteredDeals.length === 0 ? (
             <div className="rounded-xl border border-dashed border-surface-variant bg-surface-alt/30 p-6 text-center">
@@ -261,58 +339,103 @@ export default function UnifiedOverviewMode({ onSelectLens, heldRoles = [] }) {
           )}
         </div>
       </div>
+
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-        <button
-          type="button"
-          onClick={() => onSelectLens?.("owner")}
-          className="min-h-[104px] text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Owner Inventory</span>
-            <Building2 size={15} className="text-gold-accent" aria-hidden="true" />
-          </div>
-          <div className="font-mono text-2xl font-bold text-on-surface tabular-nums mt-1">
-            {isLoading || inventoryError ? "—" : inventoryStates.length}
-          </div>
-          <div className="font-mono text-xs text-gold-accent mt-1 group-hover:underline">
-            {isLoading ? "Loading inventory" : inventoryError ? "Inventory unavailable →" :
-              `${liveCount} live · ${draftCount} draft${otherCount ? ` · ${otherCount} other` : ""} →`}
-          </div>
-        </button>
+        {heldModes.includes("owner") && (
+          <button
+            type="button"
+            onClick={() => onSelectLens?.("owner")}
+            className="min-h-[104px] text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Owner Inventory</span>
+              <Building2 size={15} className="text-gold-accent" aria-hidden="true" />
+            </div>
+            <div className="font-mono text-2xl font-bold text-on-surface tabular-nums mt-1">
+              {isInventoryLoading || inventoryError ? "—" : inventoryStates.length}
+            </div>
+            <div className="font-mono text-xs text-gold-accent mt-1 group-hover:underline">
+              {isInventoryLoading ? "Loading inventory" : inventoryError ? "Inventory unavailable →" :
+                `${liveCount} live · ${draftCount} draft${otherCount ? ` · ${otherCount} other` : ""} →`}
+            </div>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => onSelectLens?.("broker")}
-          className="min-h-[104px] text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Broker Pipeline</span>
-            <Briefcase size={15} className="text-gold-accent" aria-hidden="true" />
-          </div>
-          <div className="font-mono text-2xl font-bold text-on-surface tabular-nums mt-1">
-            {activePitches.length}
-          </div>
-          <div className="font-mono text-xs text-gold-accent mt-1 group-hover:underline">
-            {safePitches.length} total mandates →
-          </div>
-        </button>
+        {heldModes.includes("broker") && (
+          <button
+            type="button"
+            onClick={() => onSelectLens?.("broker")}
+            className="min-h-[104px] text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Broker Pipeline</span>
+              <Briefcase size={15} className="text-gold-accent" aria-hidden="true" />
+            </div>
+            <div className="font-mono text-2xl font-bold text-on-surface tabular-nums mt-1">
+              {dealsLoading || dealsError ? "—" : activeBrokerDeals.length}
+            </div>
+            <div className="font-mono text-xs text-gold-accent mt-1 group-hover:underline">
+              {dealsLoading ? "Loading pipeline" : dealsError ? "Pipeline unavailable →" : `${brokerDeals.length} total mandates →`}
+            </div>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => onSelectLens?.("buyer")}
-          className="min-h-[104px] text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Seeker Board</span>
-            <Search size={15} className="text-gold-accent" aria-hidden="true" />
-          </div>
-          <div className="font-mono text-2xl font-bold text-on-surface tabular-nums mt-1">
-            {safeSavedIds.length}
-          </div>
-          <div className="font-mono text-xs text-gold-accent mt-1 group-hover:underline">
-            {savedSpaces.length} matched in catalogue →
-          </div>
-        </button>
+        {heldModes.includes("buyer") && (
+          <button
+            type="button"
+            onClick={() => onSelectLens?.("buyer")}
+            className="min-h-[104px] text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Seeker Board</span>
+              <Search size={15} className="text-gold-accent" aria-hidden="true" />
+            </div>
+            <div className="font-mono text-2xl font-bold text-on-surface tabular-nums mt-1">
+              {safeSavedIds.length}
+            </div>
+            <div className="font-mono text-xs text-gold-accent mt-1 group-hover:underline">
+              {savedSpaces.length} matched in catalogue →
+            </div>
+          </button>
+        )}
+
+        {heldModes.includes("operator") && (
+          <button
+            type="button"
+            onClick={() => onSelectLens?.("operator")}
+            className="min-h-[104px] text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Operator Units</span>
+              <Cog size={15} className="text-gold-accent" aria-hidden="true" />
+            </div>
+            <div className="font-mono text-2xl font-bold text-on-surface tabular-nums mt-1">
+              {dealsLoading || dealsError ? "—" : operatorDeals.length}
+            </div>
+            <div className="font-mono text-xs text-gold-accent mt-1 group-hover:underline">
+              {dealsLoading ? "Loading units" : dealsError ? "Units unavailable →" : "Manage unit operations →"}
+            </div>
+          </button>
+        )}
+
+        {heldModes.includes("provider") && (
+          <button
+            type="button"
+            onClick={() => onSelectLens?.(firstHeldCreatorRole)}
+            className="min-h-[104px] text-left rounded-xl border border-surface-variant bg-surface-alt/60 hover:border-gold-accent/40 p-3.5 transition group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-accent"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-xs uppercase tracking-wider text-text-secondary">Creator Studio</span>
+              <Camera size={15} className="text-gold-accent" aria-hidden="true" />
+            </div>
+            <div className="font-mono text-2xl font-bold text-on-surface tabular-nums mt-1">
+              {dealsLoading || dealsError ? "—" : creatorDeals.length}
+            </div>
+            <div className="font-mono text-xs text-gold-accent mt-1 group-hover:underline">
+              {dealsLoading ? "Loading briefs" : dealsError ? "Briefs unavailable →" : "Open creator lens →"}
+            </div>
+          </button>
+        )}
       </div>
     </section>
   );

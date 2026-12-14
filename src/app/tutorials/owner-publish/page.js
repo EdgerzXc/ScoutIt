@@ -4,12 +4,12 @@ export const metadata = {
 };
 
 const STEPS = [
-  ["01", "Start a private draft", "Dashboard → Owner mode → New listing. Saves to Supabase only."],
-  ["02", "Type the address, skip the pin", "Street + district is enough. Server geocodes via Mapbox."],
-  ["03", "State your relationship", "Owner / manager / broker + sovereignty tick (RESA RA 9646)."],
-  ["04", "Hit publish", "POST /api/dashboard/publish. Preparing → Syncing → LIVE."],
-  ["05", "Airtable goes live, slug locks", "Canonical slug is read back and frozen."],
-  ["06", "Answer threads, stay fresh", "Connects land in your inbox. Completeness is ranking."],
+  ["01", "Start a private draft", "Dashboard -> Owner mode -> New listing. Saved privately until you publish."],
+  ["02", "Type the address, skip the pin", "Street + district is enough. Location geocoding fills the map automatically."],
+  ["03", "State your relationship", "Owner / manager / broker + sovereignty declaration (RESA RA 9646)."],
+  ["04", "Hit publish", "Publish listing. Preparing -> Syncing -> Live."],
+  ["05", "Directory goes live, slug locks", "Canonical listing URL is recorded and frozen."],
+  ["06", "Answer threads, stay fresh", "Inquiries land in your inbox. Complete specs help seekers evaluate faster."],
 ];
 
 export default function OwnerPublishTutorialPage() {
@@ -18,7 +18,7 @@ export default function OwnerPublishTutorialPage() {
       style={{
         minHeight: "100dvh",
         backgroundColor: "var(--bg)",
-        color: "var(--text)",
+        color: "var(--text-primary)",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -47,7 +47,7 @@ export default function OwnerPublishTutorialPage() {
       >
         Publish your space, step by step
       </h1>
-      <p style={{ opacity: 0.7, marginBottom: 28, textAlign: "center", maxWidth: 640 }}>
+      <p style={{ color: "var(--text-secondary)", marginBottom: 28, textAlign: "center", maxWidth: 640 }}>
         Press play. Six steps, mapped to the live product: no guesswork.
       </p>
       <video
@@ -97,7 +97,7 @@ export default function OwnerPublishTutorialPage() {
               {n}
             </span>
             <div style={{ fontWeight: 700, marginTop: 4 }}>{title}</div>
-            <div style={{ opacity: 0.7, fontSize: 14, marginTop: 2 }}>{body}</div>
+            <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 2 }}>{body}</div>
           </li>
         ))}
       </ol>
@@ -111,6 +111,9 @@ export default function OwnerPublishTutorialPage() {
           fontSize: 13,
           color: "var(--accent-bright)",
           textDecoration: "none",
+          minHeight: 44,
+          display: "inline-flex",
+          alignItems: "center",
           border: "1px solid var(--accent-muted)",
           padding: "12px 28px",
           borderRadius: 999,

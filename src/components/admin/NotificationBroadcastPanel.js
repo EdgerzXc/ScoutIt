@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
+import { useModalDialog } from "@/components/ui/useModalDialog";
 import { 
   Send, 
   Radio, 
@@ -113,6 +115,13 @@ export default function NotificationBroadcastPanel({ authHeaders }) {
   const [loading, setLoading] = useState(true);
   const [dispatching, setDispatching] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const confirmModalRef = useRef(null);
+  const closeConfirmModal = useCallback(() => {
+    if (!dispatching) setShowConfirmModal(false);
+  }, [dispatching]);
+  useModalDialog(confirmModalRef, { active: showConfirmModal, onClose: closeConfirmModal });
+  useEffect(() => { setMounted(true); }, []);
   const [statusFeedback, setStatusFeedback] = useState(null); // { type: 'success' | 'error', text: '' }
 
   const fetchData = useCallback(async () => {
@@ -640,15 +649,25 @@ export default function NotificationBroadcastPanel({ authHeaders }) {
       </div>
 
       {/* Confirmation Safety Modal */}
-      {showConfirmModal && (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-md z-50 flex items-center justify-center p-4 animate-fadeIn">
-          <div className="bg-surface border border-surface-variant rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-5">
+      {showConfirmModal && mounted && createPortal(
+        <div
+          className="fixed inset-0 backdrop-blur-md z-[1100] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] animate-fadeIn"
+          style={{ backgroundColor: "var(--modal-scrim)" }}
+          onClick={(e) => { if (e.target === e.currentTarget) closeConfirmModal(); }}
+        >
+          <div
+            ref={confirmModalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-broadcast-title"
+            className="bg-surface border border-surface-variant rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-6 shadow-2xl space-y-5"
+          >
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-gold-accent/15 border border-gold-accent/30 flex items-center justify-center text-gold-accent">
                 <Radio size={20} className="text-gold-bright" />
               </div>
               <div>
-                <h3 className="text-lg font-working-title font-semibold text-white">
+                <h3 id="confirm-broadcast-title" className="text-lg font-working-title font-semibold text-text-primary">
                   Confirm Notification Dispatch
                 </h3>
                 <p className="text-xs text-text-secondary">
@@ -693,8 +712,9 @@ export default function NotificationBroadcastPanel({ authHeaders }) {
             <div className="flex items-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setShowConfirmModal(false)}
-                className="flex-1 py-2.5 px-4 rounded-lg bg-surface-alt hover:bg-surface-variant border border-surface-variant text-xs font-mono uppercase tracking-wider text-text-secondary hover:text-white transition-colors"
+                onClick={closeConfirmModal}
+                disabled={dispatching}
+                className="min-h-11 flex-1 py-2.5 px-4 rounded-lg bg-surface-alt hover:bg-surface-variant border border-surface-variant text-xs font-mono uppercase tracking-wider text-text-secondary hover:text-text-primary transition-colors disabled:opacity-40"
               >
                 Cancel
               </button>
@@ -702,13 +722,14 @@ export default function NotificationBroadcastPanel({ authHeaders }) {
                 type="button"
                 onClick={handleDispatch}
                 disabled={dispatching}
-                className="flex-1 py-2.5 px-4 rounded-lg bg-gold-accent hover:bg-gold-bright text-background font-mono text-xs uppercase tracking-widest font-bold transition-colors shadow-lg shadow-gold-accent/20"
+                className="min-h-11 flex-1 py-2.5 px-4 rounded-lg bg-gold-accent hover:bg-gold-bright text-background font-mono text-xs uppercase tracking-widest font-bold transition-colors shadow-lg shadow-gold-accent/20"
               >
                 {dispatching ? "Sending..." : "Confirm & Send"}
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -263,7 +263,7 @@ export function detectAndParseLeads(rawContent, existingItems = []) {
 
   const existingPhones = new Set(
     existingItems
-      .map((item) => normalizePhoneForComparison(item.phone || item.contact?.phone || ""))
+      .map((item) => normalizePhoneForComparison(item.phone || item.otherPartyPhone || item.contact?.phone || ""))
       .filter(Boolean)
   );
 

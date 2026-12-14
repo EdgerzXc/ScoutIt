@@ -39,7 +39,7 @@ export default function SpatialTransitHighlight({
         </div>
 
         {walkScore ? (
-          <div className="flex items-center gap-2 bg-black/40 border border-gold-accent/30 px-3 py-1.5 rounded-lg shrink-0">
+          <div className="flex items-center gap-2 bg-surface border border-gold-accent/30 px-3 py-1.5 rounded-lg shrink-0">
             <Footprints className="w-4 h-4 text-gold-accent" />
             <div>
               <span className="font-mono text-[12px] text-text-secondary block">WALK SCORE</span>
@@ -64,6 +64,7 @@ export default function SpatialTransitHighlight({
               tabIndex={0}
               onClick={() => setSelectedHub(idx)}
               onKeyDown={(e) => {
+                if (e.nativeEvent?.isComposing || e.isComposing) return;
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
                   setSelectedHub(idx);
@@ -72,7 +73,7 @@ export default function SpatialTransitHighlight({
               className={`p-3.5 rounded-lg border cursor-pointer transition-[color,border-color,background-color] duration-150 focus:outline-hidden focus:ring-1 focus:ring-gold-accent ${
                 isSelected
                   ? "bg-gold-accent/10 border-gold-accent"
-                  : "bg-black/35 border-surface-variant hover:border-surface-variant/80 hover:bg-black/45"
+                  : "bg-surface border-surface-variant hover:border-surface-variant/80 hover:bg-surface/80"
               }`}
             >
               <div className="flex items-start justify-between gap-2 mb-2">
@@ -94,8 +95,8 @@ export default function SpatialTransitHighlight({
                   <span
                     className={`font-mono text-[12px] px-2 py-0.5 rounded border uppercase shrink-0 ${
                       isOperational
-                        ? "text-emerald-400 border-emerald-500/30 bg-emerald-950/20"
-                        : "text-amber-400 border-amber-500/30 bg-amber-950/20"
+                        ? "text-success border-success/30 bg-success/10"
+                        : "text-gold-accent border-gold-accent/30 bg-gold-accent/10"
                     }`}
                   >
                     {hub.status}

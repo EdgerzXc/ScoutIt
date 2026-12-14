@@ -98,7 +98,7 @@ export default function BrokersClient({ slug }) {
         <span className="nav-prop-info">{property?.title || "Property Profile"}</span>
       </nav>
 
-      <div className="brokers-main-content">
+      <main className="brokers-main-content">
         <header className="brokers-page-header">
           <span className="gold-section-label">PROPERTY REPRESENTATION</span>
           <h1 className="brokers-page-title">Authorized Broker Roster</h1>
@@ -146,7 +146,7 @@ export default function BrokersClient({ slug }) {
         )}
 
         <footer className="brokers-compliance-footer"><p>ScoutIt displays representation state as a current operational signal. Roster visibility does not replace independent verification of license, authority, or transaction terms.</p></footer>
-      </div>
+      </main>
     </div>
   );
 }

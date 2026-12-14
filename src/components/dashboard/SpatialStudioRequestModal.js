@@ -1,9 +1,12 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback, useId } from "react";
+import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { getSession } from "@/lib/authClient";
 import { useModalDialog } from "@/components/ui/useModalDialog";
+import { parseRetryAfterSeconds } from "@/lib/cms/publicCatalog";
+import { uploadPropertyPhoto, uploadPropertyVideo } from "@/lib/storage";
 import {
   SPATIAL_STYLE_PRESETS,
   resolveSpatialEntitlement,
@@ -32,11 +35,14 @@ export default function SpatialStudioRequestModal({
   onSuccess,
 }) {
   const modalRef = useRef(null);
-  useModalDialog(modalRef, { active: isOpen, onClose });
+  const fileInputId = useId();
+  const notesInputId = useId();
+  const sourceUrlInputId = useId();
 
   const [studioMode, setStudioMode] = useState("floorplan"); // "floorplan" | "concierge"
   const [selectedPreset, setSelectedPreset] = useState("minimalist_organic");
   const [selectedFile, setSelectedFile] = useState(null);
+  const [conciergeSourceUrl, setConciergeSourceUrl] = useState("");
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSavingPlan, setIsSavingPlan] = useState(false);
@@ -45,12 +51,35 @@ export default function SpatialStudioRequestModal({
   const [providerMeta, setProviderMeta] = useState(null);
   const [previewMaterials, setPreviewMaterials] = useState(() => presetToDefaultMaterials("minimalist_organic"));
   const [targetPropertyId, setTargetPropertyId] = useState(property?.id || property?.slug || "");
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const handleClose = useCallback(() => {
+    if (isSubmitting || isSavingPlan) return;
+    onClose?.();
+  }, [isSubmitting, isSavingPlan, onClose]);
+
+  useModalDialog(modalRef, { active: isOpen, onClose: handleClose });
 
   useEffect(() => {
     setTargetPropertyId(property?.id || property?.slug || listings?.[0]?.id || "");
   }, [property?.id, property?.slug, listings, isOpen]);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen) return;
+    setStudioMode("floorplan");
+    setSelectedFile(null);
+    setConciergeSourceUrl("");
+    setNotes("");
+    setErrorMsg(null);
+    setGeneratedPlan(null);
+    setProviderMeta(null);
+  }, [isOpen]);
+
+  if (!isOpen || !mounted) return null;
 
   const entitlement = resolveSpatialEntitlement({
     tier: currentTier,
@@ -123,8 +152,15 @@ export default function SpatialStudioRequestModal({
         body: formData,
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.plan) {
+        if (res.status === 401) {
+          throw new Error("Please sign in again to continue.");
+        }
+        if (res.status === 429) {
+          const wait = parseRetryAfterSeconds(res.headers?.get?.("retry-after"));
+          throw new Error(wait ? `Too many requests right now. Wait ${wait}s and try again.` : "Too many requests right now. Wait a moment and try again.");
+        }
         throw new Error(data?.error || "Could not convert floor plan to 3D.");
       }
 
@@ -168,8 +204,15 @@ export default function SpatialStudioRequestModal({
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 401) {
+          throw new Error("Please sign in again to continue.");
+        }
+        if (res.status === 429) {
+          const wait = parseRetryAfterSeconds(res.headers?.get?.("retry-after"));
+          throw new Error(wait ? `Too many requests right now. Wait ${wait}s and try again.` : "Too many requests right now. Wait a moment and try again.");
+        }
         throw new Error(data?.error || "Failed to save 3D floor plan to Vault");
       }
 
@@ -191,6 +234,17 @@ export default function SpatialStudioRequestModal({
       return;
     }
 
+    const trimmedUrl = conciergeSourceUrl.trim();
+    const targetPropId = resolvedProperty?.id || resolvedProperty?.slug;
+    if (!targetPropId) {
+      setErrorMsg("Select a property listing before queueing a 3D build.");
+      return;
+    }
+    if (!selectedFile && !trimmedUrl) {
+      setErrorMsg("Upload a walkthrough video/image or paste a hosted link to your CAD/PDF file.");
+      return;
+    }
+
     setIsSubmitting(true);
     setErrorMsg(null);
 
@@ -200,24 +254,45 @@ export default function SpatialStudioRequestModal({
       if (session?.access_token) {
         headers.Authorization = `Bearer ${session.access_token}`;
       }
-      const safeFileName = selectedFile?.name
-        ? selectedFile.name.replace(/[^A-Za-z0-9/_\-.]/g, "_")
-        : null;
+
+      let resolvedFileUrl = trimmedUrl || null;
+      if (selectedFile) {
+        const mime = (selectedFile.type || "").toLowerCase();
+        if (mime.startsWith("video/")) {
+          const uploaded = await uploadPropertyVideo(selectedFile, {
+            ownerId: session?.user?.id,
+            propertyId: String(targetPropId),
+            token: session?.access_token,
+          });
+          resolvedFileUrl = uploaded?.path || uploaded?.storage_path || null;
+        } else if (mime === "image/png" || mime === "image/jpeg" || mime === "image/webp") {
+          resolvedFileUrl = await uploadPropertyPhoto(selectedFile);
+        } else if (!resolvedFileUrl) {
+          throw new Error("For .dwg or .pdf CAD files, paste a hosted link (Google Drive, Dropbox, etc.) below so your file is not lost.");
+        }
+      }
 
       const res = await fetch("/api/spatial/request", {
         method: "POST",
         headers,
         body: JSON.stringify({
-          propertyId: resolvedProperty?.id || resolvedProperty?.slug,
+          propertyId: targetPropId,
           stylePreset: selectedPreset,
           notes,
-          fileUrl: safeFileName,
+          fileUrl: resolvedFileUrl,
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || "Failed to submit generation request");
+        if (res.status === 401) {
+          throw new Error("Please sign in again to continue.");
+        }
+        if (res.status === 429) {
+          const wait = parseRetryAfterSeconds(res.headers?.get?.("retry-after"));
+          throw new Error(wait ? `Too many requests right now. Wait ${wait}s and try again.` : "Too many requests right now. Wait a moment and try again.");
+        }
+        throw new Error(data?.error || "Failed to submit generation request");
       }
 
       onSuccess?.({ mode: "concierge", ...data });
@@ -229,11 +304,12 @@ export default function SpatialStudioRequestModal({
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-[fadeIn_0.2s_ease]"
+      className="fixed inset-0 z-[1100] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-md animate-[fadeIn_0.2s_ease]"
+      style={{ backgroundColor: "var(--modal-scrim)" }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) handleClose();
       }}
     >
       <div
@@ -267,8 +343,9 @@ export default function SpatialStudioRequestModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-text-muted hover:text-text-primary transition rounded-lg hover:bg-surface-alt"
+            onClick={handleClose}
+            disabled={isSubmitting || isSavingPlan}
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-text-muted hover:text-text-primary transition rounded-lg hover:bg-surface-alt disabled:opacity-40"
             aria-label="Close modal"
           >
             <X size={18} />
@@ -283,11 +360,12 @@ export default function SpatialStudioRequestModal({
             aria-selected={studioMode === "floorplan"}
             onClick={() => {
               setStudioMode("floorplan");
+              setSelectedFile(null);
               setErrorMsg(null);
             }}
             className={`min-h-11 px-3 py-2 rounded-lg font-mono text-[12px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition ${
               studioMode === "floorplan"
-                ? "bg-[var(--accent)] text-black font-bold"
+                ? "bg-[var(--accent-fill)] text-[var(--on-accent)] font-bold"
                 : "text-text-secondary hover:text-text-primary"
             }`}
           >
@@ -300,11 +378,12 @@ export default function SpatialStudioRequestModal({
             aria-selected={studioMode === "concierge"}
             onClick={() => {
               setStudioMode("concierge");
+              setSelectedFile(null);
               setErrorMsg(null);
             }}
             className={`min-h-11 px-3 py-2 rounded-lg font-mono text-[12px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition ${
               studioMode === "concierge"
-                ? "bg-[var(--accent)] text-black font-bold"
+                ? "bg-[var(--accent-fill)] text-[var(--on-accent)] font-bold"
                 : "text-text-secondary hover:text-text-primary"
             }`}
           >
@@ -379,7 +458,7 @@ export default function SpatialStudioRequestModal({
             </div>
 
             {errorMsg && (
-              <div className="p-3 rounded-lg bg-red-950/40 border border-red-500/30 text-red-400 text-xs flex items-center gap-2">
+              <div role="alert" className="p-3 rounded-lg bg-error/10 border border-error/30 text-error text-xs flex items-center gap-2">
                 <AlertCircle size={14} className="shrink-0" />
                 <span>{errorMsg}</span>
               </div>
@@ -398,7 +477,7 @@ export default function SpatialStudioRequestModal({
                 type="button"
                 onClick={handleSaveFloorplanToVault}
                 disabled={isSavingPlan}
-                className="min-h-11 px-6 py-2.5 rounded-xl bg-[var(--accent)] text-black hover:bg-[var(--accent-bright)] disabled:opacity-40 font-mono text-xs uppercase tracking-wider font-bold transition shadow-lg active:scale-95"
+                className="min-h-11 px-6 py-2.5 rounded-xl bg-[var(--accent-fill)] text-[var(--on-accent)] hover:bg-[var(--accent-fill-hover)] disabled:opacity-40 font-mono text-xs uppercase tracking-wider font-bold transition shadow-lg active:scale-95"
               >
                 {isSavingPlan ? "Saving..." : "Save 3D to Vault"}
               </button>
@@ -427,6 +506,7 @@ export default function SpatialStudioRequestModal({
                     <button
                       key={preset.id}
                       type="button"
+                      aria-pressed={isSelected}
                       onClick={() => handlePresetSelect(preset.id)}
                       className={`text-left p-4 rounded-xl border transition flex flex-col justify-between gap-3 relative min-h-11 ${
                         isSelected
@@ -435,7 +515,7 @@ export default function SpatialStudioRequestModal({
                       }`}
                     >
                       {isSelected && (
-                        <div className="absolute top-3 right-3 w-5 h-5 rounded-full bg-[var(--accent)] text-black flex items-center justify-center">
+                        <div className="absolute top-3 right-3 w-5 h-5 rounded-full bg-[var(--accent-fill)] text-[var(--on-accent)] flex items-center justify-center">
                           <Check size={12} strokeWidth={3} />
                         </div>
                       )}
@@ -448,7 +528,7 @@ export default function SpatialStudioRequestModal({
                         </span>
                       </div>
 
-                      <div className="flex flex-col gap-1.5 pt-2 border-t border-white/5">
+                      <div className="flex flex-col gap-1.5 pt-2 border-t border-border-subtle">
                         <span className="text-[12px] font-mono text-[var(--accent-bright)]">
                           {preset.materials.slice(0, 2).join(" · ")}
                         </span>
@@ -464,15 +544,16 @@ export default function SpatialStudioRequestModal({
 
             {/* Step 2: Upload */}
             <div className="flex flex-col gap-2">
-              <label className="font-mono text-[12px] uppercase tracking-wider text-text-secondary font-semibold">
+              <label htmlFor={fileInputId} className="font-mono text-[12px] uppercase tracking-wider text-text-secondary font-semibold">
                 {studioMode === "floorplan"
                   ? "2. Upload 2D Floor Plan (PNG, JPG, WebP, PDF)"
-                  : "2. Upload Blueprint CAD / Walkthrough Video"}
+                  : "2. Upload Walkthrough Video / Image (or paste CAD link below)"}
               </label>
-              <div className="relative border-2 border-dashed border-border hover:border-[var(--accent)]/50 rounded-xl p-6 flex flex-col items-center justify-center gap-2 bg-surface-alt/30 transition text-center cursor-pointer">
+              <div className="relative border-2 border-dashed border-border hover:border-[var(--accent)]/50 focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent)]/40 rounded-xl p-6 flex flex-col items-center justify-center gap-2 bg-surface-alt/30 transition text-center cursor-pointer">
                 <input
+                  id={fileInputId}
                   type="file"
-                  accept={studioMode === "floorplan" ? "image/png,image/jpeg,image/webp,.pdf" : ".pdf,.dwg,.mp4,.mov"}
+                  accept={studioMode === "floorplan" ? "image/png,image/jpeg,image/webp,.pdf" : "video/mp4,video/quicktime,image/png,image/jpeg,image/webp"}
                   onChange={handleFileChange}
                   className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                 />
@@ -483,7 +564,7 @@ export default function SpatialStudioRequestModal({
                       {selectedFile.name}
                     </span>
                     <span className="text-[12px] text-text-muted">
-                      {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB · Ready to convert
+                      {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB · Ready to upload
                     </span>
                   </div>
                 ) : (
@@ -491,24 +572,40 @@ export default function SpatialStudioRequestModal({
                     <span className="text-xs text-text-primary font-medium">
                       {studioMode === "floorplan"
                         ? "Tap or drop a 2D floor plan image or PDF (max 8 MB)"
-                        : "Drag and drop your CAD PDF or walkthrough video"}
+                        : "Drag and drop a walkthrough video or floor plan image"}
                     </span>
                     <span className="text-[12px] text-text-muted mt-0.5">
                       {studioMode === "floorplan"
                         ? "Accepted: .png, .jpg, .webp, .pdf"
-                        : "Accepted: .pdf, .dwg, .mp4, .mov"}
+                        : "Accepted: .mp4, .mov, .png, .jpg, .webp"}
                     </span>
                   </div>
                 )}
               </div>
+              {studioMode === "concierge" && (
+                <div className="flex flex-col gap-1.5 mt-1">
+                  <label htmlFor={sourceUrlInputId} className="font-mono text-[12px] uppercase tracking-wider text-text-secondary font-semibold">
+                    Or Hosted CAD / PDF / Drive Link
+                  </label>
+                  <input
+                    id={sourceUrlInputId}
+                    type="url"
+                    value={conciergeSourceUrl}
+                    onChange={(e) => setConciergeSourceUrl(e.target.value)}
+                    placeholder="https://drive.google.com/... or https://..."
+                    className="min-h-11 w-full rounded-xl bg-surface-alt border border-border px-3.5 py-2 text-sm text-text-primary placeholder:text-text-muted focus:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                  />
+                </div>
+              )}
             </div>
 
             {/* Notes */}
             <div className="flex flex-col gap-2">
-              <label className="font-mono text-[12px] uppercase tracking-wider text-text-secondary font-semibold">
+              <label htmlFor={notesInputId} className="font-mono text-[12px] uppercase tracking-wider text-text-secondary font-semibold">
                 {studioMode === "floorplan" ? "3. Layout Hints (Optional)" : "3. Architectural & Fit-Out Notes (Optional)"}
               </label>
               <textarea
+                id={notesInputId}
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
@@ -517,7 +614,7 @@ export default function SpatialStudioRequestModal({
                     ? "e.g. 68 sqm unit, 3.0m ceiling height, balcony faces south..."
                     : "e.g. Focus on kitchen island fluted glass, 3.2m ceiling clearance, retain balcony orientation..."
                 }
-                className="w-full rounded-xl bg-surface-alt border border-border px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-[var(--accent)] transition resize-none"
+                className="w-full rounded-xl bg-surface-alt border border-border px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] transition resize-none"
               />
             </div>
 
@@ -533,11 +630,11 @@ export default function SpatialStudioRequestModal({
               </div>
               <div className="flex flex-col items-end shrink-0">
                 {entitlement.coveredByTier ? (
-                  <span className="px-2.5 py-1 rounded-full font-mono text-[12px] uppercase tracking-wider bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-bold">
+                  <span className="px-2.5 py-1 rounded-full font-mono text-[12px] uppercase tracking-wider bg-success/10 border border-success/30 text-success font-bold">
                     Covered by Plan
                   </span>
                 ) : (
-                  <span className="px-2.5 py-1 rounded-full font-mono text-[12px] uppercase tracking-wider bg-amber-500/10 border border-amber-500/30 text-[var(--accent-bright)] font-bold">
+                  <span className="px-2.5 py-1 rounded-full font-mono text-[12px] uppercase tracking-wider bg-gold-accent/10 border border-gold-accent/30 text-[var(--accent-bright)] font-bold">
                     3 Connects (~₱60)
                   </span>
                 )}
@@ -545,7 +642,7 @@ export default function SpatialStudioRequestModal({
             </div>
 
             {errorMsg && (
-              <div className="p-3 rounded-lg bg-red-950/40 border border-red-500/30 text-red-400 text-xs flex items-center gap-2">
+              <div role="alert" className="p-3 rounded-lg bg-error/10 border border-error/30 text-error text-xs flex items-center gap-2">
                 <AlertCircle size={14} className="shrink-0" />
                 <span>{errorMsg}</span>
               </div>
@@ -555,15 +652,16 @@ export default function SpatialStudioRequestModal({
             <div className="flex items-center justify-end gap-3 pt-2">
               <button
                 type="button"
-                onClick={onClose}
-                className="min-h-11 px-5 py-2.5 rounded-xl border border-border text-text-secondary hover:text-text-primary font-mono text-xs uppercase tracking-wider transition"
+                onClick={handleClose}
+                disabled={isSubmitting}
+                className="min-h-11 px-5 py-2.5 rounded-xl border border-border text-text-secondary hover:text-text-primary font-mono text-xs uppercase tracking-wider transition disabled:opacity-40"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting || !entitlement.canProceed || (studioMode === "floorplan" && !selectedFile)}
-                className="min-h-11 px-6 py-2.5 rounded-xl bg-[var(--accent)] text-black hover:bg-[var(--accent-bright)] disabled:opacity-40 disabled:cursor-not-allowed font-mono text-xs uppercase tracking-wider font-bold transition shadow-lg active:scale-95"
+                className="min-h-11 px-6 py-2.5 rounded-xl bg-[var(--accent-fill)] text-[var(--on-accent)] hover:bg-[var(--accent-fill-hover)] disabled:opacity-40 disabled:cursor-not-allowed font-mono text-xs uppercase tracking-wider font-bold transition shadow-lg active:scale-95"
               >
                 {isSubmitting
                   ? studioMode === "floorplan"
@@ -577,6 +675,7 @@ export default function SpatialStudioRequestModal({
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

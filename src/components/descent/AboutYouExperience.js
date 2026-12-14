@@ -143,7 +143,8 @@ export default function AboutYouExperience() {
         .step-controls button{min-height:44px}
         .return-core{display:inline-flex;align-items:center;min-height:44px}
         .about-core-primary,.about-core-secondary,.about-role-tabs button,.schematic-node,.step-controls button,.return-core{transition:color var(--transition-slow),border-color var(--transition-slow),background var(--transition-slow),transform var(--transition-slow)}
-        .about-core-primary:hover,.about-core-secondary:hover,.schematic-node:hover,.step-controls button:hover,.return-core:hover{transform:translateY(-2px);color:var(--text-primary);border-color:var(--accent)}
+        .about-core-primary:hover{transform:translateY(-2px);color:var(--bg);background:var(--accent);border-color:var(--accent)}
+        .about-core-secondary:hover,.schematic-node:hover,.step-controls button:hover,.return-core:hover{transform:translateY(-2px);color:var(--text-primary);border-color:var(--accent)}
         .about-core-primary:focus-visible,.about-core-secondary:focus-visible,.about-role-tabs button:focus-visible,.schematic-node:focus-visible,.step-controls button:focus-visible,.return-core:focus-visible{outline:2px solid var(--accent-bright);outline-offset:3px;position:relative;z-index:4}
         @media(prefers-reduced-motion:reduce){.about-core-primary,.about-core-secondary,.about-role-tabs button,.schematic-node,.step-controls button,.return-core{transition:none}.about-core-primary:hover,.about-core-secondary:hover,.schematic-node:hover,.step-controls button:hover,.return-core:hover{transform:none}}
         @media(prefers-reduced-transparency:reduce){.about-core-scrim{background:var(--bg)}.about-core-secondary,.about-role-tabs button{background:var(--surface)}.about-role-tabs button.is-active{background:var(--surface2)}}

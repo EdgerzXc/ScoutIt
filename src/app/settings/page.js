@@ -7,7 +7,24 @@ import Link from "next/link";
 import styles from "./page.module.css";
 import AtmosphereBackground from "@/components/ui/AtmosphereBackground";
 import InfoTip from "@/components/ui/InfoTip";
-import { Camera, Search, Lock, ArrowLeft, ArrowRight, ShieldCheck, CheckCircle2 } from "lucide-react";
+import {
+  Camera,
+  Search,
+  Lock,
+  ArrowLeft,
+  ArrowRight,
+  ShieldCheck,
+  CheckCircle2,
+  Building2,
+  Handshake,
+  Briefcase,
+  KeyRound,
+  Palette,
+  FileSearch,
+  Moon,
+  Sun,
+  Eye,
+} from "lucide-react";
 import RoleActivationModal from "@/components/profile/RoleActivationModal";
 import { supabase } from "@/lib/supabaseClient";
 import PrivacyShieldPanel from "@/components/profile/PrivacyShieldPanel";
@@ -25,27 +42,27 @@ import { readDevelopmentMockUser } from "@/lib/developmentMock";
 import { isSafeSvgMarkup, extractSafeSvgMarkup } from "@/lib/sanitize";
 
 const SELF_SERVICE_TAGS = [
-  { id: 'buyer', label: 'Looking to Buy / Rent', icon: <Search strokeWidth={1.5} size="1.1em" /> },
-  { id: 'owner', label: 'Property Owner / Landlord', icon: '📋' },
+  { id: 'buyer', label: 'Looking to Buy / Rent', icon: <Search strokeWidth={1.5} size="1.1em" aria-hidden="true" /> },
+  { id: 'owner', label: 'Property Owner / Landlord', icon: <Building2 strokeWidth={1.5} size="1.1em" aria-hidden="true" /> },
 ];
 
 // A-137: broker / provider are earned lenses, not one-click tags. Broker
 // needs a PRC licence claim (public verification stays a separate staff
 // review); provider needs its Services Offered line filled in.
 const GATED_TAGS = [
-  { id: 'broker', label: 'Licensed Real Estate Broker', icon: '🤝', requirement: 'PRC licence number required. Enter your license number below; our team verifies it.' },
-  { id: 'provider', label: 'Real Estate Service Provider', icon: <Camera strokeWidth={1.5} size="1.1em" />, requirement: 'Please describe the services you offer below (e.g. photography, appraisal, staging).' },
+  { id: 'broker', label: 'Licensed Real Estate Broker', icon: <Handshake strokeWidth={1.5} size="1.1em" aria-hidden="true" />, requirement: 'PRC licence number required. Enter your license number below; our team verifies it.' },
+  { id: 'provider', label: 'Real Estate Service Provider', icon: <Camera strokeWidth={1.5} size="1.1em" aria-hidden="true" />, requirement: 'Please describe the services you offer below (e.g. photography, appraisal, staging).' },
 ];
 
 export const ALL_PLATFORM_ROLES = [
-  { id: 'buyer', label: 'Buyer / Seeker', icon: '🔍', badge: 'Default', desc: 'Search spaces, viewings & private board (Default role on all accounts)', alwaysActive: true },
-  { id: 'owner', label: 'Property Owner & Developer', icon: '📋', badge: 'Asset Mgmt', desc: 'List spaces, manage tenant inquiries & Next of Kin asset continuity' },
-  { id: 'broker', label: 'Accredited Broker', icon: '🤝', badge: 'PRC Licensed', desc: 'Client representation & deal pipeline (PRC Licensed)' },
-  { id: 'salesperson', label: 'Real Estate Salesperson', icon: '💼', badge: 'R.A. 9646', desc: 'Property sales & viewings under broker supervision' },
-  { id: 'operator', label: 'Co-Operator & Facilities', icon: '🏢', badge: 'Operations Desk', desc: 'Space management, facilities desk & guest access operations' },
-  { id: 'photographer', label: 'Spatial Photographer', icon: '📷', badge: 'Creative Network', desc: 'Space photography, Matterport staging & QuestIT photo bounties' },
-  { id: 'designer', label: 'Event & Concept Designer', icon: '✨', badge: 'Spatial Staging', desc: 'Spatial staging, pop-up commercial concepts & design lookbooks' },
-  { id: 'researcher', label: 'Zoning & Land Researcher', icon: '📐', badge: 'Site Audits', desc: 'Field verification, due diligence & land audits' },
+  { id: 'buyer', label: 'Buyer / Seeker', icon: <Search size={18} strokeWidth={1.75} aria-hidden="true" />, badge: 'Default', desc: 'Search spaces, viewings & private board (Default role on all accounts)', alwaysActive: true },
+  { id: 'owner', label: 'Property Owner & Developer', icon: <Building2 size={18} strokeWidth={1.75} aria-hidden="true" />, badge: 'Asset Mgmt', desc: 'List spaces, manage tenant inquiries & Next of Kin asset continuity' },
+  { id: 'broker', label: 'Accredited Broker', icon: <Handshake size={18} strokeWidth={1.75} aria-hidden="true" />, badge: 'PRC Licensed', desc: 'Client representation & deal pipeline (PRC Licensed)' },
+  { id: 'salesperson', label: 'Real Estate Salesperson', icon: <Briefcase size={18} strokeWidth={1.75} aria-hidden="true" />, badge: 'R.A. 9646', desc: 'Property sales & viewings under broker supervision' },
+  { id: 'operator', label: 'Co-Operator & Facilities', icon: <KeyRound size={18} strokeWidth={1.75} aria-hidden="true" />, badge: 'Operations Desk', desc: 'Space management, facilities desk & guest access operations' },
+  { id: 'photographer', label: 'Spatial Photographer', icon: <Camera size={18} strokeWidth={1.75} aria-hidden="true" />, badge: 'Creative Network', desc: 'Space photography, Matterport staging & QuestIT photo bounties' },
+  { id: 'designer', label: 'Event & Concept Designer', icon: <Palette size={18} strokeWidth={1.75} aria-hidden="true" />, badge: 'Spatial Staging', desc: 'Spatial staging, pop-up commercial concepts & design lookbooks' },
+  { id: 'researcher', label: 'Zoning & Land Researcher', icon: <FileSearch size={18} strokeWidth={1.75} aria-hidden="true" />, badge: 'Site Audits', desc: 'Field verification, due diligence & land audits' },
 ];
 
 const INTENT_TAGS = [...SELF_SERVICE_TAGS, ...GATED_TAGS];
@@ -105,9 +122,12 @@ export default function SettingsPage() {
   // Feedback states
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [profileMessage, setProfileMessage] = useState({ type: '', text: '' });
 
   // Security State
   const [newPassword, setNewPassword] = useState("");
+  const [passwordFormReady, setPasswordFormReady] = useState(false);
+  useEffect(() => { setPasswordFormReady(true); }, []);
   const [confirmPassword, setConfirmPassword] = useState("");
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
   const [securityMessage, setSecurityMessage] = useState({ type: '', text: '' });
@@ -148,12 +168,17 @@ export default function SettingsPage() {
   }, []);
 
   const handleThemeChange = (m) => {
+    localStorage.setItem("scoutit_display_mode", m);
+    if (m === "high-contrast") {
+      localStorage.setItem("scoutit_accessibility_mode", "high-contrast");
+    } else {
+      localStorage.removeItem("scoutit_accessibility_mode");
+    }
     setCurrentMode(m);
     document.body.classList.remove("high-contrast", "light-mode");
     if (m === "high-contrast") document.body.classList.add("high-contrast");
     if (m === "light") document.body.classList.add("light-mode");
     notifyLightModeChanged();
-    localStorage.setItem("scoutit_display_mode", m);
   };
 
   const handleToggleLite = () => {
@@ -365,7 +390,7 @@ export default function SettingsPage() {
   };
 
   const handleSave = async () => {
-    setSecurityMessage({ type: "", text: "" });
+    setProfileMessage({ type: "", text: "" });
     setSaveSuccess(false);
     setIsSaving(true);
 
@@ -383,7 +408,7 @@ export default function SettingsPage() {
         const suffix = role === "broker"
           ? " This records your claim; public verification stays a separate staff review."
           : "";
-        setSecurityMessage({ type: "error", text: `${gate.reason}${suffix}` });
+        setProfileMessage({ type: "error", text: `${gate.reason}${suffix}` });
         return;
       }
     }
@@ -403,7 +428,7 @@ export default function SettingsPage() {
     if (tags.includes("broker") && !initialTags.includes("broker")) {
       if (!brokerClaim.trim()) {
         setIsSaving(false);
-        setSecurityMessage({ type: "error", text: "Enter your PRC licence number to add the broker workspace. This records your claim; public verification stays a separate staff review." });
+        setProfileMessage({ type: "error", text: "Enter your PRC licence number to add the broker workspace. This records your claim; public verification stays a separate staff review." });
         return;
       }
       try {
@@ -419,12 +444,12 @@ export default function SettingsPage() {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           setIsSaving(false);
-          setSecurityMessage({ type: "error", text: data.error || "The PRC claim could not be recorded. The broker workspace was not added." });
+          setProfileMessage({ type: "error", text: data.error || "The PRC claim could not be recorded. The broker workspace was not added." });
           return;
         }
       } catch {
         setIsSaving(false);
-        setSecurityMessage({ type: "error", text: "The PRC claim could not be recorded. Check your connection; the broker workspace was not added." });
+        setProfileMessage({ type: "error", text: "The PRC claim could not be recorded. Check your connection; the broker workspace was not added." });
         return;
       }
     }
@@ -461,7 +486,7 @@ export default function SettingsPage() {
     setIsSaving(false);
 
     if (error) {
-      setSecurityMessage({ type: "error", text: "Profile update failed. Please try again." });
+      setProfileMessage({ type: "error", text: "Profile update failed. Please try again." });
       return;
     }
 
@@ -603,7 +628,7 @@ export default function SettingsPage() {
           <div className={styles.sectionHeader}>
             <span>Account</span>
             <h2>Your Details & Roles</h2>
-            <p>Account identity, platform lenses, and workspace preferences.</p>
+            <p>Account details, active roles, and display preferences.</p>
           </div>
 
           {/* ── Branch Frame 1: Personal Identity & Capacity ── */}
@@ -645,8 +670,8 @@ export default function SettingsPage() {
                   justifyContent: 'space-between',
                   padding: '14px 18px',
                   borderRadius: 8,
-                  background: 'rgba(232, 174, 60, 0.05)',
-                  border: '1px solid rgba(232, 174, 60, 0.25)',
+                  background: 'var(--accent-dim)',
+                  border: '1px solid var(--accent-border)',
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <ShieldCheck size={20} style={{ color: 'var(--accent)' }} />
@@ -666,9 +691,9 @@ export default function SettingsPage() {
                     letterSpacing: '0.08em',
                     padding: '4px 10px',
                     borderRadius: 4,
-                    background: 'rgba(46, 125, 50, 0.2)',
-                    color: '#81c784',
-                    border: '1px solid rgba(46, 125, 50, 0.4)',
+                    background: 'var(--green-dim)',
+                    color: 'var(--green)',
+                    border: '1px solid color-mix(in srgb, var(--green) 40%, transparent)',
                     fontWeight: 600,
                   }}>
                     Verified ✓
@@ -696,7 +721,7 @@ export default function SettingsPage() {
                         padding: '0 20px',
                         borderRadius: 6,
                         background: 'var(--accent)',
-                        color: '#000',
+                        color: 'var(--on-accent)',
                         fontWeight: 700,
                         fontFamily: 'var(--font-mono)',
                         fontSize: 12,
@@ -713,7 +738,7 @@ export default function SettingsPage() {
                   {dobMessage.text && (
                     <div style={{
                       fontSize: 12,
-                      color: dobMessage.type === 'error' ? '#ef5350' : '#81c784',
+                      color: dobMessage.type === 'error' ? 'var(--red)' : 'var(--green)',
                     }}>
                       {dobMessage.text}
                     </div>
@@ -796,7 +821,7 @@ export default function SettingsPage() {
                             onClick={() => setActivatingRole(role.id)}
                             className={styles.roleActionButton}
                           >
-                            Calibrate Details
+                            Edit details
                           </button>
                         )}
                       </div>
@@ -820,7 +845,7 @@ export default function SettingsPage() {
                 onClick={() => setShowAvailableRoles((v) => !v)}
                 aria-expanded={showAvailableRoles}
               >
-                {showAvailableRoles ? "Collapse Branches ▲" : "Explore Branches ▼"}
+                {showAvailableRoles ? "Hide roles ▲" : "Show more roles ▼"}
               </button>
             </div>
 
@@ -898,15 +923,15 @@ export default function SettingsPage() {
                 04 · Appearance &amp; Display
                 <InfoTip tipId="settingsAppearance" label="About appearance and display options" />
               </span>
-              <span className={styles.branchFrameBadge}>Visual Engine</span>
+              <span className={styles.branchFrameBadge}>Display</span>
             </div>
 
             {/* Display Mode Cards */}
-            <div className={styles.tagGrid} style={{ marginBottom: 16 }}>
+            <div className={styles.tagGrid} role="radiogroup" aria-label="Display mode" style={{ marginBottom: 16 }}>
               {[
-                { key: "dark", label: "Dark Mode", desc: "Cosmic obsidian default", icon: "🌑" },
-                { key: "light", label: "Light / White Lens", desc: "Clean corporate preview", icon: "☀️" },
-                { key: "high-contrast", label: "High Contrast", desc: "Maximum legibility", icon: "👁️" },
+                { key: "dark", label: "Dark Mode", desc: "Cosmic obsidian default", icon: <Moon size={18} strokeWidth={1.75} aria-hidden="true" /> },
+                { key: "light", label: "Light / White Lens", desc: "Clean corporate preview", icon: <Sun size={18} strokeWidth={1.75} aria-hidden="true" /> },
+                { key: "high-contrast", label: "High Contrast", desc: "Maximum legibility", icon: <Eye size={18} strokeWidth={1.75} aria-hidden="true" /> },
               ].map(({ key, label, desc, icon }) => (
                 <div
                   key={key}
@@ -915,9 +940,15 @@ export default function SettingsPage() {
                   role="radio"
                   aria-checked={currentMode === key}
                   tabIndex={0}
-                  onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') handleThemeChange(key); }}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent?.isComposing || e.isComposing) return;
+                    if (e.key === ' ' || e.key === 'Enter') {
+                      e.preventDefault();
+                      handleThemeChange(key);
+                    }
+                  }}
                 >
-                  <span className={styles.tagIcon} style={{ fontSize: 18 }}>{icon}</span>
+                  <span className={styles.tagIcon} style={{ display: "inline-flex", alignItems: "center" }}>{icon}</span>
                   <div>
                     <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text-primary)" }}>{label}</div>
                     <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>{desc}</div>
@@ -1152,6 +1183,7 @@ export default function SettingsPage() {
         {/* A-136 — saves the name, role tags and public card above it. It
             used to sit below Password/2FA, which it does not save. */}
         <button
+          type="button"
           className={styles.buttonPrimary}
           onClick={handleSave}
           disabled={tags.length === 0 || isSaving}
@@ -1171,17 +1203,17 @@ export default function SettingsPage() {
           </div>
         )}
 
-        {securityMessage.text && (
-          <div style={{
+        {profileMessage.text && (
+          <div role="alert" style={{
             marginTop: 12,
             padding: "12px 16px",
             borderRadius: 6,
             fontSize: 13,
-            backgroundColor: securityMessage.type === 'error' ? 'rgba(220, 53, 69, 0.1)' : 'rgba(var(--accent-rgb), 0.1)',
-            border: securityMessage.type === 'error' ? '1px solid rgba(220, 53, 69, 0.4)' : '1px solid var(--accent)',
-            color: securityMessage.type === 'error' ? 'var(--red)' : 'var(--accent-bright)'
+            backgroundColor: profileMessage.type === 'error' ? 'var(--red-dim)' : 'var(--accent-dim)',
+            border: profileMessage.type === 'error' ? '1px solid var(--red)' : '1px solid var(--accent)',
+            color: profileMessage.type === 'error' ? 'var(--red)' : 'var(--accent-bright)'
           }}>
-            {securityMessage.text}
+            {profileMessage.text}
           </div>
         )}
 
@@ -1275,8 +1307,11 @@ export default function SettingsPage() {
           </div>
 
           <div className={styles.formGroup}>
-            <label className={styles.label}>New Password</label>
+            <label htmlFor="new-password" className={styles.label}>New Password</label>
             <input
+              id="new-password"
+              autoComplete="new-password"
+              disabled={!passwordFormReady || isUpdatingPassword}
               type="password"
               className={styles.input}
               placeholder="At least 8 characters"
@@ -1285,8 +1320,11 @@ export default function SettingsPage() {
               onChange={(e) => setNewPassword(e.target.value)}
             />
 
-            <label className={styles.label} style={{marginTop: 12}}>Confirm New Password</label>
+            <label htmlFor="confirm-password" className={styles.label} style={{marginTop: 12}}>Confirm New Password</label>
             <input
+              id="confirm-password"
+              autoComplete="new-password"
+              disabled={!passwordFormReady || isUpdatingPassword}
               type="password"
               className={styles.input}
               placeholder="Re-type new password"
@@ -1297,6 +1335,7 @@ export default function SettingsPage() {
 
             <div style={{marginTop: 14}}>
               <button
+                type="button"
                 className="bg-on-surface text-background font-working-title text-sm px-5 py-3 rounded disabled:opacity-50"
                 style={{minHeight: 44, cursor: 'pointer', borderRadius: 6}}
                 onClick={handlePasswordUpdate}
@@ -1305,6 +1344,22 @@ export default function SettingsPage() {
                 {isUpdatingPassword ? "Updating password..." : "Update Password"}
               </button>
             </div>
+            {securityMessage.text && (
+              <div
+                role={securityMessage.type === 'error' ? 'alert' : 'status'}
+                style={{
+                  marginTop: 12,
+                  padding: "12px 16px",
+                  borderRadius: 6,
+                  fontSize: 13,
+                  backgroundColor: securityMessage.type === 'error' ? 'var(--red-dim)' : 'var(--green-dim)',
+                  border: securityMessage.type === 'error' ? '1px solid var(--red)' : '1px solid var(--green)',
+                  color: securityMessage.type === 'error' ? 'var(--red)' : 'var(--green)'
+                }}
+              >
+                {securityMessage.text}
+              </div>
+            )}
           </div>
 
           {/* 2FA Section */}
@@ -1322,8 +1377,8 @@ export default function SettingsPage() {
                 padding: "12px 16px",
                 borderRadius: 6,
                 fontSize: 13,
-                backgroundColor: mfaMessage.type === 'error' ? 'rgba(220, 53, 69, 0.1)' : 'rgba(var(--accent-rgb), 0.1)',
-                border: mfaMessage.type === 'error' ? '1px solid rgba(220, 53, 69, 0.4)' : '1px solid var(--accent)',
+                backgroundColor: mfaMessage.type === 'error' ? 'var(--red-dim)' : 'var(--accent-dim)',
+                border: mfaMessage.type === 'error' ? '1px solid var(--red)' : '1px solid var(--accent)',
                 color: mfaMessage.type === 'error' ? 'var(--red)' : 'var(--accent-bright)'
               }}>
                 {mfaMessage.text}
@@ -1338,9 +1393,9 @@ export default function SettingsPage() {
                   gap: 6,
                   padding: '4px 10px',
                   borderRadius: 4,
-                  background: 'rgba(40, 167, 69, 0.15)',
-                  color: '#48d374',
-                  border: '1px solid rgba(40, 167, 69, 0.4)',
+                  background: 'var(--green-dim)',
+                  color: 'var(--green)',
+                  border: '1px solid color-mix(in srgb, var(--green) 40%, transparent)',
                   fontSize: 12,
                   fontFamily: 'var(--font-mono)',
                   letterSpacing: '0.08em',
@@ -1352,11 +1407,12 @@ export default function SettingsPage() {
                   Your account is secured. An authenticator code is required when signing in.
                 </p>
                 <button
+                  type="button"
                   style={{
                     minHeight: 44,
                     padding: '0 16px',
                     borderRadius: 6,
-                    border: '1px solid rgba(220, 53, 69, 0.4)',
+                    border: '1px solid color-mix(in srgb, var(--red) 40%, transparent)',
                     color: 'var(--red)',
                     background: 'transparent',
                     fontSize: 13,
@@ -1401,6 +1457,7 @@ export default function SettingsPage() {
                     onChange={(e) => setVerifyCode(e.target.value)}
                   />
                   <button
+                    type="button"
                     className="bg-gold-accent text-background font-working-title text-sm px-6 rounded disabled:opacity-50"
                     style={{minHeight: 44, cursor: 'pointer', borderRadius: 6}}
                     onClick={verify2FA}
@@ -1410,7 +1467,9 @@ export default function SettingsPage() {
                   </button>
                 </div>
                 <button
+                  type="button"
                   style={{
+                    minHeight: 44,
                     background: 'none',
                     border: 'none',
                     color: 'var(--text-muted)',
@@ -1418,7 +1477,7 @@ export default function SettingsPage() {
                     textDecoration: 'underline',
                     marginTop: 14,
                     cursor: 'pointer',
-                    padding: 0
+                    padding: '0 4px'
                   }}
                   onClick={() => {
                     setIsEnrolling2FA(false);
@@ -1434,13 +1493,14 @@ export default function SettingsPage() {
                   Add extra defense against unauthorized logins. You will use an authenticator app when signing in.
                 </p>
                 <button
+                  type="button"
                   style={{
                     minHeight: 44,
                     padding: '0 18px',
                     borderRadius: 6,
                     border: '1px solid var(--accent)',
                     color: 'var(--accent-bright)',
-                    background: 'rgba(var(--accent-rgb), 0.08)',
+                    background: 'var(--accent-dim)',
                     fontFamily: 'var(--font-mono)',
                     fontSize: 12,
                     fontWeight: 700,
@@ -1468,6 +1528,7 @@ export default function SettingsPage() {
         </section>
 
         <button
+          type="button"
           className={styles.signOutButton}
           onClick={handleSignOut}
         >

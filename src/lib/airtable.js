@@ -913,6 +913,50 @@ export async function updateProperty(apiKey, baseId, slug, data = {}, unitsOverr
   return receipt;
 }
 
+export async function fetchPropertyRecordById(apiKey, baseId, recordId) {
+  if (!/^rec[A-Za-z0-9]+$/.test(String(recordId || ""))) {
+    throw new Error("Invalid Airtable record ID");
+  }
+  const url = `${BASE_URL}/${baseId}/PROPERTIES_CMS/${encodeURIComponent(recordId)}`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${apiKey}` },
+    cache: "no-store",
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    throw new Error(`Airtable record lookup failed: ${res.status}`);
+  }
+  const record = await res.json();
+  if (record?.id !== recordId) {
+    throw new Error("Airtable record lookup returned mismatched record ID");
+  }
+  return record;
+}
+
+export async function findPropertyRecordsByTitleOrSlug(apiKey, baseId, { title = "", slug = "" } = {}) {
+  const parts = [];
+  const trimmedSlug = String(slug || "").trim();
+  const normalizedTitle = String(title || "").trim().toLowerCase();
+  if (trimmedSlug) {
+    parts.push(`{Slug}='${escapeAirtableFormulaValue(trimmedSlug)}'`);
+  }
+  if (normalizedTitle) {
+    parts.push(`LOWER(TRIM({Title}))='${escapeAirtableFormulaValue(normalizedTitle)}'`);
+  }
+  if (parts.length === 0) return [];
+  const formula = parts.length === 1 ? parts[0] : `OR(${parts.join(",")})`;
+  const url = `${BASE_URL}/${baseId}/PROPERTIES_CMS?filterByFormula=${encodeURIComponent(formula)}&maxRecords=2`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${apiKey}` },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Airtable listing lookup failed: ${res.status}`);
+  }
+  const data = await res.json();
+  return Array.isArray(data?.records) ? data.records : [];
+}
+
 export async function unpublishBoundProperty(apiKey, baseId, { slug, recordId }) {
   const record = await updateProperty(apiKey, baseId, slug, {
     approved_for_scoutit: false,

@@ -75,10 +75,11 @@ describe("A-146 — motion honors Lite everywhere", () => {
     expect(gates).toBeGreaterThanOrEqual(3);
   });
 
-  it("the comparison modal defers to the OS setting and Lite", () => {
+  it("the comparison dialog opens without animation", () => {
     const src = read("src/components/property/ComparisonMatrix.js");
-    expect(src).toContain("MotionConfig");
-    expect(src).toContain('isLiteMode() ? "always" : "user"');
+    const css = read("src/components/property/ComparisonMatrix.module.css");
+    expect(src).not.toContain("framer-motion");
+    expect(css).not.toMatch(/\b(?:animation|transition)(?:-[\w-]+)?\s*:/);
   });
 
   it("the guide scrolls use the shared helper, not a lite-only ternary", () => {

@@ -139,7 +139,6 @@ test.describe("A-083 first-visit presentation choice", () => {
   });
 
   test("cookie consent is resolved before the presentation choice", async ({ page }) => {
-    test.skip(!process.env.NEXT_PUBLIC_GA_ID, "Requires the CI test GA ID baked into the build");
     const analyticsRequests = [];
     await page.context().route(/^https:\/\/(?:[\w-]+\.)*(?:googletagmanager\.com|google-analytics\.com)\//i, (route) => {
       analyticsRequests.push(route.request().url());
@@ -170,7 +169,7 @@ test.describe("A-083 first-visit presentation choice", () => {
       const dialog = page.getByRole("dialog", { name: "Cookie settings" });
       await trigger.focus();
       await page.keyboard.press("Enter");
-      await expect(dialog.getByText(/Google Analytics is off/)).toBeVisible();
+      await expect(dialog.getByText(/Optional analytics .* are off/)).toBeVisible();
       await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
       await dialog.getByRole("button", { name: "Allow Analytics" }).click();
       await page.waitForFunction(() => window.scoutitSyntheticTagLoaded === true);
@@ -180,7 +179,7 @@ test.describe("A-083 first-visit presentation choice", () => {
       await otherTab.goto(page.url());
       await otherTab.waitForFunction(() => window.scoutitSyntheticTagLoaded === true);
       await trigger.click();
-      await expect(dialog.getByText(/Google Analytics is on/)).toBeVisible();
+      await expect(dialog.getByText(/Optional analytics .* are on/)).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
       await expect(trigger).toBeFocused();
@@ -200,7 +199,7 @@ test.describe("A-083 first-visit presentation choice", () => {
       await page.waitForFunction((id) => window[`ga-disable-${id}`] === true, gaId);
       expect(await page.evaluate(() => window.scoutitSyntheticTagLoaded)).toBeUndefined();
       await trigger.click();
-      await expect(dialog.getByText(/Google Analytics is off/)).toBeVisible();
+      await expect(dialog.getByText(/Optional analytics .* are off/)).toBeVisible();
       await expect(dialog).toBeInViewport();
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect(dialog).toBeHidden();

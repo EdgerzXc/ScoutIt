@@ -34,7 +34,7 @@ export default function SpatialComparisonMatrix({
           </span>
         </div>
 
-        <span className="font-mono text-[12px] text-text-secondary bg-black/40 border border-surface-variant px-2.5 py-1 rounded shrink-0">
+        <span className="font-mono text-[12px] text-text-secondary bg-surface border border-surface-variant px-2.5 py-1 rounded shrink-0">
           COMPARING <strong className="text-gold-accent">{items.length}</strong> ASSETS
         </span>
       </div>
@@ -51,7 +51,7 @@ export default function SpatialComparisonMatrix({
               className={`p-4 rounded-lg border flex flex-col justify-between ${
                 isSubject
                   ? "bg-gold-accent/10 border-gold-accent shadow-[0_0_15px_rgba(var(--accent-rgb),0.06)]"
-                  : "bg-black/35 border-surface-variant"
+                  : "bg-surface border-surface-variant"
               }`}
             >
               <div>

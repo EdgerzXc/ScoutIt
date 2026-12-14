@@ -26,10 +26,11 @@ function getArticleType(art) {
   if (type.includes("briefing") || slug.includes("briefing")) return "Briefing";
   return "Analysis";
 }
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { useModalDialog } from "@/components/ui/useModalDialog";
 import { getArticles } from "@/data/mock/mockArticles";
-import { loadPublicCatalog } from "../../lib/cms/publicCatalog";
+import { formatCatalogErrorMessage, loadPublicCatalog } from "../../lib/cms/publicCatalog";
 
 
 export default function IntelPage() {
@@ -45,7 +46,12 @@ export default function IntelPage() {
   const [articles, setArticles] = useState(getArticles());
   const [propertiesList, setPropertiesList] = useState([]);
   const [cmsUnavailable, setCmsUnavailable] = useState(false);
+  const [cmsUnavailableMessage, setCmsUnavailableMessage] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
   const [sidePanelArticle, setSidePanelArticle] = useState(null);
+  const sidePanelRef = useRef(null);
+  const closeSidePanel = useCallback(() => setSidePanelArticle(null), []);
+  useModalDialog(sidePanelRef, { active: Boolean(sidePanelArticle), onClose: closeSidePanel });
 
   const handleArticleClick = (art) => {
     if (typeof window !== "undefined" && window.innerWidth <= 768) {
@@ -77,6 +83,7 @@ export default function IntelPage() {
         const data = await loadPublicCatalog();
         if (!alive) return;
         setCmsUnavailable(false);
+        setCmsUnavailableMessage("");
 
         // 1. Setup properties for asset back-linking
         const airtableProperties = data.properties || [];
@@ -111,6 +118,10 @@ export default function IntelPage() {
               slug: item.slug || item.id,
               title: item.title,
               category,
+              city: item.city || "",
+              lat: item.lat ?? item.latitude ?? null,
+              lng: item.lng ?? item.longitude ?? null,
+              intelType: item.intelType || item.type || "",
               // A-106: absent renders absent.
               date: item.date || "",
               excerpt: item.excerpt || "",
@@ -125,17 +136,18 @@ export default function IntelPage() {
         // Navigating away aborts the fetch — only report while still mounted.
         if (alive) {
           setCmsUnavailable(true);
+          setCmsUnavailableMessage(formatCatalogErrorMessage(err));
           console.error("Intel page CMS load error:", err);
         }
       }
     }
     loadCMSData();
     return () => { alive = false; };
-  }, []);
+  }, [retryCount]);
 
   // Auto-next timer for featured briefing hero card (7 seconds)
   useEffect(() => {
-    if (isPaused || filter !== "All") return;
+    if (isPaused || filter !== "All Dispatches") return;
     const timer = setInterval(() => {
       setFeaturedIndex(prev => prev + 1);
     }, 7000);
@@ -222,11 +234,23 @@ export default function IntelPage() {
 
         {cmsUnavailable && (
           <div
-            role="status"
-            className="mx-auto my-6 max-w-[1400px] rounded-sm px-6 py-4 text-sm"
+            role="alert"
+            className="mx-auto my-6 max-w-[1400px] rounded-sm px-6 py-4 text-sm flex flex-wrap items-center justify-between gap-3"
             style={{ border: "1px solid var(--accent-muted)", background: "var(--surface2)", color: "var(--text-primary)" }}
           >
-            Live intelligence is temporarily unavailable. Previously available and sample briefings may still appear below.
+            <span>
+              {cmsUnavailableMessage || "Live intelligence is temporarily unavailable. Previously available and sample briefings may still appear below."}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setCmsUnavailableMessage("");
+                setRetryCount((c) => c + 1);
+              }}
+              className="min-h-11 px-4 py-2 rounded-full border border-gold-accent text-gold-accent hover:bg-gold-accent hover:text-background font-mono text-xs uppercase tracking-wider transition"
+            >
+              Retry
+            </button>
           </div>
         )}
 
@@ -345,6 +369,7 @@ export default function IntelPage() {
                 <strong className="text-text-primary uppercase font-bold">{selectedCity}</strong>
               </span>
               <button
+                type="button"
                 onClick={() => setSelectedCity(null)}
                 className="min-h-11 hover:bg-gold-accent/20 text-[12px] uppercase cursor-pointer border border-gold-accent/40 px-3 py-1 rounded-xs transition-colors"
               >
@@ -373,15 +398,19 @@ export default function IntelPage() {
                   <span className="text-text-secondary">{String(currentFeaturedIndex + 1).padStart(2, '0')} / {String(totalFeatured).padStart(2, '0')}</span>
                   <div className="flex gap-1">
                     <button
+                      type="button"
                       onClick={(e) => { e.preventDefault(); e.stopPropagation(); setFeaturedIndex((prev) => (prev > 0 ? prev - 1 : totalFeatured - 1)); }}
-                      className="px-2.5 py-1 border border-surface-variant hover:border-gold-accent text-text-secondary hover:text-gold-accent rounded-xs text-xs transition-colors bg-surface-alt/90 cursor-pointer"
+                      className="min-h-11 min-w-11 inline-flex items-center justify-center px-2.5 py-1 border border-surface-variant hover:border-gold-accent text-text-secondary hover:text-gold-accent rounded-xs text-xs transition-colors bg-surface-alt/90 cursor-pointer"
+                      aria-label="Previous briefing"
                       title="Previous briefing"
                     >
                       ‹
                     </button>
                     <button
+                      type="button"
                       onClick={(e) => { e.preventDefault(); e.stopPropagation(); setFeaturedIndex((prev) => prev + 1); }}
-                      className="px-2.5 py-1 border border-surface-variant hover:border-gold-accent text-text-secondary hover:text-gold-accent rounded-xs text-xs transition-colors bg-surface-alt/90 cursor-pointer"
+                      className="min-h-11 min-w-11 inline-flex items-center justify-center px-2.5 py-1 border border-surface-variant hover:border-gold-accent text-text-secondary hover:text-gold-accent rounded-xs text-xs transition-colors bg-surface-alt/90 cursor-pointer"
+                      aria-label="Next briefing"
                       title="Next briefing"
                     >
                       ›
@@ -394,7 +423,7 @@ export default function IntelPage() {
                 <div className="featured-image-wrapper">
                   {featuredArticle.image ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
-                    <img src={featuredArticle.image} alt={featuredArticle.title || "Featured market briefing"} className="featured-image-new transition-transform duration-700 hover:scale-105" />
+                    <img src={featuredArticle.image} alt={featuredArticle.title || "Featured market briefing"} className="featured-image-new transition-transform duration-700 hover:scale-105" width={800} height={500} decoding="async" fetchPriority="high" />
                   ) : (
                     <ImagePlaceholder className="featured-image-new" label={featuredArticle.title} minimal />
                   )}
@@ -465,8 +494,9 @@ export default function IntelPage() {
             {categories.map(cat => (
               <button
                 key={cat}
+                type="button"
                 onClick={() => setFilter(cat)}
-                className={`filter-btn font-mono text-xs tracking-[0.1em] uppercase px-4 py-2 border rounded-sm transition-colors active:scale-[0.98] ${filter === cat ? "bg-gold-accent text-background border-gold-accent shadow-[0_0_15px_rgba(var(--accent-rgb),0.3)]" : "bg-transparent text-text-secondary border-surface-variant hover:border-gold-accent hover:text-gold-accent"}`}
+                className={`filter-btn min-h-11 font-mono text-xs tracking-[0.1em] uppercase px-4 py-2 border rounded-sm transition-colors active:scale-[0.98] ${filter === cat ? "bg-gold-accent text-background border-gold-accent shadow-[0_0_15px_rgba(var(--accent-rgb),0.3)]" : "bg-transparent text-text-secondary border-surface-variant hover:border-gold-accent hover:text-gold-accent"}`}
               >
                 {cat}
               </button>
@@ -481,14 +511,24 @@ export default function IntelPage() {
               remainingArticles.map((art) => (
                 <HoverCard
                   key={art.slug}
-                  className="article-card flex flex-col h-full bg-surface-alt border border-surface-variant rounded-md overflow-hidden"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Read ${art.title}`}
+                  className="article-card flex flex-col h-full bg-surface-alt border border-surface-variant rounded-md overflow-hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-bright focus-visible:outline-offset-2"
                   onClick={() => handleArticleClick(art)}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent?.isComposing || e.isComposing) return;
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleArticleClick(art);
+                    }
+                  }}
                   style={{ cursor: "pointer" }}
                 >
                   <div className="article-image-container">
                     {art.image ? (
                       /* eslint-disable-next-line @next/next/no-img-element */
-                      <img src={art.image} alt={art.title || "Market briefing cover"} className="article-image" loading="lazy" />
+                      <img src={art.image} alt={art.title || "Market briefing cover"} className="article-image" width={480} height={300} loading="lazy" decoding="async" />
                     ) : (
                       <ImagePlaceholder className="article-image" label={art.title} />
                     )}
@@ -545,11 +585,18 @@ export default function IntelPage() {
 
       {/* Intel Side Panel */}
       {sidePanelArticle && (
-        <div className="side-panel-overlay" onClick={() => setSidePanelArticle(null)}>
-          <div className="side-panel" onClick={(e) => e.stopPropagation()}>
-            <button className="side-panel-close" aria-label="Close" onClick={() => setSidePanelArticle(null)}>✕</button>
+        <div className="side-panel-overlay" onClick={closeSidePanel}>
+          <div
+            ref={sidePanelRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="intel-side-panel-title"
+            className="side-panel"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button type="button" className="side-panel-close" aria-label="Close briefing preview" onClick={closeSidePanel}>✕</button>
             {sidePanelArticle.image && (
-              <div className="side-panel-image" role="img" aria-label={sidePanelArticle.title || "Market briefing cover"} style={{ backgroundImage: `url(${sidePanelArticle.image})` }}></div>
+              <div className="side-panel-image" role="img" aria-label={sidePanelArticle.title || "Market briefing cover"} style={{ backgroundImage: `url("${sidePanelArticle.image}")` }}></div>
             )}
             <div className="side-panel-body">
               {sidePanelArticle.isSample ? <SampleIntelDisclosure /> : null}
@@ -565,9 +612,9 @@ export default function IntelPage() {
                   <p>A projection based on available data, not a verified fact.</p>
                 </div>
               )}
-              <h2 className="side-panel-title">{sidePanelArticle.title}</h2>
+              <h2 id="intel-side-panel-title" className="side-panel-title">{sidePanelArticle.title}</h2>
               <p className="side-panel-excerpt">{sidePanelArticle.excerpt}</p>
-              <Link href={`/intel/${sidePanelArticle.slug}`} className="side-panel-cta">
+              <Link href={`/intel/${sidePanelArticle.slug}`} className="side-panel-cta inline-flex min-h-11 items-center">
                 Open Full Article →
               </Link>
             </div>
@@ -1472,14 +1519,14 @@ export default function IntelPage() {
 
         .side-panel-close {
           position: absolute;
-          top: 20px;
-          right: 20px;
+          top: 16px;
+          right: 16px;
           background: transparent;
           border: 1px solid var(--border-solid);
           color: var(--text-muted);
           font-size: 14px;
-          width: 32px;
-          height: 32px;
+          width: 44px;
+          height: 44px;
           display: flex;
           align-items: center;
           justify-content: center;

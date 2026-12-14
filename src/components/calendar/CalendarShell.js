@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useDashboard } from "@/context/DashboardContext";
+import { getHeldRoles } from "@/lib/dashboardModes";
 import { crmFetch } from "@/lib/crmClient";
 import {
   fetchCalendarEvents,
@@ -11,6 +12,7 @@ import {
 } from "@/lib/calendar/calendarClient";
 import {
   startOfWeek,
+  eventsInRange,
   startOfMonth,
   startOfDay,
   addDays,
@@ -74,6 +76,12 @@ function normalizeViewing(appt) {
 export default function CalendarShell() {
   const { addToast, currentUser } = useDashboard();
   const userId = currentUser?.id;
+  const heldRoles = getHeldRoles(currentUser);
+  const canHostViewings = heldRoles.some((role) =>
+    ["owner", "broker", "salesperson", "operator", "admin", "staff"].includes(
+      String(role || "").trim().toLowerCase()
+    )
+  );
 
   // Deterministic first render (month / today) so SSR and hydration agree; the
   // URL is read once after mount below, avoiding a hydration mismatch and the
@@ -99,12 +107,16 @@ export default function CalendarShell() {
   const [events, setEvents] = useState([]); // free-form calendar_events
   const [viewings, setViewings] = useState([]); // read-only appointments
   const [loading, setLoading] = useState(true);
+  const range = useMemo(() => getRange(view, viewDate), [view, viewDate]);
+  const [settledRange, setSettledRange] = useState(null);
   const loadGeneration = useRef(0);
   // A failed fetch used to be indistinguishable from an empty week: both
   // rendered a blank grid. The banner keeps whatever did load visible.
   const [loadError, setLoadError] = useState("");
+  const [noticeDismissed, setNoticeDismissed] = useState(false);
 
   const [editorSeed, setEditorSeed] = useState(null); // null=closed
+  const closeEditor = useCallback(() => setEditorSeed(null), []);
   const [detailViewing, setDetailViewing] = useState(null);
   const [saving, setSaving] = useState(false);
   const [respondingId, setRespondingId] = useState(null);
@@ -134,7 +146,7 @@ export default function CalendarShell() {
     }
 
     setLoading(true);
-    const { from, to } = getRange(view, viewDate);
+    const { from, to } = range;
 
     let [eventsRes, viewingsRes] = await Promise.allSettled([
       fetchCalendarEvents({ from: from.toISOString(), to: to.toISOString(), userId }),
@@ -167,20 +179,20 @@ export default function CalendarShell() {
       setViewings(appts.map(normalizeViewing));
     }
 
-    const isNonFatalAuthOrPerm = (reason) =>
-      /401|403|unauthorized|forbidden|canceled|abort|rate limit/i.test(reason?.message || "");
     const failed = [
-      eventsRes.status === "rejected" && !isNonFatalAuthOrPerm(eventsRes.reason) ? "your events" : null,
+      eventsRes.status === "rejected" ? "your events" : null,
       viewingsRes.status === "rejected" ? "your viewings" : null,
     ].filter(Boolean);
     if (failed.length) {
       console.warn("Calendar load notice:", eventsRes.reason || viewingsRes.reason);
       setLoadError(`Couldn't load ${failed.join(" or ")}. This calendar may be incomplete.`);
+      setNoticeDismissed(false);
     } else {
       setLoadError("");
     }
+    setSettledRange(range);
     setLoading(false);
-  }, [view, viewDate, userId]);
+  }, [range, userId]);
 
   useEffect(() => {
     loadData();
@@ -194,16 +206,13 @@ export default function CalendarShell() {
   }, [loadData]);
 
   // Merge + clamp to the active window so agenda/week don't show stray items.
-  const visibleEvents = useMemo(() => {
-    const { from, to } = getRange(view, viewDate);
-    const fromMs = from.getTime();
-    const toMs = to.getTime();
-    return [...events, ...viewings].filter((e) => {
-      const s = new Date(e.startsAt).getTime();
-      const en = new Date(e.endsAt || e.startsAt).getTime();
-      return s < toMs && en >= fromMs;
-    });
-  }, [events, viewings, view, viewDate]);
+  const visibleEvents = useMemo(
+    () => eventsInRange([...events, ...viewings], range.from, range.to),
+    [events, viewings, range]
+  );
+
+  const waitingForRange = loading || settledRange !== range;
+  const emptyAgenda = view === "agenda" && visibleEvents.length === 0;
 
   // ── Navigation ─────────────────────────────────────────────────────────────
   const step = view === "week" ? (n) => addDays(viewDate, n * 7) : (n) => addMonths(viewDate, n);
@@ -286,6 +295,7 @@ export default function CalendarShell() {
       setViewings((prev) => prev.map((v) => (v.id === id && v.updatedAt === updatedAt ? { ...v, ...changes } : v)));
       setDetailViewing((prev) => (prev?.id === id && prev.updatedAt === updatedAt ? { ...prev, ...changes } : prev));
       addToast?.(status === "confirmed" ? "Viewing confirmed" : "Viewing declined", status === "confirmed" ? "✅" : "🚫");
+      window.dispatchEvent(new Event("calendar:refresh"));
     } catch (err) {
       if (err.status === 409) {
         setDetailViewing((prev) => (prev?.id === id ? null : prev));
@@ -311,44 +321,45 @@ export default function CalendarShell() {
         onNewEvent={handleNewEvent}
       />
 
-      {loadError && (
+      {loadError && (!noticeDismissed || emptyAgenda) && (
         <div
           role="alert"
-          className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-gold-accent/35 bg-surface/90 px-4 py-3 shadow-[0_4px_16px_rgba(0,0,0,0.4)] backdrop-blur-md"
+          className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold-accent/35 bg-surface/90 px-4 py-3 shadow-[0_4px_16px_rgba(0,0,0,0.4)] backdrop-blur-md"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-2 h-2 rounded-full bg-gold-accent shrink-0 animate-pulse" />
-            <p className="font-mono text-[12px] uppercase tracking-wider text-text-secondary truncate">{loadError}</p>
+            <p className="font-mono text-[12px] uppercase tracking-wider text-text-secondary break-words">{loadError}</p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={loadData}
-              className="shrink-0 rounded-lg border border-gold-accent/40 bg-gold-accent/10 px-3 py-1 font-mono text-[12px] font-semibold uppercase tracking-wider text-gold-accent transition-all hover:bg-gold-accent hover:text-background"
+              className="min-h-11 shrink-0 rounded-lg border border-gold-accent/40 bg-gold-accent/10 px-4 py-2 font-mono text-[12px] font-semibold uppercase tracking-wider text-gold-accent transition-all hover:bg-gold-accent hover:text-background"
             >
               Retry
             </button>
-            <button
+            {!emptyAgenda && <button
               type="button"
-              onClick={() => setLoadError("")}
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-variant transition"
+              onClick={() => setNoticeDismissed(true)}
+              className="min-h-11 min-w-11 rounded-lg flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-variant transition"
               aria-label="Dismiss notice"
             >
               ✕
-            </button>
+            </button>}
           </div>
         </div>
       )}
 
       {/* Calendar surface */}
       <div className="flex-1 min-h-0 bg-surface border border-surface-variant rounded-lg overflow-hidden relative cal-lens">
-        {loading && (
-          <div className="absolute top-2 right-3 text-[12px] uppercase tracking-wider font-mono text-text-muted animate-pulse z-30">
+        {waitingForRange && (
+          <div role="status" className="absolute top-2 right-3 text-[12px] uppercase tracking-wider font-mono text-text-muted animate-pulse z-30">
             Loading…
           </div>
         )}
         {view === "month" && (
           <MonthView
+            key={toDateInputValue(viewDate)}
             viewDate={viewDate}
             events={visibleEvents}
             onSelectEvent={handleSelectEvent}
@@ -357,13 +368,14 @@ export default function CalendarShell() {
         )}
         {view === "week" && (
           <WeekView
+            key={toDateInputValue(viewDate)}
             viewDate={viewDate}
             events={visibleEvents}
             onSelectEvent={handleSelectEvent}
             onSelectSlot={handleSelectSlot}
           />
         )}
-        {view === "agenda" && (
+        {view === "agenda" && (!emptyAgenda || (!waitingForRange && !loadError)) && (
           <AgendaView
             events={visibleEvents}
             onSelectEvent={handleSelectEvent}
@@ -378,15 +390,17 @@ export default function CalendarShell() {
         <ConnectCalendarPanel userId={userId} addToast={addToast} />
       </div>
 
-      <section id="calendar-availability" tabIndex={-1} aria-label="Host availability" className="mt-6 scroll-mt-24">
-        <AvailabilityPanel userId={userId} addToast={addToast} />
-      </section>
+      {canHostViewings && (
+        <section id="calendar-availability" tabIndex={-1} aria-label="Host availability" className="mt-6 scroll-mt-24">
+          <AvailabilityPanel userId={userId} addToast={addToast} />
+        </section>
+      )}
 
       <EventEditorModal
         seed={editorSeed}
         onSave={handleSave}
         onDelete={handleDelete}
-        onClose={() => setEditorSeed(null)}
+        onClose={closeEditor}
         saving={saving}
       />
       <ViewingDetailModal

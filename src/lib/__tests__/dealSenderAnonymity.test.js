@@ -82,8 +82,13 @@ describe("A-148 — UI wiring pins (TEXT: component render tests do not exist he
       const source = await read(modal);
       expect(source, `${modal} offers anonymity`).toContain("Send anonymously");
       expect(source, `${modal} posts the flag`).toContain("anonymous: sendAnonymously === true");
-      expect(source, `${modal} defaults toward concealment`).toContain("setSendAnonymously(data.settings.isProfilePublic !== true)");
+      expect(source, `${modal} uses the shared privacy default`).toContain("useInquiryPrivacy(");
+      expect(source).toContain("setChoice(e.target.checked)");
     }
+    const privacy = await read("src/components/property/useInquiryPrivacy.js");
+    expect(privacy).toContain("const [profileAnonymous, setProfileAnonymous] = useState(true)");
+    expect(privacy).toContain("setProfileAnonymous(data?.settings?.isProfilePublic !== true)");
+    expect(privacy).toContain("choice ?? profileAnonymous");
   });
 
   it("the waiting card renders the owner's word for flagged sends", async () => {

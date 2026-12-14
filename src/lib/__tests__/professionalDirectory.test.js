@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   PROFESSIONAL_CATEGORIES,
   activitySignal,
+  advisorDirectoryDescription,
   directoryFacets,
   filterAndSortProfessionals,
   normalizeAirtableBroker,
@@ -15,6 +16,24 @@ describe("professional directory truth contract", () => {
     expect(record.accomplishments).toEqual([]);
     expect(record.availability).toBeNull();
     expect(record.activity).toBeNull();
+  });
+
+  it("discloses example-only and mixed advisor rosters", () => {
+    const example = normalizeAirtableBroker({ id: "example", name: "Example", isExample: true });
+    const advisor = normalizeAirtableBroker({ id: "advisor", name: "Advisor" });
+    expect(advisorDirectoryDescription([example])).toBe("This directory contains example profiles for testing.");
+    expect(advisorDirectoryDescription([example, advisor])).toContain("Example profiles are labeled.");
+    expect(advisorDirectoryDescription([advisor])).toBe(PROFESSIONAL_CATEGORIES.broker.description);
+    expect(advisorDirectoryDescription([])).toBe(PROFESSIONAL_CATEGORIES.broker.description);
+  });
+
+  it("describes Airtable credential evidence as a prior check and omits it for examples", () => {
+    const broker = { id: "advisor", name: "Advisor", licenseVerified: true, license: "FIXTURE-PRC" };
+    expect(normalizeAirtableBroker(broker).credentials).toEqual([
+      { label: "PRC check on file", detail: "See the profile for current status", source: "ScoutIt directory record" },
+    ]);
+    expect(normalizeAirtableBroker({ ...broker, isExample: true }).credentials).toEqual([]);
+    expect(normalizeAirtableBroker({ ...broker, licenseVerified: "true" }).credentials).toEqual([]);
   });
 
   it("uses stable source identifiers for canonical routes", () => {

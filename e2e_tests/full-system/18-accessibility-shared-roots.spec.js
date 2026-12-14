@@ -39,6 +39,55 @@ test.describe("shared accessibility roots", () => {
     });
   }
 
+  for (const route of ["/", "/badges", "/descent", "/discover?type=restaurants"]) {
+    test(`${route} keeps the footer outside the main landmark and reachable`, async ({ page }) => {
+      await page.goto(route, { waitUntil: "domcontentloaded" });
+      const main = page.getByRole("main");
+      const footer = page.getByRole("contentinfo");
+      await expect(main).toHaveCount(1);
+      await expect(footer).toHaveCount(1);
+      expect(await scanRules(page, ["landmark-contentinfo-is-top-level", "landmark-no-duplicate-contentinfo"])).toEqual([]);
+
+      const skipLink = page.getByRole("link", { name: "Skip to main content" });
+      await expect(skipLink).toHaveCount(1, { timeout: 20000 });
+      await skipLink.focus();
+      await page.keyboard.press("Enter");
+      await expect(main).toBeFocused();
+
+      const privacyLink = footer.locator('a[href="/privacy"]').first();
+      await privacyLink.scrollIntoViewIfNeeded();
+      await privacyLink.focus();
+      await expect(privacyLink).toBeFocused();
+      await expect(privacyLink).toBeInViewport();
+    });
+  }
+
+  test("Intel exposes its hero title and related briefings as headings", async ({ page }) => {
+    await page.goto("/intel/meridian-park-tower-ortigas", { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("heading", { level: 1, name: /Meridian Park Tower/i })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Related Briefings" })).toBeVisible();
+    expect(await scanRules(page, ["aria-allowed-role", "heading-order"])).toEqual([]);
+  });
+
+  for (const mode of ["map", "list"]) {
+    test(`Stratosphere ${mode} exposes a logical heading sequence`, async ({ page }) => {
+      await page.goto(`/stratosphere?view=radar&mode=${mode}`, { waitUntil: "domcontentloaded" });
+      if (mode === "map") {
+        const radar = page.getByRole("region", { name: "3D Metro Manila Spatial Signal Radar" });
+        const title = radar.getByRole("heading", { name: /color signal map|map unavailable/i, level: 2 });
+        const openLegend = radar.getByRole("button", { name: "Expand 3D radar color signal map" });
+        await expect(title.or(openLegend).first()).toBeVisible({ timeout: 25000 });
+        if (await openLegend.isVisible()) await openLegend.click();
+        await expect(title).toBeVisible();
+      } else {
+        const feed = page.getByRole("region", { name: /Signal Dossiers/i });
+        await expect(feed.getByRole("heading", { level: 2, name: /Signal Dossiers/i })).toHaveCount(1, { timeout: 25000 });
+        await expect(feed.getByRole("heading", { level: 3 }).first()).toBeVisible();
+      }
+      expect(await scanRules(page, ["heading-order"])).toEqual([]);
+    });
+  }
+
   test("property map and scroll rails expose names and keyboard focus", async ({ page }) => {
     const rules = ["aria-command-name", "select-name", "scrollable-region-focusable", "link-in-text-block", "landmark-unique"];
 

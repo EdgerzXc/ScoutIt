@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { crmFetch } from "../../../lib/crmClient";
+import CrmReadError from "./CrmReadError";
 import { CheckCircle2, Circle, CircleDashed, Trash2, Plus } from "lucide-react";
 import { sanitizeError } from "@/lib/sanitizeError";
 import {
@@ -27,11 +28,12 @@ import {
 // thing on the server.
 
 /** What the circle button does next, and how it reads to a screen reader. */
-const NEXT_STATUS = { todo: "in_progress", in_progress: "done", done: "todo" };
+const NEXT_STATUS = { todo: "in_progress", in_progress: "done", done: "todo", cancelled: "todo" };
 const NEXT_STATUS_LABEL = {
   todo: "Start this task",
   in_progress: "Mark this task done",
   done: "Reopen this task",
+  cancelled: "Reopen this task",
 };
 
 const PRIORITY_STYLES = {
@@ -42,6 +44,9 @@ const PRIORITY_STYLES = {
 
 export default function TaskRail({ mockUserId, dealId = null, onSummary }) {
   const [tasks, setTasks] = useState(null); // null = loading
+  const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const readVersion = useRef(0);
   const [title, setTitle] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [priority, setPriority] = useState("normal");
@@ -50,14 +55,25 @@ export default function TaskRail({ mockUserId, dealId = null, onSummary }) {
   const [showDone, setShowDone] = useState(false);
 
   const load = useCallback(async () => {
-    if (!mockUserId && process.env.NODE_ENV === "development") return;
+    const version = ++readVersion.current;
+    if (!mockUserId && process.env.NODE_ENV === "development") {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     try {
       const data = await crmFetch("/api/crm/tasks", { mockUserId });
-      setTasks(data.tasks || []);
-    } catch (e) {
-      console.error("Failed to load tasks", e);
-      setTasks([]);
-      setError("Couldn't load your tasks.");
+      if (version !== readVersion.current) return;
+      if (!Array.isArray(data?.tasks)) throw new Error("Missing tasks");
+      setTasks(data.tasks);
+      setLoadFailed(false);
+    } catch {
+      if (version !== readVersion.current) return;
+      setLoadFailed(true);
+    } finally {
+      if (version === readVersion.current) {
+        setLoading(false);
+      }
     }
   }, [mockUserId]);
 
@@ -73,7 +89,7 @@ export default function TaskRail({ mockUserId, dealId = null, onSummary }) {
 
   const addTask = async (e) => {
     e.preventDefault();
-    if (!title.trim() || busy) return;
+    if (!title.trim() || busy || tasks === null) return;
     setBusy(true);
     setError("");
     try {
@@ -162,13 +178,18 @@ export default function TaskRail({ mockUserId, dealId = null, onSummary }) {
       <div className="flex justify-between items-center border-b border-surface-variant pb-2">
         <h3 className="font-working-title text-base text-on-surface">Tasks</h3>
         <span className="text-text-secondary font-label-caps text-[12px] tracking-widest uppercase">
-          {tasks === null ? "…" : `${open.length} open`}
+          {tasks === null ? (loadFailed ? "—" : "…") : `${open.length} open`}
         </span>
       </div>
+
+      {loadFailed && (
+        <CrmReadError message="Couldn't load your tasks." label="Retry tasks" onRetry={load} pending={loading} />
+      )}
 
       <form onSubmit={addTask} className="flex flex-col gap-3">
         <input
           type="text"
+          aria-label="Task title"
           className="w-full bg-surface-alt border border-surface-variant rounded px-3 py-2.5 text-sm text-on-surface focus:outline-none focus:border-gold-accent transition"
           placeholder={dealId ? "Add a task for this deal…" : "Add a task…"}
           value={title}
@@ -195,7 +216,7 @@ export default function TaskRail({ mockUserId, dealId = null, onSummary }) {
           </select>
           <button
             type="submit"
-            disabled={!title.trim() || busy}
+            disabled={!title.trim() || busy || tasks === null}
             aria-label="Add task"
             className="shrink-0 bg-gold-accent text-background font-working-title font-bold px-4 py-2.5 rounded hover:opacity-90 transition-opacity disabled:opacity-40 flex items-center justify-center gap-1 text-sm"
           >
@@ -204,10 +225,10 @@ export default function TaskRail({ mockUserId, dealId = null, onSummary }) {
         </div>
       </form>
 
-      {error && <p className="text-error text-xs">{error}</p>}
+      {error && <p role="alert" className="text-error text-xs">{error}</p>}
 
       <div className="flex flex-col gap-1">
-        {tasks === null && <p className="text-text-muted text-sm py-4 text-center animate-pulse">Loading tasks…</p>}
+        {!loadFailed && tasks === null && <p role="status" className="text-text-muted text-sm py-4 text-center animate-pulse">Loading tasks…</p>}
         {tasks !== null && open.length === 0 && (
           <p className="text-text-secondary text-sm py-4 text-center">Nothing on your list. Add a follow-up above.</p>
         )}
@@ -220,6 +241,7 @@ export default function TaskRail({ mockUserId, dealId = null, onSummary }) {
               className={`group flex items-start gap-3 py-2.5 px-2 rounded transition hover:bg-surface-alt/60 ${overdue ? "border-l-2 border-error pl-3" : ""}`}
             >
               <button
+                type="button"
                 onClick={() => advanceTask(task)}
                 aria-label={NEXT_STATUS_LABEL[task.status] || "Advance this task"}
                 className={`transition shrink-0 flex min-h-11 min-w-11 items-center justify-center -m-2 ${inProgress ? "text-gold-accent" : "text-text-muted hover:text-gold-accent"}`}
@@ -252,6 +274,7 @@ export default function TaskRail({ mockUserId, dealId = null, onSummary }) {
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => deleteTask(task)}
                 aria-label="Delete task"
                 className="opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus:opacity-100 focus:opacity-100 text-text-muted hover:text-error transition shrink-0 min-h-11 min-w-11 flex items-center justify-center -m-1"
@@ -266,6 +289,7 @@ export default function TaskRail({ mockUserId, dealId = null, onSummary }) {
       {closed.length > 0 && (
         <div className="border-t border-surface-variant pt-2">
           <button
+            type="button"
             onClick={() => setShowDone((v) => !v)}
             className="min-h-11 inline-flex items-center text-[12px] font-label-caps tracking-widest uppercase text-text-secondary hover:text-on-surface transition"
           >
@@ -276,6 +300,7 @@ export default function TaskRail({ mockUserId, dealId = null, onSummary }) {
               {closed.map((task) => (
                 <div key={task.id} className="group flex items-start gap-3 py-2 px-2 rounded opacity-60">
                   <button
+                    type="button"
                     onClick={() => advanceTask(task)}
                     aria-label={NEXT_STATUS_LABEL[task.status] || "Reopen this task"}
                     className="text-success shrink-0 flex min-h-11 min-w-11 items-center justify-center -m-2"
@@ -291,9 +316,10 @@ export default function TaskRail({ mockUserId, dealId = null, onSummary }) {
                     )}
                   </div>
                   <button
+                    type="button"
                     onClick={() => deleteTask(task)}
                     aria-label="Delete task"
-                    className="opacity-100 md:opacity-0 md:group-hover:opacity-100 text-text-muted hover:text-error transition shrink-0 min-h-11 min-w-11 flex items-center justify-center -m-1"
+                    className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 text-text-muted hover:text-error transition shrink-0 min-h-11 min-w-11 flex items-center justify-center -m-1"
                   >
                     <Trash2 size={14} />
                   </button>

@@ -22,7 +22,7 @@ async function loadInitialDiscoverData() {
     return {
       properties: (bundle?.properties || []).map((p) => stripPremiumFields(p, "starry")),
       intel: bundle?.intel || [],
-      unavailable: bundle?.source === "empty_fallback_on_error",
+      unavailable: String(bundle?.source || "").startsWith("empty_fallback"),
     };
   } catch (err) {
     console.error("[/discover] server CMS load failed:", err?.message);
@@ -49,8 +49,8 @@ export default async function DiscoverPage() {
                   ))}
                 </nav>
               </aside>
-              <main className="engineContainer">
-                <div className="engineFrame">
+              <div className="engineContainer">
+                <main className="engineFrame">
                   <div className="discoverTopBar">
                     <div className="discoverTitleBlock">
                       <span className="discoverKicker">Discovery</span>
@@ -62,9 +62,9 @@ export default async function DiscoverPage() {
                       INITIALIZING DISCOVERY ENGINE…
                     </span>
                   </div>
-                </div>
+                </main>
                 <Footer />
-              </main>
+              </div>
             </div>
           </div>
         }

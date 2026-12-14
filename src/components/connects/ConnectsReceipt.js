@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { motion } from "framer-motion";
+import { useEffect, useRef } from "react";
+import { Handshake } from "lucide-react";
+import { dealThreadHref } from "@/lib/deals/dealThreadLink";
+import entrance from "@/components/ui/OverlayEntrance.module.css";
 
 // ─────────────────────────────────────────────────────────────────────────
 // CONNECTS RECEIPT  (NEW_IDEAS.md §38.2, built §40.13)
@@ -23,40 +26,28 @@ import { motion } from "framer-motion";
 // and a wrong receipt is worse than no receipt.
 // ─────────────────────────────────────────────────────────────────────────
 
-const pulseTransition = { duration: 0.3, ease: [0.16, 1, 0.3, 1] };
-
 export default function ConnectsReceipt({ receipt, propertyTitle, recipientLabel, onDismiss }) {
+  const heading = useRef(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, [receipt]);
   if (!receipt) return null;
 
   const spent = Number.isFinite(receipt.connects_spent) ? receipt.connects_spent : null;
   const remaining = Number.isFinite(receipt.connects_remaining) ? receipt.connects_remaining : null;
 
   return (
-    <motion.div
-      className="text-center py-6 flex flex-col items-center gap-1"
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={pulseTransition}
-    >
-      {/* The gold pulse §38.2 asks for — an event, not a toast. Kept to a
-          single 300ms ring rather than a full-screen takeover: this renders
-          inside the modal the user is already looking at, and covering the
-          screen would hide the figures they came here to read. */}
+    <div className={`text-center py-6 flex flex-col items-center gap-1 ${entrance.panel}`}>
+      {/* Static receipt confirmation emblem (CSS entrance, zero perpetual loops). */}
       <div className="relative w-16 h-16 mb-3 flex items-center justify-center">
-        <motion.span
-          className="absolute inset-0 rounded-full border border-gold-accent/60"
-          initial={{ scale: 0.6, opacity: 0.9 }}
-          animate={{ scale: 1.8, opacity: 0 }}
-          transition={{ duration: 0.9, ease: "easeOut" }}
-        />
-        <div className="w-16 h-16 rounded-full bg-gold-accent/10 border border-gold-accent/40 flex items-center justify-center text-2xl">
-          🤝
+        <div className="w-16 h-16 rounded-full bg-gold-accent/10 border border-gold-accent/40 flex items-center justify-center">
+          <Handshake size={28} className="text-gold-accent" aria-hidden="true" />
         </div>
       </div>
 
-      <p className="font-mono text-[12px] tracking-[0.12em] uppercase text-gold-accent">
-        Connect sent
-      </p>
+      <h2 ref={heading} tabIndex={-1} className="font-mono text-[12px] tracking-[0.12em] uppercase text-gold-accent">
+        Request sent
+      </h2>
 
       {spent !== null && (
         <p className="font-data-tabular text-4xl text-gold-bright leading-tight mt-1">
@@ -67,8 +58,8 @@ export default function ConnectsReceipt({ receipt, propertyTitle, recipientLabel
         </p>
       )}
 
-      <div className="w-full max-w-xs mt-5 border-t border-white/10 pt-4 text-left space-y-2">
-        <ReceiptRow label="To" value={propertyTitle} />
+      <div className="w-full max-w-xs mt-5 border-t border-surface-variant pt-4 text-left space-y-2">
+        <ReceiptRow label="Property" value={propertyTitle} />
         <ReceiptRow label="Via" value={recipientLabel} />
         {/* Omitted rather than zero-filled when the server didn't send it.
             A balance of "0" that is actually "unknown" would send someone to
@@ -90,19 +81,19 @@ export default function ConnectsReceipt({ receipt, propertyTitle, recipientLabel
           stay open until answered or withdrawn. Never reintroduce a countdown
           here without a real mechanism behind it. */}
       <p className="text-xs text-text-secondary leading-relaxed max-w-xs mt-5">
-        Your request stays open until they reply — there&apos;s no deadline. You
-        can withdraw it from your inbox at any time. Connects are spent on
-        sending and aren&apos;t returned.
+        Your request stays open until they reply; there&apos;s no deadline. You
+        can withdraw it from your inbox at any time.
+        {spent > 0 && " Spent Connects aren’t returned."}
       </p>
 
       <Link
-        href="/dashboard/inbox"
+        href={dealThreadHref(receipt.dealId)}
         onClick={onDismiss}
-        className="mt-5 w-full max-w-xs py-3 rounded-lg bg-gold-accent text-background font-mono text-xs uppercase tracking-widest font-bold hover:bg-gold-bright transition-colors"
+        className="mt-5 w-full max-w-xs min-h-11 inline-flex items-center justify-center py-3 px-4 rounded-lg bg-[var(--accent-fill)] text-[var(--on-accent)] font-mono text-xs uppercase tracking-widest font-bold hover:bg-[var(--accent-fill-hover)] transition-colors"
       >
-        View pending conversation →
+        {receipt.dealId ? "View pending conversation →" : "Open Inbox →"}
       </Link>
-    </motion.div>
+    </div>
   );
 }
 
@@ -113,7 +104,7 @@ function ReceiptRow({ label, value, mono = false }) {
       <span className="font-mono text-[12px] uppercase tracking-widest text-text-muted shrink-0">
         {label}
       </span>
-      <span className={`text-sm text-white text-right ${mono ? "font-data-tabular" : ""}`}>
+      <span className={`text-sm text-on-surface text-right ${mono ? "font-data-tabular" : ""}`}>
         {value}
       </span>
     </div>

@@ -51,12 +51,12 @@ export default function BuildingSpecsCard({
         {/* Team Badges */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {developer ? (
-            <span className="font-mono text-[12px] text-text-secondary bg-black/40 border border-surface-variant px-2.5 py-1 rounded">
+            <span className="font-mono text-[12px] text-text-secondary bg-surface border border-surface-variant px-2.5 py-1 rounded">
               DEV: <strong className="text-text-primary">{developer}</strong>
             </span>
           ) : null}
           {architect ? (
-            <span className="font-mono text-[12px] text-text-secondary bg-black/40 border border-surface-variant px-2.5 py-1 rounded">
+            <span className="font-mono text-[12px] text-text-secondary bg-surface border border-surface-variant px-2.5 py-1 rounded">
               ARCH: <strong className="text-text-primary">{architect}</strong>
             </span>
           ) : null}
@@ -114,7 +114,7 @@ export default function BuildingSpecsCard({
       {/* Tab Panels */}
       {activeTab === "engineering" && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="tabpanel" aria-label="Engineering Panel">
-          <div className="p-3.5 rounded bg-black/35 border border-surface-variant">
+          <div className="p-3.5 rounded bg-surface border border-surface-variant">
             <span className="font-mono text-[12px] text-text-secondary uppercase block mb-1">
               Vertical Transportation
             </span>
@@ -126,7 +126,7 @@ export default function BuildingSpecsCard({
             </span>
           </div>
 
-          <div className="p-3.5 rounded bg-black/35 border border-surface-variant">
+          <div className="p-3.5 rounded bg-surface border border-surface-variant">
             <span className="font-mono text-[12px] text-text-secondary uppercase block mb-1">
               Electrical Redundancy
             </span>
@@ -139,7 +139,7 @@ export default function BuildingSpecsCard({
           </div>
 
           {heightMeters ? (
-            <div className="p-3.5 rounded bg-black/35 border border-surface-variant">
+            <div className="p-3.5 rounded bg-surface border border-surface-variant">
               <span className="font-mono text-[12px] text-text-secondary uppercase block mb-1">
                 Structural Height
               </span>
@@ -153,7 +153,7 @@ export default function BuildingSpecsCard({
           ) : null}
 
           {floorCount ? (
-            <div className="p-3.5 rounded bg-black/35 border border-surface-variant">
+            <div className="p-3.5 rounded bg-surface border border-surface-variant">
               <span className="font-mono text-[12px] text-text-secondary uppercase block mb-1">
                 Storey Configuration
               </span>
@@ -170,7 +170,7 @@ export default function BuildingSpecsCard({
 
       {activeTab === "sustainability" && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="tabpanel" aria-label="Sustainability Panel">
-          <div className="p-3.5 rounded bg-black/35 border border-surface-variant">
+          <div className="p-3.5 rounded bg-surface border border-surface-variant">
             <span className="font-mono text-[12px] text-text-secondary uppercase block mb-1">
               Green Certification
             </span>
@@ -183,7 +183,7 @@ export default function BuildingSpecsCard({
             </span>
           </div>
 
-          <div className="p-3.5 rounded bg-black/35 border border-surface-variant">
+          <div className="p-3.5 rounded bg-surface border border-surface-variant">
             <span className="font-mono text-[12px] text-text-secondary uppercase block mb-1">
               Acoustic & Environmental Quality
             </span>
@@ -199,7 +199,7 @@ export default function BuildingSpecsCard({
 
       {activeTab === "dimensions" && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="tabpanel" aria-label="Dimensions Panel">
-          <div className="p-3.5 rounded bg-black/35 border border-surface-variant">
+          <div className="p-3.5 rounded bg-surface border border-surface-variant">
             <span className="font-mono text-[12px] text-text-secondary uppercase block mb-1">
               Turnover & Completion
             </span>
@@ -212,7 +212,7 @@ export default function BuildingSpecsCard({
           </div>
 
           {gfa ? (
-            <div className="p-3.5 rounded bg-black/35 border border-surface-variant">
+            <div className="p-3.5 rounded bg-surface border border-surface-variant">
               <span className="font-mono text-[12px] text-text-secondary uppercase block mb-1">
                 Gross Floor Area (GFA)
               </span>

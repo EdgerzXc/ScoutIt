@@ -1,5 +1,5 @@
 import { Geist, Geist_Mono } from "next/font/google";
-import { SpeedInsights } from "@vercel/speed-insights/next";
+import SpeedInsightsConsent from "@/components/analytics/SpeedInsightsConsent";
 import { SITE_URL } from "@/lib/siteUrl";
 import "./globals.css";
 import dynamic from "next/dynamic";
@@ -146,9 +146,9 @@ export default function RootLayout({ children }) {
         </ErrorBoundary>
         <BottomNav />
         <DynamicOverlays />
-        {/* A-151 — silent unless NEXT_PUBLIC_GA_ID is set. */}
+        {/* A-424 — shown whenever analytics consent is undecided. */}
         <CookieConsent />
-        <SpeedInsights />
+        <SpeedInsightsConsent />
       </body>
     </html>
   );

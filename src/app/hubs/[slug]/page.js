@@ -87,10 +87,14 @@ export default async function HubPage({ params }) {
     // Anonymous surface — always the starry (lowest) payload. Never derive the
     // tier from a request here; this page is statically regenerated and shared
     // by every visitor, so a subscriber's payload would be cached for all.
-    properties = selectHubProperties(
-      (bundle.properties || []).map((p) => stripPremiumFields(p, "starry")),
-      hub
-    );
+    if (bundle?.source?.includes("empty_fallback") || bundle?.source?.includes("error")) {
+      loadFailed = true;
+    } else {
+      properties = selectHubProperties(
+        (bundle.properties || []).map((p) => stripPremiumFields(p, "starry")),
+        hub
+      );
+    }
   } catch (err) {
     console.error("[HUB PAGE] Could not load properties for", hub.slug, err);
     loadFailed = true;

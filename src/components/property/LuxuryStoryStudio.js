@@ -238,7 +238,7 @@ export default function LuxuryStoryStudio({ property, shareUrl, onClose }) {
           </div>
 
           {/* Mini QR Render */}
-          <div className="w-20 h-20 mx-auto rounded border border-gold-accent/30 overflow-hidden flex items-center justify-center bg-black/60">
+          <div className="w-20 h-20 mx-auto rounded border border-gold-accent/30 overflow-hidden flex items-center justify-center bg-surface">
             {isSafeSvgMarkup(qrSvg) && (
               <div dangerouslySetInnerHTML={{ __html: qrSvg }} className="w-16 h-16" />
             )}

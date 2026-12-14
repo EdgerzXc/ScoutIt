@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { gotoAndSettle, trackErrors } from "./helpers";
 
 const directories = [
-  ["/brokers", /Verified Advisors/i],
+  ["/brokers", /Property Advisors/i],
   ["/photographers", /Space Photographers/i],
   ["/researchers", /Space Researchers/i],
   ["/event-planners", /Space & Concept Designers|Event Professionals/i],
@@ -14,7 +14,7 @@ for (const [path, heading] of directories) {
     const response = await gotoAndSettle(page, path);
     expect(response.status()).toBeLessThan(400);
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
-    await expect(page.getByText("Scanning verified directory roster…")).toHaveCount(0);
+    await expect(page.getByText("Loading profiles…")).toHaveCount(0);
     await expect(page.getByText("Profile checks")).toBeVisible();
     await expect(page.getByPlaceholder("Name, place, or specialty")).toBeVisible();
     await expect(page.getByText(/Your saves stay private|Private saves/i)).toBeVisible();
@@ -45,7 +45,8 @@ test("professional directory filters stay compact on a phone and preserve sort",
 
 test("professional cards expose stable profile and private-interest actions without nesting controls", async ({ page }) => {
   await gotoAndSettle(page, "/brokers");
-  const firstCard = page.locator("article").first();
+  const directory = page.getByRole("region", { name: "Property Advisors directory" });
+  const firstCard = directory.getByRole("article").first();
   await expect(firstCard.getByRole("link", { name: /View advisor/i })).toHaveAttribute("href", /\/brokers\//);
   await expect(firstCard.locator("a button, button a")).toHaveCount(0);
   const saveButton = firstCard.getByRole("button", { name: /Save interest/i });

@@ -82,7 +82,10 @@ describe("A-039 · heading semantics stay intact (A-024 owns the one-H1 rule)", 
     // section h2s. What must never become a heading is the panel's own label.
     expect(source).toContain('<span className="icon-badge">SCOUTIT RECORD</span>');
     expect(source).not.toMatch(/<h[1-6][^>]*>\s*SCOUTIT RECORD/i);
-    expect((source.match(/<h1[\s>]/g) || []).length).toBe(1);
+    expect(source).toContain('headingAs = "h1"');
+    expect(source).toContain('const NameTag = headingAs === "h2" ? "h2" : "h1"');
+    expect(source.match(/<(?:NameTag|h1)[\s>]/g)).toHaveLength(1);
+    expect(read("src/components/brokers/BrokerDossierEditor.js")).toContain('<BrokerDossierIdentity headingAs="h2"');
   });
 
   it("the chart still owns the visible ScoutIt Record heading", () => {

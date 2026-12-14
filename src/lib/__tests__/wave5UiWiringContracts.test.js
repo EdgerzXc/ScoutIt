@@ -82,8 +82,7 @@ describe("Wave 5 Pillar 1: End-to-End UI Wiring, In-Flight Locks, Error Surfaces
     const spatial = read("src/components/dashboard/SpatialStudioRequestModal.js");
     expect(quota).toContain("max-h-[90dvh]");
     expect(quota).not.toContain("max-h-[90vh]");
-    expect(quota).toContain("from-[var(--bg-surface)] to-[var(--bg-void)]");
-    expect(quota).toContain("rgba(var(--accent-rgb),0.35)");
+    expect(quota).toMatch(/className="[^"]*\bborder-gold-accent\/35\s+bg-surface\b[^"]*overflow-y-auto/);
     expect(spatial).toContain("max-h-[90dvh]");
     expect(spatial).not.toContain("max-h-[90vh]");
   });
@@ -99,11 +98,14 @@ describe("Wave 5 Pillar 1: End-to-End UI Wiring, In-Flight Locks, Error Surfaces
   it("9. UnitMasterPage & wishlist check !res.ok on /api/cms and render outage/retry UI", () => {
     const unit = read("src/components/property/UnitMasterPage.js");
     const wishlist = read("src/app/wishlist/page.js");
+    const publicCatalog = read("src/lib/cms/publicCatalog.js");
     expect(unit).toContain("const [loadError, setLoadError] = useState(false)");
     expect(unit).toContain("if (!res.ok)");
     expect(unit).toContain("Unable to reach the property directory.");
     expect(wishlist).toContain("const [cmsError, setCmsError] = useState(false)");
-    expect(wishlist).toContain("if (!res.ok) throw new Error");
+    expect(wishlist).toContain("loadPublicCatalog()");
+    expect(wishlist).toContain("formatCatalogErrorMessage(err)");
+    expect(publicCatalog).toContain("if (!res.ok)");
     expect(wishlist).toContain("Live listing status is temporarily unavailable");
     expect(wishlist).not.toContain("min-height: 100vh;");
     expect(wishlist).toContain("min-height: 100dvh;");

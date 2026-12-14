@@ -19,6 +19,7 @@ function resolveCardLensBadge(myRole) {
 
 function matchesLens(deal, viewingAs) {
   if (!viewingAs || viewingAs === "all") return true;
+  if (deal.isImportedContact && (viewingAs === "owner" || viewingAs === "broker")) return true;
   const r = String(deal.myRole || "owner").trim().toLowerCase();
   if (viewingAs === "owner") return r === "owner";
   if (viewingAs === "broker") return r === "broker" || r === "salesperson";
@@ -27,20 +28,28 @@ function matchesLens(deal, viewingAs) {
   return r === viewingAs;
 }
 
-export default function KanbanBoard({ deals = [], viewingAs = "owner", onStatusChange, onDealClick, appointments = [] }) {
+export default function KanbanBoard({ deals = [], viewingAs = "owner", onStatusChange, onDealClick, appointments = [], incomplete = false }) {
   const [search, setSearch] = useState("");
   const [draggingId, setDraggingId] = useState(null);
 
-  const viewingDealIds = new Set(
-    appointments
-      .filter((a) => a.deal_id && (a.status === "pending" || a.status === "confirmed"))
-      .map((a) => a.deal_id)
-  );
+  const viewingStatusByDealId = new Map();
+  for (const a of appointments) {
+    const did = a.dealId || a.deal_id;
+    if (!did || (a.status !== "pending" && a.status !== "confirmed")) continue;
+    const prev = viewingStatusByDealId.get(did);
+    if (a.status === "confirmed" || !prev) {
+      viewingStatusByDealId.set(did, a.status);
+    }
+  }
 
-  const enhancedDeals = deals.map((d) => ({
-    ...d,
-    hasViewingScheduled: Boolean(d.hasViewingScheduled || viewingDealIds.has(d.id)),
-  }));
+  const enhancedDeals = deals.map((d) => {
+    const viewingStatus = viewingStatusByDealId.get(d.id) || d.viewingStatus || null;
+    return {
+      ...d,
+      viewingStatus,
+      hasViewingScheduled: Boolean(d.hasViewingScheduled || viewingStatus),
+    };
+  });
 
   const filteredDeals = enhancedDeals.filter((deal) => {
     if (!matchesLens(deal, viewingAs)) return false;
@@ -64,7 +73,10 @@ export default function KanbanBoard({ deals = [], viewingAs = "owner", onStatusC
   }, {});
 
   const getStatusColor = (status, hasViewingScheduled) => {
-    if (hasViewingScheduled && !["accepted", "active", "closed", "declined", "withdrawn"].includes(status)) {
+    if (
+      status === "viewing_scheduled" ||
+      (hasViewingScheduled && !["accepted", "active", "closed", "declined", "withdrawn", "expired", "reported"].includes(status))
+    ) {
       return "bg-gold-accent/10 border-gold-accent/40";
     }
     if (status === "accepted" || status === "active" || status === "closed") return "bg-success/5 border-success/20";
@@ -119,7 +131,7 @@ export default function KanbanBoard({ deals = [], viewingAs = "owner", onStatusC
               onDrop={(e) => handleDrop(e, col.id)}
             >
               <div className="flex justify-between items-center mb-4 px-1">
-                <h3 className="font-label-caps text-label-caps uppercase text-text-secondary">
+                <h2 className="font-label-caps text-label-caps uppercase text-text-secondary">
                   {viewingAs === "owner"
                     ? col.ownerLabel
                     : viewingAs === "broker"
@@ -127,38 +139,50 @@ export default function KanbanBoard({ deals = [], viewingAs = "owner", onStatusC
                       : col.ownerLabel === col.brokerLabel
                         ? col.ownerLabel
                         : `${col.ownerLabel} / ${col.brokerLabel}`}
-                </h3>
-                <span className="rounded-full bg-surface-alt px-2 py-0.5 font-body text-sm font-medium text-text-muted tabular-nums">
-                  {colDeals.length}
-                </span>
+                </h2>
+                {!incomplete && (
+                  <span className="rounded-full bg-surface-alt px-2 py-0.5 font-body text-sm font-medium text-text-muted tabular-nums">
+                    {colDeals.length}
+                  </span>
+                )}
               </div>
 
               <div className="flex-1 overflow-y-auto space-y-3">
                 {colDeals.map((deal) => {
                   const collisionCount = deal.unitId ? unitInquiryCounts[deal.unitId] : 0;
-                  // A-234: an imported lead is a contact record, not a
-                  // platform conversation. It has no deal to open, no stage
-                  // to drag and no messages — so it is not draggable and not
-                  // clickable. Its details are on the card instead of hidden
-                  // behind a panel that has nothing to show.
                   const isImported = Boolean(deal.isImportedContact);
+                  const stageLabelForCol = (c) =>
+                    viewingAs === "owner"
+                      ? c.ownerLabel
+                      : viewingAs === "broker"
+                        ? c.brokerLabel
+                        : c.ownerLabel === c.brokerLabel
+                          ? c.ownerLabel
+                          : `${c.ownerLabel} / ${c.brokerLabel}`;
 
                   return (
                     <div
                       key={deal.id}
-                      draggable={!isImported}
-                      onDragStart={(e) => !isImported && handleDragStart(e, deal.id)}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Open deal ${deal.propertyTitle || "Untitled"} with ${deal.otherParty || "counterparty"}`}
+                      draggable
+                      onDragStart={(e) => handleDragStart(e, deal.id)}
                       onDragEnd={() => setDraggingId(null)}
-                      onClick={() => !isImported && onDealClick(deal)}
-                      title={isImported ? "Imported lead: stored as a contact record" : undefined}
-                      className={`p-4 rounded-lg border transition duration-200 ease-out
-                        ${isImported ? "cursor-default" : "cursor-grab active:cursor-grabbing"}
+                      onClick={() => onDealClick?.(deal)}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
+                        if (e.nativeEvent?.isComposing || e.isComposing) return;
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onDealClick?.(deal);
+                        }
+                      }}
+                      className={`p-4 rounded-lg border transition duration-200 ease-out cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-accent
                         ${getStatusColor(deal.status, deal.hasViewingScheduled)}
                         ${draggingId === deal.id
                           ? "opacity-40 scale-[0.98] border-gold-accent shadow-none"
-                          : isImported
-                            ? "border-surface-variant"
-                            : "hover:-translate-y-[2px] active:scale-[0.98] hover:shadow-[0_8px_24px_rgba(var(--bg-rgb),0.5),0_0_15px_rgba(var(--accent-rgb),0.12)] hover:border-gold-accent/40"}
+                          : "hover:-translate-y-[2px] active:scale-[0.98] hover:shadow-[0_8px_24px_rgba(var(--bg-rgb),0.5),0_0_15px_rgba(var(--accent-rgb),0.12)] hover:border-gold-accent/40"}
                         bg-surface/80 backdrop-blur-sm
                       `}
                     >
@@ -168,7 +192,7 @@ export default function KanbanBoard({ deals = [], viewingAs = "owner", onStatusC
                         </div>
                         {isImported ? (
                           <span className="shrink-0 px-2 py-0.5 rounded border border-surface-variant bg-surface-alt text-text-secondary text-xs font-mono font-bold uppercase tracking-wider">
-                            Imported
+                            {deal.source === "manual_entry" ? "Manual" : "Imported"}
                           </span>
                         ) : deal.open_gate_inbound && (
                           <span className="shrink-0 px-2 py-0.5 rounded border border-gold-accent/40 bg-gold-accent/10 text-gold-accent text-xs font-mono font-bold uppercase tracking-wider">
@@ -190,8 +214,6 @@ export default function KanbanBoard({ deals = [], viewingAs = "owner", onStatusC
                         </div>
                       )}
 
-                      {/* An imported lead's contact details live on the card:
-                          there is no conversation panel to open them from. */}
                       {isImported && (deal.otherPartyEmail || deal.otherPartyPhone) && (
                         <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-text-muted">
                           {deal.otherPartyEmail && (
@@ -204,15 +226,15 @@ export default function KanbanBoard({ deals = [], viewingAs = "owner", onStatusC
                       {/* Viewing Scheduled Indicator */}
                       {deal.hasViewingScheduled && (
                         <div className="mb-2 flex items-center gap-1.5 px-2 py-1 rounded bg-gold-accent/10 border border-gold-accent/30 text-xs font-mono text-gold-accent">
-                          <Calendar size={12} className="shrink-0 text-gold-accent" />
-                          <span>Viewing Appointment Confirmed</span>
+                          <Calendar size={12} className="shrink-0 text-gold-accent" aria-hidden="true" />
+                          <span>{deal.viewingStatus === "confirmed" ? "Viewing Confirmed" : "Viewing Requested"}</span>
                         </div>
                       )}
 
                       {/* Super-User Depth: Unit Collision Alert */}
                       {collisionCount > 1 && (
-                        <div className="mb-2 flex items-center gap-1.5 px-2 py-1 rounded bg-amber-950/40 border border-amber-600/40 text-xs font-mono text-amber-300">
-                          <AlertTriangle size={12} className="shrink-0 text-amber-400" />
+                        <div className="mb-2 flex items-center gap-1.5 px-2 py-1 rounded bg-gold-accent/10 border border-gold-accent/40 text-xs font-mono text-gold-accent">
+                          <AlertTriangle size={12} className="shrink-0 text-gold-accent" aria-hidden="true" />
                           <span>{collisionCount} active inquiries on this unit</span>
                         </div>
                       )}
@@ -220,6 +242,29 @@ export default function KanbanBoard({ deals = [], viewingAs = "owner", onStatusC
                       {deal.lastMessage && (
                         <div className="mt-2 truncate border-t border-surface-variant/40 pt-2 font-body text-sm italic text-text-muted">
                           &quot;{deal.lastMessage}&quot;
+                        </div>
+                      )}
+
+                      {onStatusChange && (
+                        <div
+                          className="mt-3 border-t border-surface-variant/40 pt-2.5"
+                          onClick={(e) => e.stopPropagation()}
+                          onPointerDown={(e) => e.stopPropagation()}
+                        >
+                          <select
+                            aria-label={`Move stage for ${deal.propertyTitle}`}
+                            value={columnIdForDeal(deal)}
+                            onChange={(e) => onStatusChange(deal.id, e.target.value)}
+                            onClick={(e) => e.stopPropagation()}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            className="min-h-11 w-full min-w-0 rounded border border-surface-variant bg-surface-alt px-3 py-2 font-mono text-base md:text-sm text-on-surface focus:border-gold-accent focus:outline-none"
+                          >
+                            {COLUMNS.map((c) => (
+                              <option key={c.id} value={c.id} className="bg-surface text-on-surface">
+                                {stageLabelForCol(c)}
+                              </option>
+                            ))}
+                          </select>
                         </div>
                       )}
                     </div>

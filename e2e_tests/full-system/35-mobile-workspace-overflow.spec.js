@@ -206,6 +206,7 @@ test.describe('mobile workspace overflow (390px, data rendered)', () => {
     const errors = trackErrors(page);
     await signInAsMock(page, MASTER_DEV_READONLY);
     await mockWorkspaceData(page);
+    await page.route('**/api/crm/contacts', route => route.fulfill({ json: { contacts: [] } }));
     await gotoAndSettle(page, '/dashboard/crm');
     await expect(
       page.getByRole('heading', { name: 'Deal pipeline' }),
@@ -233,7 +234,8 @@ test.describe('mobile workspace overflow (390px, data rendered)', () => {
     await gotoAndSettle(page, '/dashboard/calendar?view=agenda');
     await expectRealContent(page);
     await expect(page.getByRole('heading', { name: 'Calendar', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'New event' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Agenda', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'New event', exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'Availability', exact: true }).click();
     await expect(page).toHaveURL((url) => url.searchParams.get('view') === 'agenda' && url.hash === '#calendar-availability');
     await expect(page.getByRole('region', { name: 'Host availability' })).toBeInViewport();
