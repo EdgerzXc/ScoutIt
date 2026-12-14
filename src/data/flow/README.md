@@ -1,7 +1,7 @@
 # ScoutIt Flow Knowledge Backbone & Export Bundle
 
 Authoritative export and knowledge bundle representing the complete behavioral and architectural graph of **ScoutIt** (Schema V2.2.0).
-Commit Bound: `8786115283b3f1a0a38c9ea65dc8b03127518d65`
+Commit Bound: `23dad0ac6bfc6f4aeff278073a3c876207b9678a`
 
 ---
 
@@ -36,5 +36,5 @@ Commit Bound: `8786115283b3f1a0a38c9ea65dc8b03127518d65`
 
 ## 🔍 Validation Status
 - **JSON Schema:** Validated with Ajv Strict Mode.
-- **Commit Binding:** `8786115283b3f1a0a38c9ea65dc8b03127518d65`
+- **Commit Binding:** `23dad0ac6bfc6f4aeff278073a3c876207b9678a`
 - **Public Isolation:** Zero internal endpoint or database table leakage.

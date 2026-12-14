@@ -3,25 +3,41 @@
   "schemaVersion": "2.2.0",
   "graphVersion": "2.2.0",
   "bundleVersion": "2.2.0",
-  "dataRevision": "8786115283b3f1a0a38c9ea65dc8b03127518d65",
+  "dataRevision": "23dad0ac6bfc6f4aeff278073a3c876207b9678a",
   "lastVerifiedAt": "2026-11-14",
-  "generatedAt": "2026-12-02T13:36:18.571Z",
+  "generatedAt": "2026-12-14T13:00:32.390Z",
   "repo": {
     "repository": "ScoutIt",
     "branch": "main",
-    "commitSha": "8786115283b3f1a0a38c9ea65dc8b03127518d65"
+    "commitSha": "23dad0ac6bfc6f4aeff278073a3c876207b9678a"
   },
   "brain": {
     "repository": "ScoutIt",
     "branch": "main",
-    "commitSha": "8786115283b3f1a0a38c9ea65dc8b03127518d65"
+    "commitSha": "23dad0ac6bfc6f4aeff278073a3c876207b9678a"
   },
   "generator": {
     "version": "2.2.0",
-    "commitSha": "8786115283b3f1a0a38c9ea65dc8b03127518d65"
+    "commitSha": "23dad0ac6bfc6f4aeff278073a3c876207b9678a"
   },
   "runtimeStateMachines": {
     "implemented": [
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "PENDING",
+        "to": "CONNECTED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "PENDING",
+        "to": "VIEWING_SCHEDULED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
       {
         "lifecycle": "INQUIRY",
         "stateMachineId": "inquiry.lifecycle",
@@ -74,6 +90,22 @@
         "lifecycle": "INQUIRY",
         "stateMachineId": "inquiry.lifecycle",
         "from": "CONNECTED",
+        "to": "PENDING",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "CONNECTED",
+        "to": "VIEWING_SCHEDULED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "CONNECTED",
         "to": "ACCEPTED",
         "source": "src/app/api/deals/[id]/route.js",
         "status": "IMPLEMENTED"
@@ -97,8 +129,184 @@
       {
         "lifecycle": "INQUIRY",
         "stateMachineId": "inquiry.lifecycle",
+        "from": "PITCHING",
+        "to": "PENDING",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "PITCHING",
+        "to": "CONNECTED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "PITCHING",
+        "to": "VIEWING_SCHEDULED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "PITCHING",
+        "to": "ACCEPTED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "PITCHING",
+        "to": "DECLINED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "PITCHING",
+        "to": "WITHDRAWN",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "PITCHING",
+        "to": "REPORTED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "ACTIVE",
+        "to": "PENDING",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "ACTIVE",
+        "to": "CONNECTED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "ACTIVE",
+        "to": "VIEWING_SCHEDULED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "ACTIVE",
+        "to": "ACCEPTED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "ACTIVE",
+        "to": "CLOSED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "ACTIVE",
+        "to": "DECLINED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "ACTIVE",
+        "to": "REPORTED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "VIEWING_SCHEDULED",
+        "to": "CONNECTED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "VIEWING_SCHEDULED",
+        "to": "PENDING",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "VIEWING_SCHEDULED",
+        "to": "ACCEPTED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "VIEWING_SCHEDULED",
+        "to": "CLOSED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "VIEWING_SCHEDULED",
+        "to": "DECLINED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "VIEWING_SCHEDULED",
+        "to": "REPORTED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "ACCEPTED",
+        "to": "VIEWING_SCHEDULED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
         "from": "ACCEPTED",
         "to": "CLOSED",
+        "source": "src/app/api/deals/[id]/route.js",
+        "status": "IMPLEMENTED"
+      },
+      {
+        "lifecycle": "INQUIRY",
+        "stateMachineId": "inquiry.lifecycle",
+        "from": "ACCEPTED",
+        "to": "DECLINED",
         "source": "src/app/api/deals/[id]/route.js",
         "status": "IMPLEMENTED"
       },

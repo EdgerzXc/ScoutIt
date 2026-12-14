@@ -1,19 +1,19 @@
 {
   "bundleVersion": "2.2.0",
-  "dataRevision": "8786115283b3f1a0a38c9ea65dc8b03127518d65",
-  "generatedAt": "2026-12-02T13:36:18.571Z",
+  "dataRevision": "23dad0ac6bfc6f4aeff278073a3c876207b9678a",
+  "generatedAt": "2026-12-14T13:00:32.390Z",
   "checksums": {
     "schema.json": "84107b9ac4501e93c3fad3b0537d9c8eeeedf4d73572f160112e3debf92261cf",
-    "masterFlowGraph.json": "c48f178d67feb3b5e63485ba2daeb46b0e7c9256cce8644ec11aa88737c61864",
-    "masterFlowLayout.json": "4bba97a643df8beff0c6b354b6d2984b06551e9c44842f57788a8d220c37cbe3",
-    "atomicRAGChunks.json": "3bcf665df319f3551c295421badf46c285bf7de131208c73622c7646bfbe0d87",
+    "masterFlowGraph.json": "a7ee17b1d62d7f9f30cccbff3c1668e9f50c3dbda3614add4d506ca5d950b898",
+    "masterFlowLayout.json": "7a104fbe99166f873f4c42cf67f3d3d345e5e24121051d2f969e121bc0eff032",
+    "atomicRAGChunks.json": "a29b5b9dfc96c88b81d461b3e4765d5185968bd3f40e64600068cc1e20b66dba",
     "publicRAGChunks.json": "7fc40d3f9d5d3f278a98f48aac5646623d00a756a701b4f00e7726d3a0ba564f",
     "workflows.json": "4b294e9c1fa1ac91e33688a867e6dd03958fbe02e7f1f82ec8a7dfa21835efeb",
     "linearGuides.json": "2fd27bd270f36904663cf468d0c246b49bb8b9ec23e6d9aef1677a0d10981ac9",
     "coverageReport.json": "6f2862dc8967774b37ece4991aca9868fc60f5ec422d5721365eb79843384d4c",
-    "auditReport.json": "f794d3193f458c453822712c483bf22eb159d90c9941a434f17f29b8c2d11a45",
+    "auditReport.json": "b63dedb61d0c745fa682445d246bfb8c2eddc0527a35daa75694a66e7c47460b",
     "index.js": "e5c6a3b8e0fdf3d55b29b4465cef26225bf1f497c24fa7133eeaafe49d577429",
-    "README.md": "8f9f582ab3e913f88e8075564651131147bf6e70e1211c76a6da1192effdeb7c",
+    "README.md": "d335ea938a02c100c3708c4a7e2d751cf78cfbfcfc4dd514cf46f8aa7b7ae54f",
     "browserJourneys.json": "8628b82da7fb43f1b8e3787ebff5800c5a1776fd19188de790c3413d111ef1ed",
     "browserFlowRoutes.json": "c0abfb675ca73fc06d3bfab2d36691d98652a358472ae3df08660eff854d9165"
   }

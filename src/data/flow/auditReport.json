@@ -122,8 +122,8 @@
   ],
   "staleEvidenceItems": [],
   "stateMachineTransitions": {
-    "implemented": 16,
-    "registryMapped": 16,
+    "implemented": 42,
+    "registryMapped": 42,
     "visualEdgeMappings": 14,
     "plannedNotImplemented": [
       "OFFER: DRAFT -> SUBMITTED",
@@ -227,6 +227,7 @@
       "/api/contact",
       "/api/crm/activity",
       "/api/crm/contacts",
+      "/api/crm/contacts/[id]",
       "/api/crm/tasks",
       "/api/crm/tasks/[id]",
       "/api/cron/check-stale-listings",
@@ -244,6 +245,7 @@
       "/api/cron/verify-prc-status",
       "/api/dashboard/archive",
       "/api/dashboard/attention",
+      "/api/dashboard/building-shell",
       "/api/dashboard/bulk-insert",
       "/api/dashboard/deals/update",
       "/api/dashboard/delete",
@@ -251,6 +253,7 @@
       "/api/dashboard/invite",
       "/api/dashboard/open-gate",
       "/api/dashboard/operator/units",
+      "/api/dashboard/publication-recovery",
       "/api/dashboard/publish",
       "/api/dashboard/representation/revoke",
       "/api/dashboard/units/delegate",
@@ -312,6 +315,7 @@
       "/api/reviews/[id]/dispute",
       "/api/seo/readiness",
       "/api/showcase",
+      "/api/spatial/floorplan-to-3d",
       "/api/spatial/request",
       "/api/spatial/revision",
       "/api/spatial/status",
@@ -399,7 +403,7 @@
       "/wishlist",
       "/wishlist/shared/[token]"
     ],
-    "totalCodebaseRoutesDiscovered": 223,
+    "totalCodebaseRoutesDiscovered": 227,
     "dynamicAliases": [
       "/property/[id] -> /property/:param"
     ],
@@ -579,8 +583,8 @@
       "failingItems": []
     },
     "stateMachineCoverageScore": {
-      "numerator": 16,
-      "denominator": 16,
+      "numerator": 42,
+      "denominator": 42,
       "percentage": "100%",
       "formula": "implemented transitions enforced by runtime routes and published in the shared state-machine registry",
       "failingItems": []
